@@ -17,7 +17,8 @@ const CAMPOS_PRODUCTO = [
     'precio_costo'   => ['Precio de costo',   'money'],
     'precio_venta'   => ['Precio de venta',   'money'],
     'precio_mayoreo' => ['Precio mayoreo',    'money'],
-    'departamento'   => ['Departamento',      'texto'],
+    'departamento'   => ['Categoría',         'texto'],
+    'categoria'      => ['Categoría',         'texto'], // para el detalle de renombrar_categoria
     'tipo_venta'     => ['Tipo de venta',     'texto'],
     'activo'         => ['Disponible',        'bool'],
     'afecto_iva'     => ['Afecto a IVA',      'bool'],
@@ -47,11 +48,16 @@ function url_pagina(int $n): string
 }
 
 $ETIQUETAS = [
-    'crear_producto'      => ['Creó',             'b-activa'],
-    'editar_producto'     => ['Editó',            'b-naranjo'],
-    'eliminar_producto'   => ['Eliminó',           'b-eliminada'],
-    'desactivar_producto' => ['Marcó inactivo',   'b-gris'],
-    'activar_producto'    => ['Reactivó',          'b-activa'],
+    'crear_producto'       => ['Creó',              'b-activa'],
+    'editar_producto'      => ['Editó',             'b-naranjo'],
+    'eliminar_producto'    => ['Eliminó',            'b-eliminada'],
+    'desactivar_producto'  => ['Marcó inactivo',    'b-gris'],
+    'activar_producto'     => ['Reactivó',           'b-activa'],
+    'crear_categoria'      => ['Creó categoría',     'b-activa'],
+    'renombrar_categoria'  => ['Renombró categoría', 'b-naranjo'],
+    'activar_categoria'    => ['Activó categoría',   'b-activa'],
+    'desactivar_categoria' => ['Desactivó categoría', 'b-gris'],
+    'eliminar_categoria'   => ['Eliminó categoría',  'b-eliminada'],
 ];
 
 $q = $filtros['q']; $accion = $filtros['accion']; $usuId = $filtros['usuario'];
@@ -96,6 +102,11 @@ $filtrosActivos = $q !== '' || $accion !== '' || $usuId !== 0 || $desde !== '' |
                         <option value="eliminar_producto" <?= $accion === 'eliminar_producto' ? 'selected' : '' ?>>Eliminados</option>
                         <option value="desactivar_producto" <?= $accion === 'desactivar_producto' ? 'selected' : '' ?>>Marcados inactivos</option>
                         <option value="activar_producto"  <?= $accion === 'activar_producto'  ? 'selected' : '' ?>>Reactivados</option>
+                        <option value="crear_categoria"      <?= $accion === 'crear_categoria' ? 'selected' : '' ?>>Categorías creadas</option>
+                        <option value="renombrar_categoria"  <?= $accion === 'renombrar_categoria' ? 'selected' : '' ?>>Categorías renombradas</option>
+                        <option value="activar_categoria"    <?= $accion === 'activar_categoria' ? 'selected' : '' ?>>Categorías activadas</option>
+                        <option value="desactivar_categoria" <?= $accion === 'desactivar_categoria' ? 'selected' : '' ?>>Categorías desactivadas</option>
+                        <option value="eliminar_categoria"   <?= $accion === 'eliminar_categoria' ? 'selected' : '' ?>>Categorías eliminadas</option>
                     </select>
                 </div>
                 <div class="campo">
@@ -155,7 +166,7 @@ $filtrosActivos = $q !== '' || $accion !== '' || $usuId !== 0 || $desde !== '' |
                         <?php foreach ($filas as $f): ?>
                             <?php
                             $et = $ETIQUETAS[$f['accion']] ?? [$f['accion'], 'b-reemplazada'];
-                            $cambios = $f['accion'] === 'editar_producto' && $f['detalle']
+                            $cambios = in_array($f['accion'], ['editar_producto', 'renombrar_categoria'], true) && $f['detalle']
                                      ? json_decode($f['detalle'], true) : null;
                             ?>
                             <tr>
@@ -192,6 +203,10 @@ $filtrosActivos = $q !== '' || $accion !== '' || $usuId !== 0 || $desde !== '' |
                                         <span class="texto-tenue">Producto nuevo</span>
                                     <?php elseif ($f['accion'] === 'eliminar_producto'): ?>
                                         <span class="texto-tenue">Salió del catálogo</span>
+                                    <?php elseif ($f['accion'] === 'crear_categoria'): ?>
+                                        <span class="texto-tenue">Categoría nueva</span>
+                                    <?php elseif ($f['accion'] === 'eliminar_categoria'): ?>
+                                        <span class="texto-tenue">Categoría eliminada</span>
                                     <?php else: ?>
                                         <span class="texto-tenue">—</span>
                                     <?php endif; ?>

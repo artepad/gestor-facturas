@@ -7,6 +7,7 @@ use App\Core\Database;
 use App\Core\Request;
 use App\Core\Session;
 use App\Core\View;
+use App\Models\Compra;
 use App\Models\Producto;
 
 /**
@@ -24,6 +25,9 @@ use App\Models\Producto;
  *   producto_exportar.php                -> exportar()    (descarga el catálogo completo
  *                                           en un .xlsx, formato Eleventa, para subirlo
  *                                           tal cual en otro ambiente)
+ *   categorias_productos.php             -> categorias()  (CRUD de categorías de producto;
+ *                                           admin y vendedor ven/crean/renombran, solo
+ *                                           admin activa/desactiva/elimina)
  *
  * El código viejo no tenía CSRF en "cargar Excel" / "vaciar catálogo" /
  * guardar o eliminar un producto: se agrega acá, igual que en el resto de
@@ -37,14 +41,14 @@ final class ProductosController extends BaseController
     // Límites del formulario Nuevo/Editar producto (ver formulario(), tanto en la
     // validación del servidor como en los atributos maxlength de la vista, para que
     // nunca queden desincronizados). Elegidos revisando los datos reales del catálogo:
-    // el código más largo que existe hoy tiene 20 caracteres, el nombre más largo 80,
-    // el departamento más largo 20 — estos topes dejan harto margen sin permitir
-    // basura. MAX_MONTO (~$99.999.999) es un tope de sentido común para CLP: muy por
+    // el código más largo que existe hoy tiene 20 caracteres, el nombre más largo 80.
+    // MAX_MONTO (~$99.999.999) es un tope de sentido común para CLP: muy por
     // encima de cualquier precio real del catálogo (el más alto hoy es $55.000), pero
     // bloquea el típico error de tipeo de agregar varios ceros de más.
+    // (No hay límite de largo para "departamento"/Categoría: ya no es texto libre,
+    // se valida que exista en categorias_producto — ver más abajo.)
     private const MAX_LARGO_CODIGO = 20;
     private const MAX_LARGO_NOMBRE = 150;
-    private const MAX_LARGO_DEPTO  = 60;
     private const MAX_MONTO        = 99999999;
 
     /**
@@ -211,7 +215,6 @@ final class ProductosController extends BaseController
         // los atributos maxlength/del input, así nunca quedan desincronizados.
         $maxCodigo = self::MAX_LARGO_CODIGO;
         $maxNombre = self::MAX_LARGO_NOMBRE;
-        $maxDepto  = self::MAX_LARGO_DEPTO;
         $maxMonto  = self::MAX_MONTO;
 
         $id = Request::entero('id');
@@ -231,7 +234,15 @@ final class ProductosController extends BaseController
             }
         }
 
-        $deptos = Producto::departamentosUsados();
+        // Categorías de producto (reemplaza el texto libre de "Departamento",
+        // ver web/CLAUDE.md): solo las activas se ofrecen para elegir, salvo
+        // que el producto ya tenga una inactiva/huérfana asignada — esa se
+        // agrega igual para no perder el dato al abrir el formulario.
+        $deptos = Producto::categorias(true);
+        if ($id && ($prod['departamento'] ?? '') !== ''
+            && !in_array($prod['departamento'], array_column($deptos, 'nombre'), true)) {
+            $deptos[] = ['id' => 0, 'nombre' => $prod['departamento'], 'activo' => 0];
+        }
 
         $error = '';
         $errores = [];
@@ -253,18 +264,20 @@ final class ProductosController extends BaseController
             $deptoPost  = trim(Request::post('departamento'));
             $ventaRaw   = trim(Request::post('precio_venta'));
             $costoRaw   = trim(Request::post('precio_costo'));
-            $mayorRaw   = trim(Request::post('precio_mayoreo'));
 
             $precioVenta   = $ventaRaw !== '' ? \parsear_monto($ventaRaw) : null;
             $precioCosto   = $costoRaw !== '' ? \parsear_monto($costoRaw) : null;
-            $precioMayoreo = $mayorRaw !== '' ? \parsear_monto($mayorRaw) : null;
 
             $datos = [
                 'codigo'         => $codigoPost,
                 'nombre'         => $nombrePost,
                 'precio_costo'   => $precioCosto,
                 'precio_venta'   => $precioVenta,
-                'precio_mayoreo' => $precioMayoreo,
+                // El formulario ya no pide esto (no lo van a usar por ahora; si hace
+                // falta más adelante, se vuelve a programar). Se preserva el valor
+                // que ya tenía el producto, igual que tipo_venta/afecto_iva — nunca
+                // se pierde lo que ya traía del Excel.
+                'precio_mayoreo' => $id ? ($original['precio_mayoreo'] ?? null) : null,
                 'departamento'   => $deptoPost,
                 // El formulario ya no tiene un campo para esto (sin uso real:
                 // no interviene en ningún cálculo de precio ni del POS, solo
@@ -323,18 +336,19 @@ final class ProductosController extends BaseController
                 }
             }
 
-            if ($mayorRaw !== '') {
-                if ($precioMayoreo === null) {
-                    $errores['precio_mayoreo'] = 'El precio mayoreo no es un monto válido.';
-                } elseif ($precioMayoreo < 0) {
-                    $errores['precio_mayoreo'] = 'El precio mayoreo no puede ser negativo.';
-                } elseif ($precioMayoreo > self::MAX_MONTO) {
-                    $errores['precio_mayoreo'] = 'El precio mayoreo es demasiado alto.';
+            if ($deptoPost !== '') {
+                $categoria = null;
+                foreach (Producto::categorias(false) as $c) {
+                    if ($c['nombre'] === $deptoPost) { $categoria = $c; break; }
                 }
-            }
-
-            if (mb_strlen($deptoPost) > self::MAX_LARGO_DEPTO) {
-                $errores['departamento'] = 'El departamento no puede superar los ' . self::MAX_LARGO_DEPTO . ' caracteres.';
+                if (!$categoria) {
+                    $errores['departamento'] = 'Esa categoría no existe. Elígela de la lista o créala con "+ Categoría nueva".';
+                } elseif (!$categoria['activo']
+                    && !($original !== null && ($original['departamento'] ?? '') === $deptoPost)) {
+                    // Categoría desactivada: se conserva en el producto que ya la tenía,
+                    // pero no se puede asignar a otro (ni por acá ni por una petición armada a mano).
+                    $errores['departamento'] = 'Esa categoría está desactivada y ya no se puede asignar.';
+                }
             }
 
             if (!$errores) {
@@ -358,6 +372,24 @@ final class ProductosController extends BaseController
                         . \clp($datos['precio_venta']),
                         json_encode($datos, JSON_UNESCAPED_UNICODE), $id);
                 }
+
+                // Selector de Proveedores del formulario: nunca confía en los ids que
+                // mandó el navegador, solo acepta los que de verdad existen.
+                $proveedoresPost = array_map('intval', $_POST['proveedores'] ?? []);
+                if ($proveedoresPost) {
+                    $existentes = array_column(
+                        Database::todos(
+                            'SELECT id FROM proveedores WHERE id IN ('
+                            . implode(',', array_fill(0, count($proveedoresPost), '?')) . ')',
+                            $proveedoresPost
+                        ),
+                        'id'
+                    );
+                } else {
+                    $existentes = [];
+                }
+                Compra::reconciliarProveedoresDeProducto($id, array_map('intval', $existentes));
+
                 \redirigir('productos.php?msg=guardado');
             }
             $error = 'Revisa los campos marcados en rojo.';
@@ -366,15 +398,178 @@ final class ProductosController extends BaseController
 
         $autor = ($id && $original) ? Producto::autorDe($id) : null;
         $titulo = $id ? 'Editar producto' : 'Nuevo producto';
-        // Solo lectura aquí: la relación se administra desde Compras → Proveedores
-        // (ver ComprasController::index(), acciones 'asignar_producto'/'quitar_producto').
+        // Se precargan para el selector editable de la vista; el guardado real
+        // de los cambios ocurre arriba, junto con el resto del producto (ver
+        // Compra::reconciliarProveedoresDeProducto()). También se puede
+        // gestionar desde Compras → Proveedores (Etapa 1).
         $proveedoresProducto = $id ? Producto::proveedoresDe($id) : [];
 
         require_once dirname(__DIR__, 2) . '/lib/ui.php'; // icono()
         View::render('productos/formulario', compact(
             'usuario', 'id', 'prod', 'deptos', 'error', 'errores', 'autor', 'titulo',
-            'maxCodigo', 'maxNombre', 'maxDepto', 'maxMonto', 'proveedoresProducto'
+            'maxCodigo', 'maxNombre', 'maxMonto', 'proveedoresProducto'
         ));
+    }
+
+    /** Autocompletar de proveedores para el selector de Nuevo/Editar producto. */
+    public function buscarProveedorJson(array $parametros = []): void
+    {
+        $this->exigirPermiso('productos');
+        require_once dirname(__DIR__, 2) . '/lib/db.php'; // responder_json()
+
+        $q = trim(Request::get('q'));
+        if ($q === '') \responder_json(['proveedores' => []]);
+        \responder_json(['proveedores' => Compra::buscarProveedores($q)]);
+    }
+
+    /**
+     * Crea un proveedor desde el modal del selector de Nuevo/Editar producto
+     * (sin recargar la página). Primer endpoint JSON que escribe: valida el
+     * CSRF a mano porque Session::csrfValido() no redirige (BaseController::
+     * verificarCsrf() sí, y no sirve para una respuesta JSON).
+     */
+    public function crearProveedorJson(array $parametros = []): void
+    {
+        $usuario = $this->exigirPermiso('productos');
+        require_once dirname(__DIR__, 2) . '/lib/db.php'; // responder_json()
+
+        if (!Session::csrfValido(Request::post('_token'))) {
+            // 403, no 419: este Apache (mod_php) no reconoce 419 como código HTTP
+            // válido y lo convierte en un 500 real (sin "reason phrase" asociada).
+            \responder_json(['error' => 'La página estuvo abierta demasiado tiempo. Recárgala e inténtalo de nuevo.'], 403);
+        }
+        $nombre = trim(Request::post('nombre'));
+        if ($nombre === '') {
+            \responder_json(['error' => 'Escribe el nombre del proveedor.'], 422);
+        }
+
+        $r = Compra::crearProveedorSinDuplicar(
+            $nombre, Request::post('rut') ?: null, Request::post('telefono') ?: null, Request::post('correo') ?: null
+        );
+        if (!$r['reutilizado']) {
+            require_once dirname(__DIR__, 2) . '/lib/auditoria.php';
+            \registrar_auditoria(Database::pdo(), $usuario, 'productos', 'crear_proveedor',
+                null, 'Creó el proveedor ' . $r['nombre'] . ' (desde Nuevo/Editar producto)', null, 'proveedor', $r['id']);
+        }
+        \responder_json($r);
+    }
+
+    /**
+     * Crea una categoría desde el modal del selector de Nuevo/Editar producto
+     * (sin recargar la página). Admin y vendedor (igual que el resto del
+     * formulario) — a diferencia de activar/desactivar/eliminar, que son
+     * solo admin (ver categorias()).
+     */
+    public function crearCategoriaJson(array $parametros = []): void
+    {
+        $usuario = $this->exigirPermiso('productos');
+        require_once dirname(__DIR__, 2) . '/lib/db.php'; // responder_json()
+
+        if (!Session::csrfValido(Request::post('_token'))) {
+            \responder_json(['error' => 'La página estuvo abierta demasiado tiempo. Recárgala e inténtalo de nuevo.'], 403);
+        }
+        $nombre = trim(Request::post('nombre'));
+        if ($nombre === '') {
+            \responder_json(['error' => 'Escribe el nombre de la categoría.'], 422);
+        }
+
+        try {
+            $id = Producto::crearCategoria($nombre);
+        } catch (\PDOException $e) {
+            \responder_json(['error' => 'Ya existe una categoría con ese nombre.'], 422);
+        }
+        require_once dirname(__DIR__, 2) . '/lib/auditoria.php';
+        \registrar_auditoria(Database::pdo(), $usuario, 'productos', 'crear_categoria',
+            null, 'Creó la categoría ' . $nombre . ' (desde Nuevo/Editar producto)', null, 'categoria', $id);
+        \responder_json(['id' => $id, 'nombre' => $nombre]);
+    }
+
+    /**
+     * Administrar categorías de producto (reemplaza el texto libre de
+     * "Departamento" — ver web/CLAUDE.md). Admin y vendedor pueden ver,
+     * crear y renombrar; activar/desactivar/eliminar es solo admin (se
+     * valida también acá, no solo ocultando los botones en la vista).
+     *   categorias_productos.php -> categorias()
+     */
+    public function categorias(array $parametros = []): void
+    {
+        $usuario = $this->exigirPermiso('productos');
+        $esAdmin = \puede($usuario, 'usuarios');
+        require_once dirname(__DIR__, 2) . '/lib/auditoria.php';
+        require_once dirname(__DIR__, 2) . '/lib/ui.php'; // icono()
+
+        $error = '';
+        if (Request::metodo() === 'POST') {
+            $this->verificarCsrf('categorias_productos.php');
+            $accion = Request::post('accion');
+            $cid = Request::entero('id');
+            $nombre = trim(Request::post('nombre'));
+
+            if ($accion === 'crear' || $accion === 'renombrar') {
+                if ($nombre === '') {
+                    $error = 'El nombre de la categoría es obligatorio.';
+                } else {
+                    try {
+                        if ($accion === 'crear') {
+                            $nid = Producto::crearCategoria($nombre);
+                            \registrar_auditoria(Database::pdo(), $usuario, 'productos', 'crear_categoria',
+                                null, 'Creó la categoría ' . $nombre, null, 'categoria', $nid);
+                        } else {
+                            $actual = Producto::categoriaPorId($cid);
+                            if (!$actual) {
+                                $error = 'Esa categoría no existe.';
+                            } else {
+                                Producto::renombrarCategoria($cid, $nombre);
+                                \registrar_auditoria(Database::pdo(), $usuario, 'productos', 'renombrar_categoria',
+                                    null, 'Renombró la categoría "' . $actual['nombre'] . '" a "' . $nombre . '"',
+                                    json_encode(['categoria' => ['antes' => $actual['nombre'], 'despues' => $nombre]],
+                                        JSON_UNESCAPED_UNICODE),
+                                    'categoria', $cid);
+                            }
+                        }
+                    } catch (\PDOException $e) {
+                        $error = 'Ya existe una categoría con ese nombre.';
+                    }
+                }
+            } elseif ($accion === 'toggle') {
+                if (!$esAdmin) {
+                    $error = 'Solo un administrador puede activar o desactivar categorías.';
+                } else {
+                    $actual = Producto::categoriaPorId($cid);
+                    if (!$actual) {
+                        $error = 'Esa categoría no existe.';
+                    } else {
+                        Producto::toggleCategoria($cid);
+                        \registrar_auditoria(Database::pdo(), $usuario, 'productos',
+                            $actual['activo'] ? 'desactivar_categoria' : 'activar_categoria', null,
+                            ($actual['activo'] ? 'Desactivó' : 'Activó') . ' la categoría ' . $actual['nombre'],
+                            null, 'categoria', $cid);
+                    }
+                }
+            } elseif ($accion === 'eliminar') {
+                if (!$esAdmin) {
+                    $error = 'Solo un administrador puede eliminar categorías.';
+                } else {
+                    $actual = Producto::categoriaPorId($cid);
+                    if (!$actual) {
+                        $error = 'Esa categoría no existe.';
+                    } elseif (Producto::usosDeCategoria($actual['nombre']) > 0) {
+                        $error = 'Esa categoría tiene productos asociados; desactívala en lugar de borrarla.';
+                    } else {
+                        Producto::eliminarCategoria($cid);
+                        \registrar_auditoria(Database::pdo(), $usuario, 'productos', 'eliminar_categoria',
+                            null, 'Eliminó la categoría ' . $actual['nombre'], null, 'categoria', $cid);
+                    }
+                }
+            }
+            if ($error === '') \redirigir('categorias_productos.php');
+        }
+
+        $categorias = Producto::categorias(false);
+        $usos = Producto::usosPorCategoria();
+        $editId = Request::entero('editar');
+
+        View::render('productos/categorias', compact('usuario', 'esAdmin', 'categorias', 'usos', 'editId', 'error'));
     }
 
     public function historial(array $parametros = []): void

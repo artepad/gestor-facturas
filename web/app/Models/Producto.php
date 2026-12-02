@@ -435,7 +435,8 @@ final class Producto
             $args[] = '%' . $f['q'] . '%';
         }
         if (in_array($f['accion'] ?? '', ['crear_producto', 'editar_producto', 'eliminar_producto',
-                'desactivar_producto', 'activar_producto'], true)) {
+                'desactivar_producto', 'activar_producto', 'crear_categoria', 'renombrar_categoria',
+                'activar_categoria', 'desactivar_categoria', 'eliminar_categoria'], true)) {
             $where[] = "accion = ?";
             $args[] = $f['accion'];
         }
@@ -452,5 +453,80 @@ final class Producto
             $args[] = $f['hasta'] . ' 23:59:59';
         }
         return [implode(' AND ', $where), $args];
+    }
+
+    // ---- Categorías de producto (reemplaza el texto libre de "Departamento",
+    // ver web/CLAUDE.md). productos.departamento sigue siendo texto: se
+    // gobierna el valor desde categorias_producto, sin agregar una llave
+    // foránea — por eso renombrarCategoria() también actualiza el texto en
+    // los productos que la usan. Mismo patrón que App\Models\Gasto::categorias()
+    // y compañía, adaptado a buscar por nombre en vez de categoria_id. ----
+
+    public static function categorias(bool $soloActivas = true): array
+    {
+        return Database::todos(
+            'SELECT * FROM categorias_producto'
+            . ($soloActivas ? ' WHERE activo = 1' : '')
+            . ' ORDER BY nombre'
+        );
+    }
+
+    public static function categoriaPorId(int $id): ?array
+    {
+        return Database::uno('SELECT * FROM categorias_producto WHERE id = ?', [$id]);
+    }
+
+    /** Mapa nombre de categoría => cuántos productos la tienen hoy. */
+    public static function usosPorCategoria(): array
+    {
+        $mapa = [];
+        foreach (Database::todos(
+            "SELECT departamento, COUNT(*) n FROM productos
+              WHERE departamento IS NOT NULL AND departamento <> ''
+              GROUP BY departamento"
+        ) as $r) {
+            $mapa[$r['departamento']] = (int)$r['n'];
+        }
+        return $mapa;
+    }
+
+    public static function usosDeCategoria(string $nombre): int
+    {
+        return (int)Database::valor('SELECT COUNT(*) FROM productos WHERE departamento = ?', [$nombre]);
+    }
+
+    public static function crearCategoria(string $nombre): int
+    {
+        Database::consultar('INSERT INTO categorias_producto (nombre) VALUES (?)', [$nombre]);
+        return (int)Database::pdo()->lastInsertId();
+    }
+
+    /** Renombra la categoría Y actualiza el texto en todos los productos que la tenían (no hay categoria_id). */
+    public static function renombrarCategoria(int $id, string $nombreNuevo): void
+    {
+        $actual = self::categoriaPorId($id);
+        if (!$actual) throw new \RuntimeException('Esa categoría no existe.');
+        $pdo = Database::pdo();
+        $propia = !$pdo->inTransaction();
+        if ($propia) $pdo->beginTransaction();
+        try {
+            Database::consultar('UPDATE categorias_producto SET nombre = ? WHERE id = ?', [$nombreNuevo, $id]);
+            Database::consultar('UPDATE productos SET departamento = ? WHERE departamento = ?',
+                [$nombreNuevo, $actual['nombre']]);
+            if ($propia) $pdo->commit();
+        } catch (\Throwable $e) {
+            if ($propia) $pdo->rollBack();
+            throw $e;
+        }
+    }
+
+    public static function toggleCategoria(int $id): void
+    {
+        Database::consultar('UPDATE categorias_producto SET activo = 1 - activo WHERE id = ?', [$id]);
+    }
+
+    public static function eliminarCategoria(int $id): void
+    {
+        Database::consultar('DELETE FROM categorias_producto WHERE id = ?', [$id]);
     }
 }

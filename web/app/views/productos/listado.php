@@ -72,6 +72,7 @@ $fmtDepto = function (?string $d): string {
             </div>
             <div class="cab-modulo-der">
                 <a class="btn gris" href="historial_productos.php">Historial</a>
+                <a class="btn gris" href="categorias_productos.php">Categorías</a>
                 <?php if (puede($usuario, 'usuarios')): ?>
                     <a class="btn gris" href="herramienta_unificar_productos.php">Unificar catálogos</a>
                 <?php endif; ?>
@@ -112,9 +113,9 @@ $fmtDepto = function (?string $d): string {
                            placeholder="Nombre o código de barras">
                 </div>
                 <div class="campo">
-                    <label>Departamento</label>
+                    <label>Categoría</label>
                     <select name="departamento" onchange="this.form.submit()">
-                        <option value="">Todos</option>
+                        <option value="">Todas</option>
                         <?php foreach ($deptos as $d): ?>
                             <option value="<?= h($d) ?>" <?= $fDepto === $d ? 'selected' : '' ?>><?= h($d) ?></option>
                         <?php endforeach; ?>
@@ -175,7 +176,7 @@ $fmtDepto = function (?string $d): string {
                     <tr>
                         <th><a href="<?= h($urlOrden('codigo')) ?>">Código<?= $flecha('codigo') ?></a></th>
                         <th><a href="<?= h($urlOrden('nombre')) ?>">Producto<?= $flecha('nombre') ?></a></th>
-                        <th class="col-ocultar-movil col-nowrap col-centro">Departamento</th>
+                        <th class="col-ocultar-movil col-nowrap col-centro">Categoría</th>
                         <th class="col-num col-precio"><a href="<?= h($urlOrden('precio_venta')) ?>">Venta<?= $flecha('precio_venta') ?></a></th>
                         <th class="col-nowrap"><a href="<?= h($urlOrden('actualizado_en')) ?>">Últ. cambio<?= $flecha('actualizado_en') ?></a></th>
                         <th class="col-ocultar-movil col-nowrap">Modificado por</th>

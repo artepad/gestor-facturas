@@ -83,12 +83,26 @@ function motivo_bloqueo_login(string $email): ?string
     return null;
 }
 
-/** Intenta autenticar. Devuelve true si el login fue correcto. */
-function login(string $email, string $clave): bool
+/**
+ * Intenta autenticar. Devuelve true si el login fue correcto.
+ *
+ * $motivoFalla sale en blanco si la contraseña fue incorrecta (mensaje
+ * genérico de siempre, para no revelar si el correo existe). Solo se llena
+ * cuando la contraseña SÍ era correcta pero la cuenta (o, para un
+ * representante, el proveedor al que pertenece) está desactivada — ahí
+ * AuthController muestra ese mensaje específico en vez de "Correo o
+ * contraseña incorrectos".
+ */
+function login(string $email, string $clave, ?string &$motivoFalla = null): bool
 {
     iniciar_sesion();
+    $motivoFalla = null;
     $pdo = obtener_pdo();
-    $st = $pdo->prepare("SELECT id, password_hash, nombre, rol FROM usuarios WHERE email = ?");
+    $st = $pdo->prepare(
+        "SELECT u.id, u.password_hash, u.nombre, u.rol, u.activo, p.activo AS proveedor_activo
+           FROM usuarios u LEFT JOIN proveedores p ON p.id = u.proveedor_id
+          WHERE u.email = ?"
+    );
     $st->execute([trim($email)]);
     $u = $st->fetch();
     $ok = $u && password_verify($clave, $u['password_hash']);
@@ -96,6 +110,21 @@ function login(string $email, string $clave): bool
     if (!$ok) {
         return false;
     }
+    if ((int)($u['activo'] ?? 1) === 0) {
+        $motivoFalla = 'Esta cuenta está desactivada. Contacta al administrador.';
+        return false;
+    }
+    // Un representante también queda bloqueado si SU PROVEEDOR está
+    // desactivado (independiente de que su propia cuenta siga activa — ver
+    // Compra::toggleActivoProveedor()). $u['proveedor_activo'] sale null
+    // para cualquier rol que no sea representante (no tiene proveedor_id).
+    if ($u['rol'] === 'representante' && $u['proveedor_activo'] !== null && (int)$u['proveedor_activo'] === 0) {
+        $motivoFalla = 'El proveedor al que perteneces está desactivado. Contacta a Minimark.';
+        return false;
+    }
+    // Solo al iniciar sesión correctamente (nunca al navegar): ver
+    // lib/ui.php::ultimo_ingreso_texto(), usado hoy en Proveedores.
+    $pdo->prepare('UPDATE usuarios SET ultimo_ingreso = NOW() WHERE id = ?')->execute([$u['id']]);
     session_regenerate_id(true);
     $_SESSION['usuario'] = [
         'id'     => (int)$u['id'],
@@ -112,10 +141,58 @@ function cerrar_sesion(): void
     session_destroy();
 }
 
+/**
+ * Usuario de la sesión actual, o null si no hay sesión (o si la cuenta ya no
+ * está activa: ver usuarios.activo). Esto es lo que hace que desactivar una
+ * cuenta cierre también cualquier sesión que ya estuviera abierta en otro
+ * dispositivo — no de forma instantánea en ese dispositivo, pero sí en su
+ * próxima acción, porque toda pantalla pasa por aquí (BaseController).
+ *
+ * La verificación contra la base de datos se cachea para el resto de esta
+ * misma petición (esta función se llama más de una vez por página) — sigue
+ * siendo al segundo siguiente de cada clic, nunca de una petición vieja.
+ */
 function usuario_actual(): ?array
 {
     iniciar_sesion();
-    return $_SESSION['usuario'] ?? null;
+    $sesion = $_SESSION['usuario'] ?? null;
+    if (!$sesion) {
+        return null;
+    }
+
+    static $verificado = false;
+    static $resultado = null;
+    if ($verificado) {
+        return $resultado;
+    }
+    $verificado = true;
+
+    try {
+        $st = obtener_pdo()->prepare(
+            'SELECT u.activo, u.rol, p.activo AS proveedor_activo
+               FROM usuarios u LEFT JOIN proveedores p ON p.id = u.proveedor_id
+              WHERE u.id = ?'
+        );
+        $st->execute([$sesion['id']]);
+        $fila = $st->fetch();
+        // Cuenta borrada (false), desactivada, o representante cuyo
+        // proveedor se desactivó (ver login()): cierra la sesión. Si las
+        // columnas todavía no existen (falta correr migrar.php en ese
+        // ambiente), $fila sale sin ellas y se trata como activa, igual
+        // criterio de "nunca tumbar el login" que motivo_bloqueo_login().
+        $activa = $fila !== false
+            && (int)($fila['activo'] ?? 1) === 1
+            && (($fila['rol'] ?? null) !== 'representante' || (int)($fila['proveedor_activo'] ?? 0) === 1);
+        if (!$activa) {
+            $_SESSION = [];
+            session_destroy();
+            return $resultado = null;
+        }
+    } catch (Throwable $e) {
+        error_log('usuario_actual(): no se pudo verificar activo: ' . $e->getMessage());
+    }
+
+    return $resultado = $sesion;
 }
 
 /** Redirige a login si no hay sesion. Devuelve el usuario si la hay. */

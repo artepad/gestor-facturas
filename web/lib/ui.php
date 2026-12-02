@@ -48,6 +48,10 @@ function icono(string $nombre, string $extra = ''): string
         'subir'     => '<path d="M12 16V4"/><path d="M6 10l6-6 6 6"/><path d="M4 20h16"/>',
         'activar'   => '<path d="M12 2v6"/><path d="M18.4 6.6a9 9 0 1 1-12.8 0"/>',
         'comparar'  => '<circle cx="9" cy="12" r="6.5"/><circle cx="15" cy="12" r="6.5"/>',
+        'proveedores' => '<rect x="1" y="7" width="13" height="10" rx="1"/><path d="M14 10h4l3 3v4h-3"/>'
+            . '<circle cx="6" cy="19" r="1.6" fill="currentColor" stroke="none"/>'
+            . '<circle cx="17" cy="19" r="1.6" fill="currentColor" stroke="none"/>',
+        'compras'   => '<path d="M6 7h12l-1 13a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2L6 7z"/><path d="M9 7a3 3 0 0 1 6 0"/>',
     ];
     $d = $svg[$nombre] ?? '';
     $clase = 'ic' . ($extra !== '' ? ' ' . $extra : '');
@@ -84,11 +88,13 @@ function cabecera_dashboard(array $usuario, string $activo = 'facturas', string 
         return "<a class=\"$cls\" href=\"$href\" title=\"$txt\">"
              . icono($id) . "<span class=\"txt\">$txt</span></a>";
     };
-    $sub = function (string $id, string $txt, string $href) use ($activo) {
+    $sub = function (string $id, string $txt, string $href, ?string $icono = null) use ($activo) {
         $cls = 'subnav-item' . ($activo === $id ? ' activo' : '');
-        return "<a class=\"$cls\" href=\"$href\">$txt</a>";
+        $ic = $icono ? icono($icono) : '';
+        return "<a class=\"$cls\" href=\"$href\">$ic<span class=\"txt\">$txt</span></a>";
     };
     $adminAbierto = in_array($activo, ['negocios', 'usuarios'], true);
+    $productosAbierto = in_array($activo, ['productos', 'proveedores', 'compras'], true);
     ?>
     <!-- Barras superiores (franja verde + header oscuro), como en el escritorio -->
     <div class="franja"></div>
@@ -122,7 +128,20 @@ function cabecera_dashboard(array $usuario, string $activo = 'facturas', string 
         <nav class="nav">
           <?= $item('home', 'Home', 'home.php') ?>
           <?php if (puede($usuario, 'ventas')): ?><?= $item('ventas', 'Ventas', 'pos.php') ?><?php endif; ?>
-          <?php if (puede($usuario, 'productos')): ?><?= $item('productos', 'Productos', 'productos.php') ?><?php endif; ?>
+          <?php if (puede($usuario, 'productos') || puede($usuario, 'usuarios')): ?>
+            <div class="nav-grupo <?= $productosAbierto ? 'abierto' : '' ?>" id="grupoProductos">
+              <button class="nav-item grupo-toggle" id="btnProductos" type="button" title="Productos">
+                <?= icono('productos') ?>
+                <span class="txt">Productos</span>
+                <span class="chevron"><?= icono('chevron') ?></span>
+              </button>
+              <div class="subnav">
+                <?php if (puede($usuario, 'productos')): ?><?= $sub('productos', 'Catálogo de productos', 'productos.php', 'productos') ?><?php endif; ?>
+                <?php if (puede($usuario, 'usuarios')): ?><?= $sub('proveedores', 'Proveedores', 'proveedores.php', 'proveedores') ?><?php endif; ?>
+                <?php if (puede($usuario, 'productos')): ?><?= $sub('compras', 'Compras', 'compras.php', 'compras') ?><?php endif; ?>
+              </div>
+            </div>
+          <?php endif; ?>
           <?php if (puede($usuario, 'ingresos')): ?><?= $item('ingresos', 'Ingresos', 'ingresos.php') ?><?php endif; ?>
           <?php if (puede($usuario, 'facturas')): ?><?= $item('facturas', 'Facturas', 'panel_facturas.php') ?><?php endif; ?>
           <?php if (puede($usuario, 'gastos')): ?><?= $item('gastos', 'Gastos', 'gastos.php') ?>
@@ -178,8 +197,6 @@ function pie_dashboard(): void
         var t = document.getElementById('btnToggle');
         var m = document.getElementById('btnMovil');
         var b = document.getElementById('backdrop');
-        var ga = document.getElementById('grupoAdmin');
-        var ba = document.getElementById('btnAdmin');
         var esMovil = function () { return window.matchMedia('(max-width: 768px)').matches; };
         if (t) t.addEventListener('click', function () {
           // En móvil este botón CIERRA el menú; en escritorio lo colapsa.
@@ -200,15 +217,21 @@ function pie_dashboard(): void
           if (esMovil()) app.classList.remove('colapsado');
           else if (localStorage.getItem('sidebar') === 'colapsado') app.classList.add('colapsado');
         });
-        if (ba) ba.addEventListener('click', function () {
-          // Si el sidebar esta colapsado, primero lo expandimos
-          if (app.classList.contains('colapsado')) {
-            app.classList.remove('colapsado');
-            localStorage.setItem('sidebar', 'expandido');
-            ga.classList.add('abierto');
-          } else {
-            ga.classList.toggle('abierto');
-          }
+        // Cada grupo desplegable (Administración, Productos...) se abre/cierra
+        // igual, sin depender de un id fijo por grupo (así se puede agregar
+        // uno nuevo sin tocar este script).
+        document.querySelectorAll('.grupo-toggle').forEach(function (btn) {
+          var grupo = btn.closest('.nav-grupo');
+          btn.addEventListener('click', function () {
+            // Si el sidebar esta colapsado, primero lo expandimos
+            if (app.classList.contains('colapsado')) {
+              app.classList.remove('colapsado');
+              localStorage.setItem('sidebar', 'expandido');
+              grupo.classList.add('abierto');
+            } else {
+              grupo.classList.toggle('abierto');
+            }
+          });
         });
       })();
 
@@ -330,6 +353,27 @@ function hace_tiempo(?string $fecha): string
     }
     $anios = (int)floor($dias / 365);
     return "Hace $anios año" . ($anios === 1 ? '' : 's');
+}
+
+/**
+ * Texto relativo para "Último ingreso" (fecha/hora del último login exitoso,
+ * ver lib/auth.php::login() y usuarios.ultimo_ingreso): "Hoy", "Ayer",
+ * "Hace 3 días", "Hace 2 semanas", o "Nunca ha ingresado" si es null. A
+ * diferencia de hace_tiempo() (que no agrupa por semana y ya se usa en
+ * Productos — no se toca), acá se agrupó así a pedido del dueño.
+ */
+function ultimo_ingreso_texto(?string $fechaHora): string
+{
+    if (!$fechaHora) return 'Nunca ha ingresado';
+    $dias = (int)floor((time() - strtotime($fechaHora)) / 86400);
+    if ($dias <= 0) return 'Hoy';
+    if ($dias === 1) return 'Ayer';
+    if ($dias < 7) return "Hace $dias días";
+    if ($dias < 30) {
+        $semanas = (int)floor($dias / 7);
+        return "Hace $semanas semana" . ($semanas === 1 ? '' : 's');
+    }
+    return hace_tiempo($fechaHora);
 }
 
 /** Estado visual de una factura según su confianza y notas. */

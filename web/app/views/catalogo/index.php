@@ -56,7 +56,7 @@ require_once dirname(__DIR__, 3) . '/lib/ui.php';
                 <?php endif; ?>
                 <?php if ($deptos): ?>
                 <div class="campo-inline">
-                    <label for="catDepto">Departamento</label>
+                    <label for="catDepto">Categoría</label>
                     <select id="catDepto">
                         <option value="">Todos</option>
                         <?php foreach ($deptos as $d): ?>

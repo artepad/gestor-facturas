@@ -23,9 +23,12 @@ require_once dirname(__DIR__, 3) . '/lib/ui.php';
 </head>
 <body>
     <div class="franja"></div>
-    <header class="topbar">
+    <header class="topbar topbar-portal">
         <h1><?= e($proveedor['nombre']) ?><span class="topbar-sub">Portal de proveedor · Minimark</span></h1>
-        <a class="btn gris topbar-salir" href="logout.php">Cerrar sesión</a>
+        <div class="topbar-acciones">
+            <a class="btn sm gris" href="portal_proveedor_clave.php">Cambiar mi contraseña</a>
+            <a class="btn sm gris" href="logout.php">Cerrar sesión</a>
+        </div>
     </header>
     <div class="main">
       <div class="main-scroll">
@@ -34,12 +37,9 @@ require_once dirname(__DIR__, 3) . '/lib/ui.php';
                 <h2 class="panel-titulo">Tu catálogo</h2>
                 <p class="texto-tenue">
                     Hola <?= e($usuario['nombre'] ?: $proveedor['nombre']) ?>. Acá ves los productos
-                    de <?= e($proveedor['nombre']) ?> que Minimark tiene registrados
-                    <?php if ($negocios): ?>
-                        en <?= e(implode(' y ', array_column($negocios, 'nombre'))) ?>.
-                    <?php else: ?>
-                        .
-                    <?php endif; ?>
+                    de <?= e($proveedor['nombre']) ?> que Minimark tiene registrados<?= $negocios
+                        ? ' en ' . e(implode(' y ', array_column($negocios, 'nombre'))) . '.'
+                        : '.' ?>
                 </p>
 
                 <?php if ($productos): ?>
@@ -47,19 +47,18 @@ require_once dirname(__DIR__, 3) . '/lib/ui.php';
                     <input type="text" id="buscarProducto" autocomplete="off"
                            placeholder="Buscar por nombre o código...">
                 </div>
-                <div class="tabla-wrap">
-                    <table id="tablaProductosProveedor">
-                        <thead><tr><th>Código</th><th>Producto</th><th>Tu código</th></tr></thead>
-                        <tbody>
-                        <?php foreach ($productos as $p): ?>
-                            <tr>
-                                <td class="texto-tenue"><?= e($p['codigo']) ?></td>
-                                <td><?= e($p['nombre']) ?></td>
-                                <td class="texto-tenue"><?= e($p['codigo_proveedor'] ?: '—') ?></td>
-                            </tr>
-                        <?php endforeach; ?>
-                        </tbody>
-                    </table>
+                <div class="productos-grid" id="tablaProductosProveedor">
+                    <?php foreach ($productos as $p): ?>
+                        <div class="producto-card">
+                            <div class="producto-nombre"><?= e($p['nombre']) ?></div>
+                            <div class="producto-chips">
+                                <span class="producto-chip">Cód. <?= e($p['codigo']) ?></span>
+                                <?php if ($p['codigo_proveedor']): ?>
+                                    <span class="producto-chip chip-propio">Tu código: <?= e($p['codigo_proveedor']) ?></span>
+                                <?php endif; ?>
+                            </div>
+                        </div>
+                    <?php endforeach; ?>
                 </div>
                 <?php else: ?>
                     <p class="vacio">Todavía no tienes productos asignados. Habla con Minimark para que te los asignen.</p>
@@ -77,11 +76,11 @@ require_once dirname(__DIR__, 3) . '/lib/ui.php';
       // que filtra todo el catálogo).
       (function () {
         var input = document.getElementById('buscarProducto');
-        var filas = document.querySelectorAll('#tablaProductosProveedor tbody tr');
+        var tarjetas = document.querySelectorAll('#tablaProductosProveedor .producto-card');
         input.addEventListener('input', function () {
           var q = input.value.trim().toLowerCase();
-          filas.forEach(function (fila) {
-            fila.hidden = q !== '' && fila.textContent.toLowerCase().indexOf(q) === -1;
+          tarjetas.forEach(function (tarjeta) {
+            tarjeta.hidden = q !== '' && tarjeta.textContent.toLowerCase().indexOf(q) === -1;
           });
         });
       })();

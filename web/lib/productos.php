@@ -210,21 +210,27 @@ function reemplazar_catalogo(PDO $pdo, int $negocioId, array $parse, array $meta
         $antes = (int)$pdo->query("SELECT COUNT(*) FROM productos")->fetchColumn();
         $usuarioId = $meta['usuario_id'] ?? null;
 
-        // Inserta por lotes de 500 filas (10 columnas por fila) para que sea rápido.
-        $cols = 10;
+        // Inserta por lotes de 500 filas (9 columnas por fila) para que sea rápido.
+        // "departamento"/Categoría NO se toca acá a propósito (ver web/CLAUDE.md,
+        // Categorías de producto): el Excel de Eleventa es la misma fuente
+        // suelta que antes traía nombres de proveedor en ese campo, y como ese
+        // texto casi nunca coincide con las categorías ya gobernadas desde la
+        // web, sobrescribirlo en cada carga borraría a mano lo que el dueño ya
+        // asignó con cuidado. Un producto nuevo nace sin categoría; uno que ya
+        // existe nunca la pierde por recargar el Excel.
+        $cols = 9;
         $porLote = 500;
         foreach (array_chunk($filas, $porLote) as $lote) {
             $marca = implode(',', array_fill(0, count($lote), '(' . implode(',', array_fill(0, $cols, '?')) . ')'));
             $sql = "INSERT INTO productos
                     (codigo, nombre, precio_costo, precio_venta, precio_mayoreo,
-                     departamento, tipo_venta, carga_id, creado_por, actualizado_por)
+                     tipo_venta, carga_id, creado_por, actualizado_por)
                     VALUES $marca
                     ON DUPLICATE KEY UPDATE
                       nombre          = VALUES(nombre),
                       precio_costo    = VALUES(precio_costo),
                       precio_venta    = VALUES(precio_venta),
                       precio_mayoreo  = VALUES(precio_mayoreo),
-                      departamento    = VALUES(departamento),
                       tipo_venta      = VALUES(tipo_venta),
                       carga_id        = VALUES(carga_id),
                       actualizado_por = VALUES(actualizado_por)";
@@ -235,7 +241,6 @@ function reemplazar_catalogo(PDO $pdo, int $negocioId, array $parse, array $meta
                 $valores[] = $f['precio_costo'];
                 $valores[] = $f['precio_venta'];
                 $valores[] = $f['precio_mayoreo'];
-                $valores[] = $f['departamento'];
                 $valores[] = $f['tipo_venta'];
                 $valores[] = $cargaId;
                 $valores[] = $usuarioId;    // creado_por (solo si es nuevo)
@@ -852,16 +857,23 @@ function aplicar_unificacion(PDO $pdo, int $id, array $meta): array
         $actualizados = 0;
         $usuarioId = $meta['usuario_id'] ?? null;
 
+        // "departamento"/Categoría NO se toca al aplicar (ver web/CLAUDE.md,
+        // Categorías de producto) — mismo criterio que la carga normal de
+        // Excel: un producto que ya existe nunca pierde la categoría que se
+        // le asignó a mano desde la web, sin importar lo que diga cualquiera
+        // de los dos Excel comparados; uno nuevo nace sin categoría. El
+        // parámetro $depto se sigue recibiendo (la pantalla de revisión lo
+        // sigue mostrando, es informativo) pero ya no se guarda.
         $existe = $pdo->prepare("SELECT id FROM productos WHERE codigo = ?");
         $insertar = $pdo->prepare(
             "INSERT INTO productos
                (codigo, nombre, precio_costo, precio_venta, precio_mayoreo,
-                departamento, tipo_venta, creado_por, actualizado_por)
-             VALUES (?,?,?,?,?,?,?,?,?)"
+                tipo_venta, creado_por, actualizado_por)
+             VALUES (?,?,?,?,?,?,?,?)"
         );
         $actualizar = $pdo->prepare(
             "UPDATE productos SET nombre=?, precio_costo=?, precio_venta=?, precio_mayoreo=?,
-                departamento=?, tipo_venta=?, actualizado_por=? WHERE codigo=?"
+                tipo_venta=?, actualizado_por=? WHERE codigo=?"
         );
 
         $guardarFila = function (string $codigo, string $nombre, ?float $costo, ?float $venta,
@@ -869,10 +881,10 @@ function aplicar_unificacion(PDO $pdo, int $id, array $meta): array
             use ($existe, $insertar, $actualizar, $usuarioId, &$nuevos, &$actualizados): void {
             $existe->execute([$codigo]);
             if ($existe->fetch()) {
-                $actualizar->execute([$nombre, $costo, $venta, $mayoreo, $depto, $tipo, $usuarioId, $codigo]);
+                $actualizar->execute([$nombre, $costo, $venta, $mayoreo, $tipo, $usuarioId, $codigo]);
                 $actualizados++;
             } else {
-                $insertar->execute([$codigo, $nombre, $costo, $venta, $mayoreo, $depto, $tipo, $usuarioId, $usuarioId]);
+                $insertar->execute([$codigo, $nombre, $costo, $venta, $mayoreo, $tipo, $usuarioId, $usuarioId]);
                 $nuevos++;
             }
         };

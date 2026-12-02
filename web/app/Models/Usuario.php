@@ -151,30 +151,47 @@ final class Usuario
         );
     }
 
-    public static function crearRepresentante(string $email, string $nombre, string $passwordHash, int $proveedorId): int
-    {
+    public static function crearRepresentante(
+        string $email, string $nombre, string $passwordHash, int $proveedorId, ?string $telefono = null
+    ): int {
         Database::consultar(
-            "INSERT INTO usuarios (email, nombre, rol, password_hash, proveedor_id)
-             VALUES (?, ?, 'representante', ?, ?)",
-            [$email, $nombre, $passwordHash, $proveedorId]
+            "INSERT INTO usuarios (email, nombre, rol, password_hash, proveedor_id, telefono)
+             VALUES (?, ?, 'representante', ?, ?, ?)",
+            [$email, $nombre, $passwordHash, $proveedorId, $telefono]
         );
         return (int)Database::pdo()->lastInsertId();
     }
 
-    public static function actualizarRepresentante(int $id, string $email, string $nombre, int $proveedorId): void
-    {
+    public static function actualizarRepresentante(
+        int $id, string $email, string $nombre, int $proveedorId, ?string $telefono = null
+    ): void {
         Database::consultar(
-            "UPDATE usuarios SET email=?, nombre=?, proveedor_id=? WHERE id=? AND rol='representante'",
-            [$email, $nombre, $proveedorId, $id]
+            "UPDATE usuarios SET email=?, nombre=?, proveedor_id=?, telefono=? WHERE id=? AND rol='representante'",
+            [$email, $nombre, $proveedorId, $telefono, $id]
         );
     }
 
     public static function actualizarRepresentanteConClave(
-        int $id, string $email, string $nombre, int $proveedorId, string $passwordHash
+        int $id, string $email, string $nombre, int $proveedorId, string $passwordHash, ?string $telefono = null
     ): void {
         Database::consultar(
-            "UPDATE usuarios SET email=?, nombre=?, proveedor_id=?, password_hash=? WHERE id=? AND rol='representante'",
-            [$email, $nombre, $proveedorId, $passwordHash, $id]
+            "UPDATE usuarios SET email=?, nombre=?, proveedor_id=?, password_hash=?, telefono=? WHERE id=? AND rol='representante'",
+            [$email, $nombre, $proveedorId, $passwordHash, $telefono, $id]
         );
+    }
+
+    /** El representante cambia su propia contraseña (portal_proveedor_clave.php).
+     * A diferencia de actualizarRepresentanteConClave(), no toca email/nombre/proveedor. */
+    public static function cambiarClavePropia(int $id, string $passwordHash): void
+    {
+        Database::consultar("UPDATE usuarios SET password_hash = ? WHERE id = ? AND rol = 'representante'", [$passwordHash, $id]);
+    }
+
+    /** Activa/desactiva sin borrar nada (catálogo, sucursales e historial quedan intactos).
+     * Una cuenta desactivada no puede entrar (lib/auth.php::login()) y si ya tenía una
+     * sesión abierta, se cierra sola en su próxima acción (lib/auth.php::usuario_actual()). */
+    public static function toggleActivoRepresentante(int $id): void
+    {
+        Database::consultar("UPDATE usuarios SET activo = 1 - activo WHERE id = ? AND rol = 'representante'", [$id]);
     }
 }

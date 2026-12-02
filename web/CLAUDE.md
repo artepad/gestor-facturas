@@ -1032,6 +1032,615 @@ ya lo hace mejor; se llega a `panel()`, `historial_productos.php` y
     proveedor falla (`Usuario::porIdYProveedor()`); una cuenta
     `representante` que pide `usuarios.php` a mano (vía HTTP directo, sin
     navegador) rebota con 302 sin ver nada.
+- **Migración "Departamento" → Proveedores (2026-11-22, herramienta de UNA
+  SOLA VEZ)**: el dueño descubrió que durante años usó `productos.departamento`
+  para guardar el **nombre del proveedor** (Arcor, CCU, Coca-Cola...) en vez
+  de una categoría real — no hay ninguna categoría real en todo el catálogo.
+  Se revisaron a mano, con el dueño, los 49 valores reales del catálogo antes
+  de programar nada (nunca se asumió automáticamente qué era proveedor y qué
+  no). `MigracionDepartamentosController` → `migrar_departamentos_proveedores.php`
+  (enlace desde Compras → Proveedores), **solo admin**
+  (`exigirPermiso('usuarios')`, mismo criterio que "Vaciar catálogo"): vista
+  previa recalculada en vivo (nunca números fijos) → checkbox de respaldo +
+  escribir "MIGRAR" para habilitar el botón → todo en una transacción
+  (`Compra::ejecutarMigracionDepartamentos()`, reusando `crearProveedor()`/
+  `asignarProducto()` de la Etapa 1, sin SQL de negocio duplicado) → auditoría.
+  Tres listas de texto **literal** (no una regla general, es un arreglo
+  puntual): `MIGRACION_DEPTO_NO_ES_PROVEEDOR` (`"- Sin Departamento -"` — el
+  placeholder real de Eleventa, no una empresa; `"katar"`/`"Khatar"` — el
+  dueño confirmó que ya no son proveedores vigentes pero quiso conservar sus
+  productos) solo limpian el campo, sin crear proveedor ni tocar nada más del
+  producto; `MIGRACION_DEPTO_A_ELIMINAR` (`"Frutas/Verduras"`, 27 productos —
+  se administran aparte en el módulo Frutas y Verduras por kilo) se eliminan
+  del catálogo, verificado antes con consultas de solo lectura que ninguno
+  aparecía en ventas/compras/stock/promociones. Evita proveedores duplicados
+  comparando nombre normalizado (sin tildes/mayúsculas/espacios) contra los ya
+  existentes antes de crear uno nuevo. Aplicado en el ambiente **local** de
+  prueba (no en producción todavía): 45 proveedores nuevos, 2.591 productos
+  asociados, 1.362 productos con el departamento limpiado sin proveedor, 27
+  eliminados — catálogo de 3.983 a 3.956 productos. Respaldo completo
+  (`mysqldump`) tomado antes de ejecutar, igual que se le pide al dueño hacer
+  en la pantalla antes de confirmar. Pendiente: renombrar la etiqueta visible
+  "Departamento" a "Categoría" en toda la interfaz (sin tocar la columna ni
+  el código interno) y correr este mismo análisis contra la base de datos
+  real antes de aplicarlo en producción.
+- **Selector de Proveedores editable en Nuevo/Editar producto (2026-11-26)**:
+  lo que en la Etapa 1 era de solo lectura (`$proveedoresProducto`, visible
+  solo al editar) ahora se puede buscar, agregar, quitar y crear sin salir de
+  la página — visible también al **crear** un producto nuevo. El código del
+  proveedor (`producto_proveedor.codigo_proveedor`) sigue editándose solo
+  desde Compras → Proveedores; este selector no lo toca.
+  - Todo es un borrador en el navegador (chips + `<input type="hidden"
+    name="proveedores[]">` regenerados por JS) — nada se guarda hasta
+    presionar el "Guardar" general del formulario. `ProductosController::
+    formulario()` filtra esos ids contra los proveedores que de verdad
+    existen (nunca confía en lo que mandó el navegador) y llama
+    `Compra::reconciliarProveedoresDeProducto()` (agrega los que faltan,
+    quita los que sobran, **sin tocar** el `codigo_proveedor` de los pares
+    que ya estaban — probado con un producto de dos proveedores, uno con
+    código propio: al quitar el otro y guardar, el código no se pierde).
+  - Buscador por AJAX (`productos_proveedor_buscar.php` →
+    `Compra::buscarProveedores()`) y modal "Proveedor nuevo"
+    (`producto_proveedor_crear.php` → `Compra::crearProveedorSinDuplicar()`,
+    mismo criterio de nombre normalizado que la migración de arriba) —
+    mismo patrón visual que el pop-up de "Agregar factura"
+    (`.modal-fondo`/`.modal-confirmar`, `facturas/panel.php`).
+  - `crearProveedorJson()` es el primer endpoint JSON del sistema que
+    **escribe**: valida el CSRF a mano (`Session::csrfValido()`, no
+    `BaseController::verificarCsrf()`, que redirige en vez de responder
+    JSON). Ojo encontrado al programar: `http_response_code(419)` (código
+    no estándar que algunos frameworks usan para "token expirado") hace que
+    este Apache con mod_php devuelva un 500 real en vez de 419 — se usa
+    **403** en su lugar.
+  - Probado con `curl` directo: sin token CSRF → 403; nombre vacío → 422;
+    crear "ARCOR" cuando ya existe "Arcor" → reutiliza el mismo id (no
+    duplica); guardar un producto con un `proveedor_id` inexistente en
+    `proveedores[]` → se ignora en silencio, el resto del producto se
+    guarda igual.
+- **Rediseño de Nuevo/Editar producto (2026-11-29, dos vueltas)**: solo
+  visual/orden de campos, ninguna funcionalidad cambió. Orden final: Código
+  → Nombre → Precio de venta/costo (lado a lado, `.campo-fila`) →
+  **Proveedores** → Departamento → Opciones (al final, justo antes de
+  Guardar). La primera vuelta agrupó todo en secciones con encabezados y le
+  dio a Proveedores una tarjeta con fondo/borde de color — el dueño la
+  encontró recargada y poco fiel a la estética del sitio ("prefería su
+  diseño anterior"). Se simplificó: mismos `.campo` de siempre, sin
+  secciones ni encabezados nuevos; Proveedores solo con su `<label>` en el
+  color del módulo (`#0d9488`) para destacarlo un poco, sin caja ni fondo
+  (`.campo-proveedores`). El único ajuste de fondo real fue descubrir que
+  `.form-pagina .campo { margin-bottom: 14px }` ya resuelve el ritmo
+  vertical entre campos — las secciones nuevas estaban duplicando ese
+  espaciado y por eso se veía desordenado.
+  - **"Precio mayoreo" fuera del formulario**: mismo patrón ya usado con
+    "Tipo de venta"/"Afecto a IVA" — no se usa por ahora ("si es necesario
+    se vuelve a programar"), la columna y el valor que ya tenía cada
+    producto se preservan intactos (`ProductosController::formulario()` ya
+    no lee `precio_mayoreo` del POST, usa `$original['precio_mayoreo']` al
+    editar). Probado: un producto con `precio_mayoreo=777` se guardó sin
+    tocar nada más y el valor siguió en 777.
+- **Categorías de producto (2026-11-29)**: reemplaza el texto libre que
+  tenía "Departamento" (vacío desde la migración de arriba — por eso el
+  desplegable no sugería nada). El sistema ya tenía resuelto este mismo
+  problema para Gastos (`categorias_gasto`/`GastosController::categorias()`)
+  — se copió ese patrón, con un ajuste de fondo: `productos.departamento`
+  **sigue siendo texto** (no se agregó `categoria_id`, para no tocar
+  Excel/promociones/`venta_items`/reportes históricos que ya lo leen como
+  texto), así que **renombrar** una categoría también actualiza el texto en
+  los productos que la usan (`Producto::renombrarCategoria()`, en una
+  transacción). Nace **sin semilla** (tabla vacía a propósito, el dueño la
+  llena desde cero) — `categorias_productos.php` → `ProductosController::categorias()`.
+  - **Permisos**: admin y vendedor ven, crean y renombran por igual
+    (`exigirPermiso('productos')`, ya compartida); **activar/desactivar/
+    eliminar es solo admin** (`$esAdmin = puede($usuario, 'usuarios')`,
+    chequeado también en el servidor antes de tocar nada — probado con un
+    POST directo de una sesión de vendedor con token válido: rechazado).
+    Crear una categoría desde el modal "+ Categoría nueva" del formulario
+    (`producto_categoria_crear.php`) también es admin y vendedor.
+  - **Categorías desactivadas**: se conservan en los productos que ya las
+    tenían (siguen apareciendo al editar esos productos, marcadas
+    "(desactivada)"), pero no se pueden asignar a otro — ni por el
+    `<select>` (que solo lista las activas) ni por un POST armado a mano:
+    `ProductosController::formulario()` valida que la categoría enviada
+    esté activa, o sea exactamente la que ese producto ya tenía. Probado
+    con `curl`: asignarle una categoría inactiva a un producto que no la
+    tenía antes → rechazado.
+  - **Misma protección que la carga de Excel, extendida a "Unificar
+    catálogos"**: ninguno de los dos sobrescribe la categoría ya asignada a
+    mano de un producto existente (`reemplazar_catalogo()` y
+    `aplicar_unificacion()` en `lib/productos.php` ya no incluyen
+    `departamento` en sus `INSERT`/`UPDATE`), y un producto nuevo que entra
+    por cualquiera de los dos canales nace sin categoría. Es la misma razón
+    por la que "Precio mayoreo"/"Tipo de venta" tampoco se leen del Excel:
+    un canal que no se puede gobernar no debe seguir escribiendo un campo
+    que ahora sí se gobierna. Probado con las dos funciones llamadas
+    directo (sin pasar por la subida real de un archivo): un producto con
+    categoría ya asignada no la pierde aunque el Excel/la comparación traiga
+    otro texto; uno nuevo nace sin categoría.
+  - **Auditoría completa**: `crear_categoria`/`renombrar_categoria`
+    (con antes/después)/`activar_categoria`/`desactivar_categoria`/
+    `eliminar_categoria`, todas agregadas también al filtro por acción de
+    `historial_productos.php` (a diferencia de `asignar_producto_proveedor`
+    de la Etapa 1, que quedó fuera de ese filtro — acá el dueño pidió
+    explícitamente que estas sí se puedan filtrar).
+  - Etiqueta renombrada de "Departamento" a "Categoría" en toda la interfaz
+    que corresponde (formulario, listado y su filtro, historial, "Consultar
+    Catálogo", Inventario) **sin tocar la columna ni el código interno**
+    (sigue siendo `productos.departamento`/`$deptos`/`$fDepto` por dentro) —
+    excepto "Ventas por departamento" en Ingresos, que es
+    `corte_departamentos` (el reporte propio de Eleventa al cerrar caja, un
+    concepto ya desacoplado y distinto), que **no se renombra** a propósito.
+- **Separar Proveedores de Compras (2026-11-29)**: `compras.php` no tenía
+  ningún botón de menú para llegar a ella, y mezclaba cuatro cosas en una
+  sola pantalla: registrar mercadería, historial de compras, el directorio
+  de proveedores y —dentro de cada proveedor— sus productos y sus
+  representantes. Se separó solo la parte de Proveedores a un módulo propio
+  (`proveedores.php` → `App\Controllers\ProveedoresController`), **exclusivo
+  de administradores** (`exigirPermiso('usuarios')`, mismo criterio que
+  Negocios/Usuarios), dentro del menú Administración, debajo de "Usuarios".
+  Compras queda intacta (mismas rutas, mismo controlador, solo sin la
+  sección de Proveedores) y sigue **oculta del menú** — es una etapa futura
+  (definir pedidos/recepción/historial/costos; cuando esté lista tendrá su
+  propio ítem en el menú principal, debajo de "Productos").
+  - **Se movió tal cual** (ningún método de negocio nuevo): las acciones
+    `proveedor`/`asignar_producto`/`quitar_producto`/`guardar_representante`/
+    `eliminar_representante` y `buscarProductoJson()` pasaron de
+    `ComprasController` a `ProveedoresController`; `App\Models\Compra` **no
+    se tocó ni se renombró** (sigue siendo la misma clase — renombrarla
+    habría afectado también a `ProductosController`, que la usa para el
+    selector de proveedores de Nuevo/Editar producto, sin relación con este
+    cambio).
+  - **Lo que NO se tocó, a propósito**: el selector de proveedores en
+    Nuevo/Editar producto (`ProductosController::buscarProveedorJson()`/
+    `crearProveedorJson()`, permiso `'productos'`, compartido admin+vendedor)
+    sigue exactamente igual — las vendedoras **conservan** su forma actual
+    de buscar/crear/asignar/quitar proveedores desde ahí. Lo único que
+    pasó a ser exclusivo de administradores es la pantalla nueva (el
+    directorio completo, asignar/quitar productos desde la ficha del
+    proveedor, y administrar representantes).
+  - **Mejoras al trasladarla**: la lista ya no se acota por negocio
+    seleccionado (`Compra::proveedoresTodos()`, nuevo método — no toca
+    `proveedoresDe()`, que Compras sigue usando igual para su combo de
+    "Registrar mercadería"): se ven los 48 de una vez, con una columna que
+    indica a qué negocio pertenece cada uno ("Los dos negocios" o el nombre
+    específico). Se agregó un buscador por nombre y un filtro de
+    Todos/Activos/Inactivos (mismo patrón de `productos.php`), y columnas
+    con la cantidad de productos y de representantes de cada proveedor
+    (subconsultas sobre `producto_proveedor`/`usuarios`). El formulario
+    "Nuevo proveedor" ahora pide el negocio explícitamente con un
+    `<select>` cuando no se marca "Sirve para los dos negocios" (antes
+    dependía del selector de negocio que traía la pantalla de Compras, que
+    ya no existe acá). Se quitó el `<details>` colapsable de antes: ahora es
+    el contenido principal de la página.
+  - Probado con `curl` directo: el directorio muestra los 48 proveedores sin
+    depender de `negocio_id`; crear uno para un negocio específico (no
+    "ambos") guarda el `negocio_id` correcto; asignar/quitar un producto y
+    crear un representante funcionan igual que antes; `compras.php` sigue
+    registrando mercadería y ya no tiene la sección de Proveedores; una
+    sesión de vendedor recibe 302 tanto en `proveedores.php` como en
+    `proveedores_producto_buscar.php`, y no ve "Administración" en el menú;
+    una sesión de admin sí ve "Administración" → "Proveedores".
+- **Diseño futuro: Pedidos y automatización de abastecimiento (visión
+  definida 2026-11-29, nada construido todavía)**: conversación con el
+  dueño sobre cómo aprovechar el rol `representante` más allá del catálogo
+  de solo lectura actual. Objetivo: facilitar el trabajo de los
+  proveedores y automatizar progresivamente el abastecimiento, **sin
+  obligar a ningún proveedor a usar el sistema**. Tres modalidades deben
+  convivir: (1) el representante prepara y envía propuestas de pedido
+  desde su celular; (2) la vendedora prepara pedidos y los envía al
+  proveedor; (3) los proveedores que no quieran usar el sistema siguen
+  igual que siempre (visitas, llamadas, WhatsApp) — el pedido es un apoyo
+  **opcional**, nunca obligatorio: si la compra se cierra en la visita
+  misma, se sigue registrando la recepción directo en Compras, sin pasar
+  por ningún pedido. Decisiones ya tomadas sobre el modelo, para cuando se
+  construya:
+  - **Un solo tipo de "pedido"**, no dos flujos separados: un registro con
+    un campo de origen (`vendedora` o `representante`), para que el
+    historial de cada proveedor quede junto sin importar quién lo inició.
+  - **Estados**: borrador → enviado → confirmado → recibido (vinculado al
+    registro de "Registrar mercadería recibida" que ya existe en Compras,
+    cerrando el ciclo).
+  - **Confirmación híbrida**: cuando ambas partes usan el sistema (proveedor
+    con representante activo), el que recibe el pedido lo acepta/rechaza/
+    ajusta directamente en la plataforma. Cuando el proveedor no usa el
+    sistema, la vendedora o el administrador puede registrar la
+    confirmación a mano (indicando el medio: WhatsApp, teléfono,
+    presencial). En los dos casos queda guardado quién confirmó, cuándo y
+    de qué forma.
+  - **Restricción real por sucursal**: el casillero "Sucursales que puede
+    ver" del representante (ya existe, tabla `usuario_negocio`) hoy solo
+    cambia el texto de saludo del portal — no filtra productos (ver
+    "Proveedores — Etapa 2" arriba). Con pedidos, pasaría a limitar a qué
+    negocio(s) puede dirigir una propuesta (el catálogo de productos sigue
+    siendo compartido entre ambos negocios, eso no cambia).
+  - **Activar/desactivar representante sin eliminar**: hoy no existe
+    ningún interruptor así en `usuarios` (solo "Eliminar", que borra todo
+    sin opción de pausar). Falta agregar una marca de activo/inactivo que
+    bloquee el login sin perder catálogo/historial/sucursales asignadas,
+    para poder reactivar después tal como estaba.
+  - **A futuro, sin definir aún**: sugerencias de compra basadas en datos
+    de ventas, sin depender necesariamente de que el negocio tenga el
+    control de inventario (`negocios.control_stock`) activado — queda
+    anotada como idea, no como diseño.
+  - **Pospuesto explícitamente por el dueño (2026-11-29)**: no se
+    construye nada de esto todavía. La prioridad inmediata es terminar y
+    mejorar lo que ya existe del portal de representantes (Etapa 2 de
+    Proveedores), sin tocar Compras ni empezar el sistema de pedidos.
+- **Representantes — activar/desactivar y "Último ingreso" (2026-11-29)**:
+  primeras dos mejoras chicas de la lista acordada para esta etapa (ver el
+  punto anterior), implementadas una por una, cada una probada por separado.
+  - **Activar/desactivar sin eliminar**: nueva columna `usuarios.activo`
+    (por defecto 1, así que ninguna cuenta existente se ve afectada).
+    Acción `toggle_representante` en `ProveedoresController` (mismo patrón
+    que `toggleCategoria()` de Productos: `SET activo = 1 - activo`),
+    botón "Activar"/"Desactivar" junto a Editar/Eliminar en
+    `proveedores/index.php`, con la misma insignia verde/gris que ya usa
+    el Directorio. Una cuenta desactivada no puede loguearse
+    (`lib/auth.php::login()` revisa `activo` DESPUÉS de verificar la
+    contraseña — nunca antes, para no filtrar si un correo existe — y
+    muestra un mensaje específico en vez de "credenciales incorrectas").
+    Si ya tenía sesión abierta en otro dispositivo, se cierra sola en su
+    próxima acción: `usuario_actual()` ahora revisa `activo` contra la
+    base de datos (cacheado por request con una variable `static`, para
+    no repetir la consulta en el mismo request) y destruye la sesión si ya
+    no es válida — con un `try/catch` que la trata como activa si la
+    columna todavía no existe en ese servidor (mismo criterio de "nunca
+    tumbar el login" que `motivo_bloqueo_login()`). Nada se borra al
+    desactivar: catálogo, sucursales e historial quedan intactos.
+  - **"Último ingreso"**: nueva columna `usuarios.ultimo_ingreso`
+    (`DATETIME NULL`), que `login()` actualiza con `NOW()` **solo** en un
+    login exitoso (nunca al navegar el portal). Columna nueva en la tabla
+    de representantes con texto relativo (`lib/ui.php::
+    ultimo_ingreso_texto()`: "Hoy"/"Ayer"/"Hace N días"/"Hace N
+    semanas"/"Nunca ha ingresado") y la fecha/hora exacta en el `title`
+    (tooltip). Es una función **nueva**, separada a propósito de
+    `hace_tiempo()` (que ya usa Productos y no se tocó): el dueño pidió
+    agrupar por semana entre los 7 y 29 días, algo que `hace_tiempo()` no
+    hace y que no correspondía cambiarle ahí.
+  - Probado con `curl` directo: desactivar invalida una sesión ya abierta
+    (confirmado con las cabeceras de redirección, no solo la pantalla);
+    login con clave correcta mientras está desactivada muestra el mensaje
+    específico; reactivar permite loguearse de nuevo con la misma clave;
+    login fallido no actualiza `ultimo_ingreso`; navegar el portal sin
+    volver a loguearse tampoco; quedó la auditoría de
+    activar/desactivar/crear representante. Suite completa (42 rutas)
+    sigue en verde.
+- **Zona horaria centralizada en America/Santiago (2026-11-29)**: al probar
+  "Último ingreso" aparecieron relojes desalineados en el ambiente local —
+  diagnóstico completo antes de tocar nada, a pedido del dueño:
+  - **Lo que ya estaba bien**: `app/bootstrap.php` ya fijaba
+    `date_default_timezone_set('America/Santiago')` para PHP en toda
+    pantalla del panel (Fase 19 de la migración) — el supuesto problema
+    que se vio primero era en realidad un script de prueba suelto que no
+    pasaba por ahí (corría con el `php.ini` de ese XAMPP, que tiene
+    `Europe/Berlin` en vez de la zona real del PC).
+  - **Lo que sí faltaba (ahora corregido)**: dos puntos de entrada quedan
+    **fuera** del router (`migrar.php` y `api/facturas.php`, ver el
+    comentario de `app/routes.php`) y por lo tanto nunca pasaban por
+    `app/bootstrap.php`. Se movió el `date_default_timezone_set(...)` a
+    `lib/db.php` (mismo criterio que el hallazgo H4 de la auditoría, ya
+    documentado ahí: "es el archivo que requiere prácticamente toda
+    página, directo o indirecto" — ahora cubre también los dos que faltaban).
+  - **El hallazgo más de fondo**: nada fijaba la zona horaria del lado de
+    **MySQL**. `NOW()`/`CURRENT_TIMESTAMP()` y la conversión de las
+    columnas `TIMESTAMP` (hay varias: `creado_en`/`actualizado_en` en casi
+    toda tabla, además de `ventas.fecha`/`cortes.cerrado_en`/etc. que son
+    `DATETIME` pero se escriben con `NOW()`) dependen de la zona horaria
+    de la *sesión* de MySQL, que por defecto es la del propio servidor
+    (`SYSTEM`) — en este PC coincide con Chile porque así está configurado
+    ese MariaDB local, pero nada garantiza que el MySQL de producción
+    también lo esté.
+  - **Por qué no se fijó "America/Santiago" directo en MySQL**: confirmado
+    con una prueba de solo lectura que esa base **no tiene cargada** la
+    tabla `mysql.time_zone_name` (0 filas) — sin ella, `SET time_zone =
+    'America/Santiago'` falla con error. Es lo normal en XAMPP y en la
+    mayoría del hosting compartido (cargarla requiere acceso a nivel de
+    sistema que un plan compartido como cPanel no suele dar).
+  - **Por qué tampoco se fijó un desfase fijo como `-03:00`**: Chile
+    cambia entre horario de verano (`-03:00`) e invierno (`-04:00`) dos
+    veces al año — un número fijo quedaría mal durante varios meses sin
+    que nada avise.
+  - **La solución**: `lib/db.php::desfase_horario_chile()` le pregunta a
+    PHP (que sí sabe la regla de Chile mediante la zona con nombre
+    `America/Santiago`, sin configuración extra) qué desfase corresponde
+    *en este instante* y se lo pasa a MySQL como número
+    (`SET time_zone = '-03:00'`/`'-04:00'`) justo al abrir la conexión, en
+    `obtener_pdo()`. Se recalcula en cada conexión nueva (nunca se
+    guarda), así que el día del cambio de hora se ajusta solo. Funciona en
+    cualquier MySQL/MariaDB sin necesitar la tabla de nombres, y **no
+    reescribe ningún dato ya guardado** — solo cambia cómo esa sesión
+    calcula/interpreta la hora de ahí en adelante. Como
+    `App\Core\Database::pdo()` es un envoltorio sobre esta misma conexión
+    (no crea una segunda), cubre por igual el código viejo (`lib/*.php`) y
+    el nuevo (`App\Models\*`).
+  - **Probado** (todo de solo lectura o con registros efímeros propios,
+    sin tocar datos reales): la fórmula del desfase da `-03:00`/`-04:00`
+    correctamente en fechas simuladas de enero/julio y justo antes/después
+    de los dos cambios de hora de 2025-2026; `NOW()` de MySQL y `date()`
+    de PHP coinciden al segundo; un gasto efímero (creado y borrado en la
+    prueba) quedó con `creado_en` exacto; una venta/corte/factura/auditoría
+    reales existentes se siguen leyendo con fechas coherentes; los dos
+    puntos de entrada sueltos (`migrar.php`/`api/facturas.php`) quedaron
+    confirmados en `America/Santiago` en vez de la zona del `php.ini` del
+    servidor; suite completa (42 rutas) sigue en verde.
+  - **Pendiente, fuera de esta ronda**: confirmar en producción (con una
+    consulta de solo lectura, `SELECT @@system_time_zone, NOW(),
+    UTC_TIMESTAMP();`) si su MySQL ya refleja la hora de Chile, antes de
+    decidir si vale la pena llevar este mismo cambio allá — no se tocó
+    producción ni se subió nada a GitHub en esta ronda.
+- **Representantes — cambiar su propia contraseña (2026-11-29)**: tercera
+  mejora chica de la lista acordada (ver más arriba). Nueva pantalla
+  `portal_proveedor_clave.php` → `PortalProveedorController::clave()`, con
+  un link "Cambiar mi contraseña" junto a "Cerrar sesión" en el topbar del
+  portal (`.topbar-acciones`, CSS nuevo para que quepan los dos botones sin
+  desbordar en celular — antes solo había uno). Pensada primero para
+  celular: un solo formulario (contraseña actual, nueva, confirmar), un
+  único casillero "Mostrar contraseñas" que alterna los 3 campos a la vez
+  (más simple en una pantalla chica que un ícono por campo), sin JS más
+  allá de ese toggle.
+  - **Validación, en orden**: contraseña actual correcta
+    (`password_verify()`) → nueva de al menos 6 caracteres (mismo mínimo
+    que ya exige `ProveedoresController` al crear un representante) → las
+    dos nuevas coinciden. `Usuario::cambiarClavePropia()` exige además
+    `rol='representante'` en el `UPDATE` (defensa de más, ya que la ruta
+    solo la puede pisar ese rol).
+  - **Sin recuperación por correo, a propósito** (decisión explícita del
+    dueño): si el representante la olvida, sigue siendo el administrador
+    quien se la cambia desde Proveedores — no hay "¿olvidaste tu
+    contraseña?" en esta pantalla.
+  - **Auditoría sin la contraseña**: `registrar_auditoria()` con
+    `accion='cambiar_clave_representante'` solo guarda el hecho de que
+    cambió, nunca ningún valor de clave (antigua ni nueva).
+  - Probado con `curl` directo: contraseña actual incorrecta, las dos
+    nuevas distintas, y nueva muy corta → los tres casos rechazados sin
+    tocar nada (confirmado reintentando login con la contraseña vieja);
+    cambio correcto → la vieja deja de servir y la nueva funciona de
+    inmediato; un token CSRF inválido no cambia nada; un admin no puede
+    entrar a esta pantalla (no tiene el permiso `portal_proveedor`);
+    quedó la auditoría sin ninguna contraseña en texto plano. Probado
+    también a mano en el navegador, con la ventana en tamaño de celular
+    (375px): el botón nuevo, el formulario y el casillero de mostrar/
+    ocultar se ven y funcionan bien en esa pantalla.
+- **Representantes — rediseño móvil del portal (2026-11-29)**: quinta y
+  última mejora chica de la lista acordada. El dueño pidió una revisión
+  visual primero (sin tocar nada), con una cuenta de prueba de 18 productos
+  reales (nombres largos incluidos) en 320px/375px — encontró que la tabla
+  de 3 columnas partía el nombre del producto en 4-6 líneas por fila, y que
+  en pantallas angostas (320px, celulares más viejos/económicos) la
+  columna "Tu código" quedaba cortada del lado derecho, visible solo
+  deslizando el dedo dentro de la tabla sin ninguna pista de que se podía
+  — confirmado con medición real (`scrollWidth` de `.tabla-wrap` mayor que
+  su `clientWidth`), no solo a ojo. Una vez aprobada la propuesta:
+  - **Catálogo del representante, de tabla a tarjetas**
+    (`app/views/portal_proveedor/index.php`): una tarjeta por producto
+    (`.producto-card`), nombre como título (`.producto-nombre`, en negrita)
+    y código/código propio como "chips" chicos debajo
+    (`.producto-chip`/`.chip-propio` para "Tu código", que ahora se omite
+    por completo si no tiene valor — antes mostraba un "—" aunque no
+    aplicara). CSS nuevo, `.productos-grid` con
+    `grid-template-columns: repeat(auto-fill, minmax(230px, 1fr))`: una
+    sola columna en celular, varias en escritorio solo, **sin tabla
+    aparte** — se descartó mantener la tabla en escritorio porque el grid
+    ya es igual o más cómodo ahí (visto en el navegador a 800px: 2
+    columnas, denso y prolijo) y evita mantener dos diseños para los mismos
+    datos. El buscador y su script **no se tocaron en su lógica** (sigue
+    siendo el mismo filtro por `textContent` sin ir al servidor): solo se
+    actualizó el selector de `tbody tr` a `.producto-card`, porque la
+    tabla ya no existe.
+  - **Encabezado del portal, menos apretado**: nueva clase `.topbar-portal`
+    (en `portal_proveedor/index.php` y `portal_proveedor_clave.php`,
+    agregada junto a `.topbar` — la clase base **no se tocó**, así que el
+    resto del dashboard, que también usa `.topbar`, queda exactamente
+    igual) que en celular (`@media max-width:480px`) pasa el título y los
+    botones a dos filas propias en vez de competir por el mismo espacio:
+    el título arriba, "Cambiar mi contraseña"/"Cerrar sesión" abajo
+    ocupando el ancho completo a partes iguales (`flex:1` cada uno).
+  - **Saludo del portal, arreglado**: cuando el representante no tiene
+    ninguna sucursal asignada, el texto traía un espacio raro antes del
+    punto final ("...que Minimark tiene registrados ."); se simplificó la
+    construcción de la frase para que nunca pase, con o sin sucursales.
+  - **Sin cambios, a propósito** (pedido explícito del dueño): el buscador
+    y el formulario de "Cambiar mi contraseña" (`clave.php`) quedaron
+    intactos — ya funcionaban bien.
+  - Probado: `curl` + lectura directa de la base de datos confirmando que
+    la búsqueda sigue filtrando igual con la nueva estructura; medición
+    real en el navegador a 320px y 375px sin ningún desbordamiento
+    horizontal (antes sí lo había a 320px); vista de escritorio (800px)
+    con el grid en 2 columnas; suite completa (42 rutas) sigue en verde.
+- **Campo "Sucursales que puede ver" renombrado y aclarado (2026-11-29)**:
+  en la ficha del proveedor (`proveedores/index.php`), el nombre del campo
+  sonaba a un filtro real del catálogo cuando no lo es (ver la entrada de
+  "Diseño futuro: Pedidos" más arriba — hoy solo cambia el saludo del
+  portal). Renombrado a **"Sucursales asignadas"** y con una frase
+  debajo de las casillas, mismo estilo que el resto de ayudas de esa
+  pantalla (`campo-ayuda`): *"Esto es solo informativo por ahora: el
+  catálogo que ve el representante es el mismo sin importar qué marques
+  aquí."*
+- **"Ver" en el Directorio de Proveedores no parecía hacer nada
+  (2026-11-29)**: bug real, encontrado por el dueño al recorrer la
+  pantalla con él. El link sí navegaba a `proveedores.php?proveedor=ID` y
+  esa URL sí carga los paneles "Productos de X" y "Representantes de X"
+  (ahí es donde se crea un representante) — pero quedan **debajo** del
+  Directorio completo (48 proveedores) y del panel "Nuevo proveedor", así
+  que sin ningún salto automático, un clic en "Ver" devolvía al usuario al
+  mismo tope de la página de siempre, sin ninguna señal de que algo había
+  cambiado. Arreglado agregando un ancla: el link ahora es
+  `proveedores.php?proveedor=ID#detalleProveedor` y el panel "Productos de
+  X" tiene `id="detalleProveedor"` — el navegador salta solo a esa sección
+  al hacer clic. Probado en el navegador: clic en "Ver" de un proveedor
+  real salta directo a "Productos de [ese proveedor]", saltándose el
+  directorio entero. Suite completa (42 rutas) sigue en verde.
+- **Menú: grupo desplegable "Productos" (2026-11-29)**: reorganización pura
+  del menú (`lib/ui.php::cabecera_dashboard()`), sin tocar contenido ni
+  funcionamiento de ninguna pantalla. El ítem suelto "Productos" (iba
+  directo a `productos.php`) se convirtió en un grupo desplegable, mismo
+  estilo/comportamiento que "Administración": "Catálogo de productos"
+  (`productos.php`), **"Proveedores" trasladado desde Administración**
+  (`proveedores.php`) y **"Compras"**, que hasta ahora no tenía ningún
+  ítem de menú (`compras.php`, Etapa futura de Proveedores/Reposición —
+  sigue sin pedidos ni nada nuevo, solo ganó una entrada en el menú).
+  - **Un solo lugar decide qué se ve**: cada ítem del grupo sigue
+    exigiendo el permiso que ya tenía (`'productos'` para Catálogo y
+    Compras — Compras siempre usó ese permiso en
+    `ComprasController::index()`, compartido con vendedoras; `'usuarios'`
+    para Proveedores, sin cambios) — nada de esto se tocó, solo se movió
+    dónde aparece el link. Una vendedora ahora VE "Compras" en el menú por
+    primera vez (antes solo lo hubiera encontrado escribiendo la URL a
+    mano) — es la consecuencia esperada de agregarlo al menú con el mismo
+    permiso de siempre, no un cambio de permisos.
+  - **Grupo se mantiene abierto en sus 3 páginas**: mismo mecanismo que
+    Administración (`$productosAbierto = in_array($activo, ['productos',
+    'proveedores', 'compras'], true)`). `compras/index.php` pasaba
+    `cabecera_dashboard($usuario, 'herramientas', ...)` desde antes de
+    tener su propio ítem (aproximaba con "Herramientas" a falta de uno
+    real) — se cambió a `'compras'` para que resalte su propio ítem nuevo
+    en vez de uno ajeno. Es el único cambio fuera de `lib/ui.php`/
+    `estilo.css` en toda esta reorganización.
+  - **Íconos nuevos**: `'proveedores'` (camión) y `'compras'` (bolsa),
+    agregados a `icono()`; "Catálogo de productos" reusa el mismo ícono de
+    caja que ya tenía el ítem suelto. El helper `$sub()` (hasta ahora solo
+    texto, sin ícono — así siguen Negocios/Usuarios, sin cambios) ganó un
+    parámetro opcional de ícono para poder usarlo acá sin afectar los
+    ítems de Administración que no lo pasan.
+  - **Script del acordeón generalizado**: antes el clic para abrir/cerrar
+    dependía de ids fijos (`grupoAdmin`/`btnAdmin`); ahora cualquier
+    `.grupo-toggle` abre su propio `.nav-grupo` más cercano
+    (`querySelectorAll` + `closest()`), así agregar un tercer grupo el día
+    de mañana no requiere tocar este script de nuevo.
+  - Probado en el navegador con **ambos roles**: admin ve "Productos"
+    (Catálogo/Proveedores/Compras) y "Administración" (Negocios/Usuarios,
+    sin Proveedores) como dos acordeones independientes, cada uno resalta
+    su página activa y permanece abierto al navegar entre sus propias
+    opciones; vendedor ve "Productos" con solo Catálogo y Compras (sin
+    Proveedores, sin ver "Administración" en absoluto) — igual que antes,
+    solo reordenado. Suite completa (42 rutas, los dos roles) sigue en
+    verde.
+- **Proveedores — ficha individual, edición, activar/desactivar y modal de
+  representante (2026-11-29)**: separación grande del módulo, a pedido del
+  dueño tras recorrer la pantalla juntos y notar que "Ver" llevaba a una
+  sección larga, sin edición de datos y con el formulario de representante
+  siempre visible debajo de la tabla.
+  - **Dos pantallas en vez de una**: `proveedores.php` (`index()`) queda
+    **solo** como directorio — buscar, filtrar, crear. Todo lo de UN
+    proveedor (datos, productos, representantes) se movió a una pantalla
+    nueva, `proveedor.php?id=ID` (`ProveedoresController::ficha()` →
+    `proveedores/ficha.php`), mismo criterio de nombres que ya usa el
+    sistema (`cliente.php` es la ficha de UN cliente de Fiados). "Ver" del
+    directorio apunta ahí; ya no hace falta el ancla `#detalleProveedor`
+    del arreglo anterior (2026-11-29, bug de "Ver" no hacía nada), porque
+    ahora es una página propia, no una sección más abajo en la misma.
+  - **Edición de datos del proveedor** (antes no existía: solo se podía
+    crear): `Compra::actualizarProveedor()`, acción `actualizar_proveedor`
+    en la ficha, detrás de un "Editar datos" plegable (`<details>/<summary>`
+    nativo, mismo patrón que "+ Registrar fiado" en `fiados/ficha.php` —
+    sin JavaScript). Audita con diff (`cambios_json()`, igual criterio que
+    "renombrar categoría de producto") sobre nombre/RUT/teléfono/correo/
+    negocio — acción `editar_proveedor`.
+  - **Formularios de creación simplificados** (el de la ficha de
+    Proveedores Y el modal rápido "+ Proveedor nuevo" de Nuevo/Editar
+    producto): ambos piden ahora solo **Nombre** y **RUT**. El teléfono y
+    el correo comercial se completan después desde la ficha — no se
+    pierde nada, solo se difiere cuándo se pide cada dato.
+  - **Activar/desactivar proveedor** (`Compra::toggleActivoProveedor()`,
+    mismo patrón `activo = 1 - activo` que ya se usa para representantes y
+    categorías): conserva productos asociados, representantes e historial
+    intactos; **no afecta en nada la venta de esos productos** (el
+    catálogo es independiente del proveedor). Reglas que sí se aplican,
+    probadas una por una:
+    - Desaparece del combo de "Proveedor" en Compras → Registrar
+      mercadería (`proveedores_de()` en `lib/pos.php` ya filtraba
+      `activo=1`, no hubo que tocarlo) y **también** de la búsqueda de
+      proveedores en Nuevo/Editar producto (`Compra::buscarProveedores()`
+      ahora agrega `AND activo = 1` — antes no filtraba ahí).
+    - Su ficha deja de mostrar el formulario de "Agregar producto" mientras
+      esté inactivo (reemplazado por un aviso: "reactívalo para poder
+      asociarle productos nuevos") — y el servidor **también** rechaza un
+      `asignar_producto` directo por POST aunque alguien se salte la
+      interfaz (`ProveedoresController::ficha()` revisa `$proveedor['activo']`
+      antes de asignar, no solo la vista).
+    - **Sus representantes no pueden entrar a su portal mientras esté
+      inactivo**, sin importar su propio estado individual — es un
+      segundo interruptor independiente, no uno que se mezcle con el del
+      representante: `lib/auth.php::login()` ahora hace `LEFT JOIN
+      proveedores` y bloquea con un mensaje propio ("El proveedor al que
+      perteneces está desactivado...") si el proveedor está inactivo,
+      incluso con la contraseña correcta; `usuario_actual()` hace la misma
+      verificación en cada request, así que **una sesión de representante
+      ya abierta también se cierra sola en su próxima acción** al
+      desactivar el proveedor (mismo mecanismo que ya existía para
+      desactivar un representante individual, extendido). Al reactivar el
+      proveedor, cada representante vuelve a su **propio** estado
+      individual (si ya estaba desactivado a mano, sigue desactivado) —
+      probado explícitamente: se desactivó un representante mientras su
+      proveedor seguía inactivo, se reactivó el proveedor, y ese
+      representante en particular siguió bloqueado hasta reactivarlo
+      también a él.
+  - **Representantes — teléfono/WhatsApp** (`usuarios.telefono`, nueva
+    columna, opcional): dato de la *persona* que atiende, distinto del
+    teléfono *comercial* del proveedor (empresa) que ya existía. Columna
+    nueva en la tabla de representantes de la ficha.
+  - **"+ Nuevo representante" pasa a ser una ventana emergente** (antes:
+    formulario siempre visible debajo de la tabla) — mismo lenguaje visual
+    que el pop-up de "Agregar factura" (`.modal-fondo`/`.modal-confirmar
+    modal-confirmar-ancho`), con sus campos organizados en una rejilla de
+    2 columnas (`.factura-campos`, reutilizada tal cual). "Editar" en una
+    fila de la tabla llena el mismo modal por JavaScript (atributos
+    `data-*` en el botón) en vez de navegar a otra URL; si se llega con
+    `?editar_rep=ID` en la URL (ej. un enlace guardado) el modal igual se
+    abre ya precargado, sin JS, porque el servidor lo renderiza sin el
+    atributo `hidden` en ese caso.
+    - **Hallazgo durante la prueba visual**: las casillas de "Sucursales
+      asignadas" quedaban con el nombre de la sucursal cortado (colapsado
+      a ancho 0) cuando ese bloque vivía *dentro* de la rejilla de 2
+      columnas — un choque conocido de CSS entre Grid y Flexbox anidados.
+      Se solucionó sacando ese bloque fuera de `.factura-campos` (en vez
+      de tocar el CSS compartido de `.lista-check`, que ya se usa bien en
+      otras pantallas) — cero riesgo para los demás usos de esa clase.
+  - Probado con `curl` directo (de punta a punta, incluida la limpieza de
+    los datos de prueba): crear con solo nombre+RUT deja teléfono/correo
+    en `NULL`; editar los datos después los completa y queda la auditoría
+    con el diff; asignar un producto y crear un representante con
+    teléfono funcionan; desactivar el proveedor bloquea la asignación
+    (interfaz Y servidor), lo saca de la búsqueda de productos, cierra la
+    sesión ya abierta del representante y bloquea un login nuevo con el
+    mensaje específico; reactivar el proveedor respeta el estado
+    individual de cada representante; el modal precarga bien al editar.
+    Probado también a mano en el navegador: ficha, "Editar datos", el
+    modal de representante (crear y editar, con el bug de las casillas ya
+    corregido). Suite completa (42 rutas) sigue en verde.
+- **Ficha de Proveedores: reordenar y contraer secciones (2026-11-30)**:
+  a pedido del dueño, para reducir la información visible de entrada y
+  dejar lo que se consulta con más frecuencia a la vista. Orden nuevo:
+  **Datos del proveedor** (contraída por defecto) → **Representantes**
+  (contraída por defecto) → **Productos asociados** (visible por
+  defecto, sin cambios en su comportamiento). Antes las tres estaban
+  siempre visibles, en otro orden.
+  - Reutiliza el mismo mecanismo ya probado de "Buscar"/"Nuevo proveedor"
+    en el directorio (`panel-filtros`/`panel-filtros-cab` + chevron que
+    gira + clase `colapsado`), con un agregado genérico y nuevo en
+    `estilo.css`: `.panel-filtros.colapsado .panel-colapsable-cuerpo {
+    display: none; }` — antes ese mecanismo solo sabía esconder un
+    `<form class="filtros">`; ahora cualquier contenido (datos de solo
+    lectura, una tabla) puede envolverse en `.panel-colapsable-cuerpo` y
+    colapsarse igual, sin tocar la regla vieja (sigue intacta para
+    Buscar/Nuevo proveedor).
+  - **Representantes** necesitaba además un botón de acción
+    ("+ Nuevo representante") en la misma fila que el título plegable —
+    no se puede anidar un `<button>` dentro de otro, así que se separaron
+    en una fila propia (`.panel-filtros-cab-fila`, nueva, CSS mínimo) con
+    el botón de plegar ocupando el espacio que sobra y el de acción al
+    lado.
+  - **Representantes empieza expandida solo si se llega editando uno**
+    (`?editar_rep=ID`, ej. un enlace guardado): así el modal pre-cargado
+    no aparece "flotando" sobre una tabla escondida.
+  - No se tocó la lógica de ninguna acción (crear/editar/activar/
+    desactivar/eliminar proveedor o representante, asignar/quitar
+    producto): es un cambio puramente de maquetación y de qué se ve
+    primero.
+  - Probado en el navegador: orden correcto, ambas contraídas al entrar
+    (salvo al editar un representante), cada una se expande con su
+    propio clic sin afectar a la otra, "+ Nuevo representante" sigue
+    abriendo el modal con la fila ya expandida. Suite completa (42
+    rutas) sigue en verde.
 
 **Unificar catálogos** (`herramienta_unificar_productos.php`, **solo admin**
 — mismo criterio que "Vaciar catálogo" e `historial_productos.php`: es una

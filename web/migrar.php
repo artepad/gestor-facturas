@@ -1010,4 +1010,33 @@ echo "\n[Proveedores: acceso del representante]\n";
 // 'representante' (lib/permisos.php). Solo se usa cuando rol='representante'.
 agregar_columna($pdo, 'usuarios', 'proveedor_id', "INT NULL");
 
+echo "\n[Categorias de producto]\n";
+// Reemplaza el texto libre que tenia "departamento" (ver web/CLAUDE.md).
+// Nace vacia a proposito, sin semilla.
+$pdo->exec("CREATE TABLE IF NOT EXISTS categorias_producto (
+    id        INT AUTO_INCREMENT PRIMARY KEY,
+    nombre    VARCHAR(80) NOT NULL,
+    activo    TINYINT(1)  NOT NULL DEFAULT 1,
+    creado_en TIMESTAMP   DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_categoria_producto (nombre)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+echo "  ~ tabla categorias_producto lista\n";
+
+echo "\n[Representantes: activar/desactivar sin eliminar]\n";
+// Bloquea el login y cierra la sesion de una cuenta desactivada, sin borrar
+// nada (catalogo, sucursales e historial quedan intactos). Hoy solo se
+// expone desde Proveedores para representantes, pero la columna vive en
+// usuarios en general. Ver lib/auth.php y app/Models/Usuario.php.
+agregar_columna($pdo, 'usuarios', 'activo', "TINYINT(1) NOT NULL DEFAULT 1");
+
+echo "\n[Representantes: ultimo ingreso]\n";
+// Se llena solo al iniciar sesion correctamente (lib/auth.php::login()),
+// nunca al navegar. Ver lib/ui.php::ultimo_ingreso_texto().
+agregar_columna($pdo, 'usuarios', 'ultimo_ingreso', "DATETIME NULL");
+
+echo "\n[Representantes: telefono/WhatsApp de contacto]\n";
+// Dato de la PERSONA (opcional), distinto del telefono comercial del
+// proveedor (la empresa) que ya existia en la tabla proveedores.
+agregar_columna($pdo, 'usuarios', 'telefono', "VARCHAR(40) NULL");
+
 echo "\nListo. Migraciones aplicadas.\n";

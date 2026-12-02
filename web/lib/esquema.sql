@@ -29,6 +29,16 @@ CREATE TABLE IF NOT EXISTS usuarios (
   -- este archivo; la integridad la garantiza el codigo (se valida que el
   -- proveedor exista antes de crear la cuenta), igual que producto_proveedor.
   proveedor_id  INT NULL,
+  -- Telefono/WhatsApp de contacto del representante (persona), distinto del
+  -- telefono comercial del proveedor (empresa) en la tabla "proveedores".
+  telefono      VARCHAR(40) NULL,
+  -- Desactivar sin borrar (hoy solo se gestiona desde Proveedores, para
+  -- representantes): bloquea el login y cierra la sesion si estaba abierta,
+  -- pero conserva cuenta, catalogo asignado e historial. Ver lib/auth.php.
+  activo        TINYINT(1) NOT NULL DEFAULT 1,
+  -- Se llena SOLO al iniciar sesion correctamente (lib/auth.php::login()),
+  -- nunca al navegar. Hoy solo se muestra para representantes (Proveedores).
+  ultimo_ingreso DATETIME NULL,
   creado_en     TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
@@ -707,3 +717,16 @@ CREATE TABLE IF NOT EXISTS producto_proveedor (
     FOREIGN KEY (proveedor_id) REFERENCES proveedores(id) ON DELETE CASCADE,
     INDEX idx_pp_proveedor (proveedor_id)
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Categorias de producto (reemplaza el texto libre que tenia "departamento"
+-- antes de ordenarlo -- ver web/CLAUDE.md). productos.departamento SIGUE
+-- siendo texto (no se agrega llave foranea): se gobierna el VALOR que puede
+-- tener ese texto desde esta tabla, en vez de cambiar la columna. Nace
+-- vacia a proposito (sin semilla), el dueno la llena desde cero.
+CREATE TABLE IF NOT EXISTS categorias_producto (
+  id        INT AUTO_INCREMENT PRIMARY KEY,
+  nombre    VARCHAR(80) NOT NULL,
+  activo    TINYINT(1)  NOT NULL DEFAULT 1,           -- desactivar sin borrar
+  creado_en TIMESTAMP   DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_categoria_producto (nombre)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

@@ -54,10 +54,10 @@ final class AuthController
 
             if ($motivo = \motivo_bloqueo_login($email)) {
                 $error = $motivo;
-            } elseif (\login($email, $clave)) {
+            } elseif (\login($email, $clave, $motivoInactiva)) {
                 \redirigir('home.php');
             } else {
-                $error = 'Correo o contraseña incorrectos.';
+                $error = $motivoInactiva ?? 'Correo o contraseña incorrectos.';
             }
             $emailPrefill = $email;
         }

@@ -145,7 +145,7 @@ const KARDEX_ETIQUETAS_VISTA = [
                     <div class="tabla-wrap">
                         <table>
                             <thead><tr>
-                                <th>Código</th><th>Producto</th><th>Departamento</th>
+                                <th>Código</th><th>Producto</th><th>Categoría</th>
                                 <th class="col-num">Stock</th><th class="col-num">Mínimo</th>
                                 <th class="col-num">Valor costo</th><th></th>
                             </tr></thead>

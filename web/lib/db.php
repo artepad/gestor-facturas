@@ -21,6 +21,15 @@ if (!defined('MINIMARK_ERRORES_CONFIGURADOS')) {
     ini_set('display_errors', $esProduccion ? '0' : '1');
     error_reporting(E_ALL);
 
+    // Mismo criterio que arriba: fijar esto UNA vez acá, en vez de depender
+    // del date.timezone del php.ini de cada servidor. app/bootstrap.php ya
+    // lo hace para el panel (Fase 19), pero migrar.php y api/facturas.php
+    // cargan este archivo directo sin pasar por ese arranque — con esto
+    // queda cubierto cualquier punto de entrada, siempre en hora de Chile
+    // (con horario de verano/invierno correcto, porque "America/Santiago"
+    // es una zona con nombre: PHP ya sabe la regla y no hay que mantenerla).
+    date_default_timezone_set('America/Santiago');
+
     // Red de seguridad: si algo igual se cuela sin manejar (ej. una
     // excepcion de PDO que nadie atrapo), nunca se le muestra el detalle
     // tecnico al usuario — se registra en el log y se ve una pagina simple.
@@ -52,6 +61,21 @@ function cargar_config(): array
     return require $ruta;
 }
 
+/**
+ * Desfase horario de Chile EN ESTE INSTANTE, como "+HH:MM"/"-HH:MM" (ej.
+ * "-03:00" en horario de verano, "-04:00" en invierno). Se recalcula cada
+ * vez (nunca se guarda), así que el día del cambio de hora automáticamente
+ * da el valor correcto sin que nadie tenga que acordarse de nada.
+ */
+function desfase_horario_chile(): string
+{
+    $zona = new DateTimeZone('America/Santiago');
+    $segundos = $zona->getOffset(new DateTime('now', $zona));
+    $signo = $segundos < 0 ? '-' : '+';
+    $segundos = abs($segundos);
+    return sprintf('%s%02d:%02d', $signo, intdiv($segundos, 3600), intdiv($segundos % 3600, 60));
+}
+
 function obtener_pdo(): PDO
 {
     static $pdo = null;
@@ -66,6 +90,22 @@ function obtener_pdo(): PDO
             PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
             PDO::ATTR_EMULATE_PREPARES   => false,
         ]);
+        // MySQL/MariaDB calcula NOW()/CURRENT_TIMESTAMP y convierte las
+        // columnas TIMESTAMP según la zona horaria de ESTA sesión, que por
+        // defecto es la del propio servidor (SYSTEM) — no la del proyecto.
+        // Un nombre de zona ("America/Santiago") necesitaría una tabla que
+        // casi ningún hosting compartido (ni XAMPP) trae cargada, así que
+        // se le pasa el desfase numérico ya calculado por PHP arriba —
+        // funciona en cualquier MySQL/MariaDB sin configuración especial,
+        // y sigue siendo correcto en invierno porque se recalcula en cada
+        // conexión nueva. No reescribe ningún dato ya guardado: solo
+        // cambia cómo esta sesión interpreta/calcula la hora de ahora en
+        // adelante.
+        try {
+            $pdo->exec("SET time_zone = " . $pdo->quote(desfase_horario_chile()));
+        } catch (Throwable $e) {
+            error_log('No se pudo fijar la zona horaria de la sesión MySQL: ' . $e->getMessage());
+        }
     } catch (PDOException $e) {
         http_response_code(500);
         header('Content-Type: application/json; charset=utf-8');

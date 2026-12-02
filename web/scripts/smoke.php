@@ -30,8 +30,9 @@ $rutas = [
     'home.php', 'panel_facturas.php', 'fiados.php', 'ingresos.php', 'gastos.php',
     'gasto_form.php', 'productos.php',
     'herramientas.php', 'negocios.php', 'usuarios.php',
-    'caja.php', 'pos.php', 'inventario.php', 'compras.php', 'promociones.php',
+    'caja.php', 'pos.php', 'inventario.php', 'compras.php', 'proveedores.php', 'promociones.php',
     'historial_productos.php', 'herramienta_unificar_productos.php', 'producto_exportar.php',
+    'categorias_productos.php',
     'precios_fv.php?accion=listar',
 ];
 
