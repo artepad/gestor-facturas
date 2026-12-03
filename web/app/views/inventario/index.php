@@ -9,6 +9,17 @@
  * Variables disponibles: $usuario, $negocios, $negocioId, $esAdmin, $error,
  * $aviso, $controla, $resumen, $q, $solo, $lista, $verKardex, $kardex,
  * $prodKardex.
+ *
+ * Rediseño visual (a pedido del dueño, etapa "Inventario" de la mejora de
+ * Compras/Inventario): mismo patrón cab-modulo-der + pastilla de negocio que
+ * Compras, ícono propio (antes compartía el path de 'productos'), el panel
+ * "Buscar productos" se pliega por defecto (mismo patrón que los demás
+ * paneles de filtro del sitio), y los dos <details> de abajo (cargar conteo /
+ * apagar inventario) pasan a usar el patrón estándar de .bloque +
+ * .bloque-cuerpo (tenían la única combinación "bloque panel" del sitio, que
+ * duplicaba el padding, y un <h2> metido dentro de <summary> que ningún otro
+ * <details> del sistema usa). Nada de esto cambia las reglas de negocio del
+ * inventario ni la base de datos.
  */
 
 require_once dirname(__DIR__, 3) . '/lib/ui.php';
@@ -20,8 +31,11 @@ const KARDEX_ETIQUETAS_VISTA = [
     'compra'     => 'Compra',      'ajuste'     => 'Ajuste',
     'merma'      => 'Merma',       'devolucion' => 'Devolución',
 ];
+
+$negocioActual = null;
+foreach ($negocios as $n) { if ((int)$n['id'] === $negocioId) { $negocioActual = $n; break; } }
 ?>
-<?php cabecera_dashboard($usuario, 'herramientas', 'Inventario'); ?>
+<?php cabecera_dashboard($usuario, 'inventario', 'Inventario'); ?>
 
     <div class="contenido">
         <div class="cab-modulo modulo-turquesa">
@@ -29,20 +43,30 @@ const KARDEX_ETIQUETAS_VISTA = [
                 <span class="modulo-badge"><?= icono('inventario') ?></span>
                 <h2>Inventario</h2>
             </div>
-            <div class="cab-botones">
-                <a class="btn gris" href="compras.php?negocio_id=<?= $negocioId ?>">Compras</a>
-                <a class="btn gris" href="productos.php">Catálogo</a>
+            <div class="cab-modulo-der">
                 <?php if (count($negocios) > 1): ?>
-                <form method="get">
-                    <select name="negocio_id" onchange="this.form.submit()">
-                        <?php foreach ($negocios as $n): ?>
-                            <option value="<?= (int)$n['id'] ?>" <?= $negocioId === (int)$n['id'] ? 'selected' : '' ?>>
-                                <?= e($n['nombre']) ?>
-                            </option>
-                        <?php endforeach; ?>
-                    </select>
-                </form>
+                    <form method="get" class="selector-negocio-cab">
+                        <label for="selectNegocioInventario">Negocio:</label>
+                        <select name="negocio_id" id="selectNegocioInventario" onchange="this.form.submit()">
+                            <?php foreach ($negocios as $n): ?>
+                                <option value="<?= (int)$n['id'] ?>" <?= $negocioId === (int)$n['id'] ? 'selected' : '' ?>>
+                                    <?= e($n['nombre']) ?>
+                                </option>
+                            <?php endforeach; ?>
+                        </select>
+                    </form>
+                <?php elseif ($negocioActual): ?>
+                    <span class="badge-negocio">
+                        <?= icono('negocios') ?>
+                        Viendo: <strong><?= e($negocioActual['nombre']) ?></strong>
+                    </span>
                 <?php endif; ?>
+                <a class="btn-pastilla btn-pastilla-gris" href="compras.php?negocio_id=<?= $negocioId ?>">
+                    <?= icono('compras') ?> Compras
+                </a>
+                <a class="btn-pastilla btn-pastilla-gris" href="productos.php">
+                    <?= icono('productos') ?> Catálogo
+                </a>
             </div>
         </div>
 
@@ -51,20 +75,18 @@ const KARDEX_ETIQUETAS_VISTA = [
 
         <?php if (!$controla): ?>
             <!-- ================= Apagado ================= -->
-            <div class="panel">
+            <div class="panel aviso-compartido">
                 <h2 class="panel-titulo">El inventario está apagado en este negocio</h2>
-                <p class="texto-ayuda">
+                <p>
                     Puedes vender perfectamente sin llevar existencias: el POS no menciona el
                     stock en ninguna parte. Enciéndelo solo cuando estés listo para
-                    <strong>contar los productos y mantener el conteo al día</strong>.
+                    <strong>contar los productos y mantener el conteo al día</strong> — un stock
+                    mal mantenido es peor que no tener stock, porque da números falsos: si
+                    recibes mercadería y no la cargas, el sistema va a decir que tienes menos de
+                    lo que tienes.
                 </p>
-                <div class="aviso-compartido panel">
-                    <p>
-                        <strong>Ojo:</strong> un stock mal mantenido es peor que no tener stock,
-                        porque da números falsos. Si recibes mercadería y no la cargas, el
-                        sistema va a decir que tienes menos de lo que tienes.
-                    </p>
-                </div>
+            </div>
+            <div class="panel">
                 <?php if ($esAdmin): ?>
                     <form method="post" onsubmit="return confirm('¿Encender el control de inventario en este negocio? Desde ahora las ventas van a descontar stock.')">
                         <?= campo_csrf() ?>
@@ -112,9 +134,14 @@ const KARDEX_ETIQUETAS_VISTA = [
                 </a>
             </div>
 
-            <!-- ================= Buscar ================= -->
-            <div class="panel">
-                <h2 class="panel-titulo">Buscar productos</h2>
+            <!-- ================= Buscar (plegable, mismo patrón que Compras) ================= -->
+            <?php $filtrosActivos = ($q !== '' || $solo !== ''); ?>
+            <div class="panel panel-filtros<?= $filtrosActivos ? '' : ' colapsado' ?>" id="panelFiltrosInventario">
+                <button type="button" class="panel-filtros-cab" id="btnToggleFiltrosInventario"
+                        aria-expanded="<?= $filtrosActivos ? 'true' : 'false' ?>">
+                    <h2>Buscar productos</h2>
+                    <span class="chevron"><?= icono('chevron') ?></span>
+                </button>
                 <form method="get" class="filtros">
                     <input type="hidden" name="negocio_id" value="<?= $negocioId ?>">
                     <div class="campo" style="flex:1 1 240px">
@@ -131,23 +158,39 @@ const KARDEX_ETIQUETAS_VISTA = [
                             <option value="negativos" <?= $solo === 'negativos' ? 'selected' : '' ?>>En negativo</option>
                         </select>
                     </div>
-                    <div class="campo">
-                        <label>&nbsp;</label>
+                    <div class="filtros-botones">
                         <button class="btn" type="submit">Buscar</button>
+                        <a class="btn gris" href="inventario.php?negocio_id=<?= $negocioId ?>">Limpiar</a>
                     </div>
                 </form>
+            </div>
+            <script>
+              (function () {
+                var panel = document.getElementById('panelFiltrosInventario');
+                var btn = document.getElementById('btnToggleFiltrosInventario');
+                if (!panel || !btn) return;
+                btn.addEventListener('click', function () {
+                  var abierto = !panel.classList.contains('colapsado');
+                  panel.classList.toggle('colapsado', abierto);
+                  btn.setAttribute('aria-expanded', abierto ? 'false' : 'true');
+                });
+              })();
+            </script>
 
+            <!-- ================= Resultados ================= -->
+            <div class="panel">
                 <?php if ($q === '' && $solo === ''): ?>
                     <p class="vacio">Busca un producto o elige un filtro para ver las existencias.</p>
                 <?php elseif (!$lista): ?>
                     <p class="vacio">No hay productos que coincidan.</p>
                 <?php else: ?>
+                    <div class="resumen"><?= count($lista) ?> producto(s)</div>
                     <div class="tabla-wrap">
                         <table>
                             <thead><tr>
-                                <th>Código</th><th>Producto</th><th>Categoría</th>
-                                <th class="col-num">Stock</th><th class="col-num">Mínimo</th>
-                                <th class="col-num">Valor costo</th><th></th>
+                                <th>Código</th><th>Producto</th><th class="col-ocultar-movil">Categoría</th>
+                                <th class="col-num">Stock</th><th class="col-num col-ocultar-movil">Mínimo</th>
+                                <th class="col-num col-ocultar-movil">Valor costo</th><th></th>
                             </tr></thead>
                             <tbody>
                             <?php foreach ($lista as $p): ?>
@@ -158,63 +201,69 @@ const KARDEX_ETIQUETAS_VISTA = [
                                 <tr>
                                     <td class="texto-tenue"><?= e($p['codigo']) ?></td>
                                     <td><?= e($p['nombre']) ?></td>
-                                    <td class="texto-tenue"><?= e($p['departamento'] ?: '—') ?></td>
+                                    <td class="texto-tenue col-ocultar-movil"><?= e($p['departamento'] ?: '—') ?></td>
                                     <td class="col-num">
                                         <span class="stock-val <?= $neg0 ? 'st-neg' : ($bajo ? 'st-bajo' : '') ?>">
                                             <?= n3inv($p['stock']) ?>
                                         </span>
                                     </td>
-                                    <td class="col-num texto-tenue"><?= $p['stock_minimo'] !== null ? n3inv($p['stock_minimo']) : '—' ?></td>
-                                    <td class="col-num texto-tenue"><?= $p['precio_costo'] !== null ? clp((float)$p['stock'] * (float)$p['precio_costo']) : '—' ?></td>
+                                    <td class="col-num texto-tenue col-ocultar-movil"><?= $p['stock_minimo'] !== null ? n3inv($p['stock_minimo']) : '—' ?></td>
+                                    <td class="col-num texto-tenue col-ocultar-movil"><?= $p['precio_costo'] !== null ? clp((float)$p['stock'] * (float)$p['precio_costo']) : '—' ?></td>
                                     <td>
                                         <a class="btn sm gris" href="inventario.php?negocio_id=<?= $negocioId ?>&q=<?= urlencode($q) ?>&kardex=<?= (int)$p['id'] ?>">Movimientos</a>
                                     </td>
                                 </tr>
                                 <tr class="fila-acciones">
                                     <td colspan="7">
-                                        <form method="post" class="filtros filtros-compacto">
-                                            <?= campo_csrf() ?>
-                                            <input type="hidden" name="accion" value="ajuste">
-                                            <input type="hidden" name="negocio_id" value="<?= $negocioId ?>">
-                                            <input type="hidden" name="producto_id" value="<?= (int)$p['id'] ?>">
-                                            <div class="campo">
-                                                <select name="tipo">
-                                                    <option value="ajuste">Ajuste</option>
-                                                    <option value="merma">Merma (se perdió)</option>
-                                                </select>
-                                            </div>
-                                            <div class="campo">
-                                                <select name="modo">
-                                                    <option value="sumar">Sumar/restar</option>
-                                                    <option value="dejar_en">Dejar en</option>
-                                                </select>
-                                            </div>
-                                            <div class="campo">
-                                                <input type="text" name="cantidad" inputmode="decimal"
-                                                       placeholder="cantidad" required style="width:100px">
-                                            </div>
-                                            <div class="campo" style="flex:1 1 180px">
-                                                <input type="text" name="motivo" placeholder="Motivo *" required style="width:100%">
-                                            </div>
-                                            <div class="campo">
-                                                <button class="btn sm" type="submit">Aplicar</button>
-                                            </div>
-                                        </form>
-                                        <form method="post" class="filtros filtros-compacto">
-                                            <?= campo_csrf() ?>
-                                            <input type="hidden" name="accion" value="minimo">
-                                            <input type="hidden" name="negocio_id" value="<?= $negocioId ?>">
-                                            <input type="hidden" name="producto_id" value="<?= (int)$p['id'] ?>">
-                                            <input type="hidden" name="q" value="<?= e($q) ?>">
-                                            <div class="campo">
-                                                <input type="text" name="minimo" inputmode="decimal" style="width:110px"
-                                                       value="<?= $p['stock_minimo'] !== null ? e(n3inv($p['stock_minimo'])) : '' ?>"
-                                                       placeholder="avisar bajo">
-                                            </div>
-                                            <div class="campo">
-                                                <button class="btn sm gris" type="submit">Guardar aviso</button>
-                                            </div>
-                                        </form>
+                                        <div class="fila-acciones-grupo">
+                                            <span class="fila-acciones-etiqueta">Ajustar stock</span>
+                                            <form method="post" class="filtros filtros-compacto">
+                                                <?= campo_csrf() ?>
+                                                <input type="hidden" name="accion" value="ajuste">
+                                                <input type="hidden" name="negocio_id" value="<?= $negocioId ?>">
+                                                <input type="hidden" name="producto_id" value="<?= (int)$p['id'] ?>">
+                                                <div class="campo">
+                                                    <select name="tipo">
+                                                        <option value="ajuste">Ajuste</option>
+                                                        <option value="merma">Merma (se perdió)</option>
+                                                    </select>
+                                                </div>
+                                                <div class="campo">
+                                                    <select name="modo">
+                                                        <option value="sumar">Sumar/restar</option>
+                                                        <option value="dejar_en">Dejar en</option>
+                                                    </select>
+                                                </div>
+                                                <div class="campo">
+                                                    <input type="text" name="cantidad" inputmode="decimal"
+                                                           placeholder="cantidad" required style="width:100px">
+                                                </div>
+                                                <div class="campo" style="flex:1 1 180px">
+                                                    <input type="text" name="motivo" placeholder="Motivo *" required style="width:100%">
+                                                </div>
+                                                <div class="campo">
+                                                    <button class="btn sm" type="submit">Aplicar</button>
+                                                </div>
+                                            </form>
+                                        </div>
+                                        <div class="fila-acciones-grupo">
+                                            <span class="fila-acciones-etiqueta">Aviso de stock bajo</span>
+                                            <form method="post" class="filtros filtros-compacto">
+                                                <?= campo_csrf() ?>
+                                                <input type="hidden" name="accion" value="minimo">
+                                                <input type="hidden" name="negocio_id" value="<?= $negocioId ?>">
+                                                <input type="hidden" name="producto_id" value="<?= (int)$p['id'] ?>">
+                                                <input type="hidden" name="q" value="<?= e($q) ?>">
+                                                <div class="campo">
+                                                    <input type="text" name="minimo" inputmode="decimal" style="width:110px"
+                                                           value="<?= $p['stock_minimo'] !== null ? e(n3inv($p['stock_minimo'])) : '' ?>"
+                                                           placeholder="avisar bajo">
+                                                </div>
+                                                <div class="campo">
+                                                    <button class="btn sm gris" type="submit">Guardar aviso</button>
+                                                </div>
+                                            </form>
+                                        </div>
                                     </td>
                                 </tr>
                             <?php endforeach; ?>
@@ -238,12 +287,13 @@ const KARDEX_ETIQUETAS_VISTA = [
                         <table>
                             <thead><tr>
                                 <th>Cuándo</th><th>Qué</th><th class="col-num">Cantidad</th>
-                                <th class="col-num">Quedaron</th><th>Motivo</th><th>Quién</th>
+                                <th class="col-num">Quedaron</th><th class="col-ocultar-movil">Motivo</th>
+                                <th class="col-ocultar-movil">Quién</th>
                             </tr></thead>
                             <tbody>
                             <?php foreach ($kardex as $m): ?>
                                 <tr>
-                                    <td class="texto-tenue"><?= e(date('d-m-Y H:i', strtotime($m['creado_en']))) ?></td>
+                                    <td class="texto-tenue nowrap"><?= e(date('d-m-Y H:i', strtotime($m['creado_en']))) ?></td>
                                     <td><?= e(KARDEX_ETIQUETAS_VISTA[$m['tipo']] ?? $m['tipo']) ?></td>
                                     <td class="col-num">
                                         <span class="<?= (float)$m['cantidad'] < 0 ? 'valor-rojo' : 'valor-verde' ?>">
@@ -251,8 +301,8 @@ const KARDEX_ETIQUETAS_VISTA = [
                                         </span>
                                     </td>
                                     <td class="col-num"><?= n3inv($m['stock_resultante']) ?></td>
-                                    <td class="texto-tenue"><?= e($m['motivo'] ?: '—') ?></td>
-                                    <td class="texto-tenue"><?= e($m['usuario'] ?: '—') ?></td>
+                                    <td class="texto-tenue col-ocultar-movil"><?= e($m['motivo'] ?: '—') ?></td>
+                                    <td class="texto-tenue col-ocultar-movil"><?= e($m['usuario'] ?: '—') ?></td>
                                 </tr>
                             <?php endforeach; ?>
                             </tbody>
@@ -263,44 +313,47 @@ const KARDEX_ETIQUETAS_VISTA = [
             <?php endif; ?>
 
             <!-- ================= Conteo inicial ================= -->
-            <details class="bloque panel">
-                <summary><h2 class="panel-titulo">Cargar un conteo</h2></summary>
-                <p class="texto-ayuda">
-                    Para la toma de inventario: pega una línea por producto con el
-                    <strong>código y la cantidad contada</strong>. El sistema deja el stock
-                    exactamente en esa cantidad.
-                </p>
-                <form method="post">
-                    <?= campo_csrf() ?>
-                    <input type="hidden" name="accion" value="conteo">
-                    <input type="hidden" name="negocio_id" value="<?= $negocioId ?>">
-                    <div class="campo">
-                        <label>Conteo (código y cantidad por línea)</label>
-                        <textarea name="conteo" rows="8" style="width:100%;font-family:monospace"
-placeholder="7801234567890 24
+            <details class="bloque">
+                <summary><?= icono('subir') ?> Cargar un conteo</summary>
+                <div class="bloque-cuerpo">
+                    <p class="texto-ayuda">
+                        Para la toma de inventario: pega una línea por producto con el
+                        <strong>código y la cantidad contada</strong>. El sistema deja el stock
+                        exactamente en esa cantidad.
+                    </p>
+                    <form method="post">
+                        <?= campo_csrf() ?>
+                        <input type="hidden" name="accion" value="conteo">
+                        <input type="hidden" name="negocio_id" value="<?= $negocioId ?>">
+                        <div class="campo">
+                            <label>Conteo (código y cantidad por línea)</label>
+                            <textarea name="conteo" rows="8" style="width:100%;font-family:monospace" placeholder="7801234567890 24
 1100000100 8,5
 7802820331530 12"></textarea>
-                    </div>
-                    <div class="form-acciones">
-                        <button class="btn" type="submit">Cargar conteo</button>
-                    </div>
-                </form>
+                        </div>
+                        <div class="form-acciones">
+                            <button class="btn" type="submit">Cargar conteo</button>
+                        </div>
+                    </form>
+                </div>
             </details>
 
             <?php if ($esAdmin): ?>
-            <details class="bloque panel">
-                <summary><h2 class="panel-titulo">Apagar el inventario</h2></summary>
-                <p class="texto-ayuda">
-                    El POS deja de hablar de stock y las ventas dejan de descontar. Las
-                    existencias y el historial <strong>no se borran</strong>: quedan tal cual
-                    por si lo vuelves a encender.
-                </p>
-                <form method="post" onsubmit="return confirm('¿Apagar el control de inventario en este negocio?')">
-                    <?= campo_csrf() ?>
-                    <input type="hidden" name="accion" value="control">
-                    <input type="hidden" name="negocio_id" value="<?= $negocioId ?>">
-                    <button class="btn rojo" type="submit">Apagar el inventario aquí</button>
-                </form>
+            <details class="bloque">
+                <summary>Apagar el inventario</summary>
+                <div class="bloque-cuerpo">
+                    <p class="texto-ayuda">
+                        El POS deja de hablar de stock y las ventas dejan de descontar. Las
+                        existencias y el historial <strong>no se borran</strong>: quedan tal cual
+                        por si lo vuelves a encender.
+                    </p>
+                    <form method="post" onsubmit="return confirm('¿Apagar el control de inventario en este negocio?')">
+                        <?= campo_csrf() ?>
+                        <input type="hidden" name="accion" value="control">
+                        <input type="hidden" name="negocio_id" value="<?= $negocioId ?>">
+                        <button class="btn rojo" type="submit">Apagar el inventario aquí</button>
+                    </form>
+                </div>
             </details>
             <?php endif; ?>
         <?php endif; ?>

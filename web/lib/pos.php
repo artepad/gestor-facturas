@@ -982,20 +982,51 @@ function registrar_compra(PDO $pdo, array $usuario, int $negocioId, ?int $provee
     }
 }
 
-/** Últimas compras de un negocio. */
-function compras_de(PDO $pdo, int $negocioId, int $limite = 30): array
-{
+/**
+ * Compras de un negocio, con filtro opcional de período/proveedor y
+ * paginación (mismo patrón que gastos_listado()/gastos_contar() en
+ * lib/gastos.php: condición armada a mano + LIMIT/OFFSET).
+ */
+function compras_de(
+    PDO $pdo, int $negocioId, string $desde = '', string $hasta = '', int $proveedorId = 0,
+    int $pagina = 1, int $porPag = 30
+): array {
+    [$cond, $par] = condicion_compras_de($negocioId, $desde, $hasta, $proveedorId);
     $st = $pdo->prepare(
         "SELECT c.*, p.nombre AS proveedor, u.nombre AS usuario,
                 (SELECT COUNT(*) FROM compra_items i WHERE i.compra_id = c.id) n_items
            FROM compras c
            LEFT JOIN proveedores p ON p.id = c.proveedor_id
            LEFT JOIN usuarios u ON u.id = c.usuario_id
-          WHERE c.negocio_id = ?
-          ORDER BY c.fecha DESC, c.id DESC LIMIT " . (int)$limite
+          WHERE $cond
+          ORDER BY c.fecha DESC, c.id DESC LIMIT $porPag OFFSET " . (($pagina - 1) * $porPag)
     );
-    $st->execute([$negocioId]);
+    $st->execute($par);
     return $st->fetchAll();
+}
+
+/** Cantidad total de compras que calzan con el filtro (para la paginación). */
+function contar_compras_de(PDO $pdo, int $negocioId, string $desde = '', string $hasta = '', int $proveedorId = 0): int
+{
+    [$cond, $par] = condicion_compras_de($negocioId, $desde, $hasta, $proveedorId);
+    $st = $pdo->prepare("SELECT COUNT(*) FROM compras c WHERE $cond");
+    $st->execute($par);
+    return (int)$st->fetchColumn();
+}
+
+function condicion_compras_de(int $negocioId, string $desde, string $hasta, int $proveedorId): array
+{
+    $cond = 'c.negocio_id = ?';
+    $par = [$negocioId];
+    if ($desde !== '' && $hasta !== '') {
+        $cond .= ' AND c.fecha BETWEEN ? AND ?';
+        $par[] = $desde; $par[] = $hasta;
+    }
+    if ($proveedorId) {
+        $cond .= ' AND c.proveedor_id = ?';
+        $par[] = $proveedorId;
+    }
+    return [$cond, $par];
 }
 
 /** Líneas de una compra. */

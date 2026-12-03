@@ -39,13 +39,14 @@ function icono(string $nombre, string $extra = ''): string
         'ubicacion' => '<path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/>',
         'correo'    => '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>',
         'oferta'    => '<path d="M19 5L5 19"/><circle cx="6.5" cy="6.5" r="2.5"/><circle cx="17.5" cy="17.5" r="2.5"/>',
-        'inventario'=> '<path d="M21 16V8a2 2 0 0 0-1-1.7l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.7l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><path d="M3.3 7l8.7 5 8.7-5"/><path d="M12 22V12"/>',
+        'inventario'=> '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18"/><path d="M3 15h18"/><path d="M9 3v18"/>',
         'productos' => '<path d="M21 16V8a2 2 0 0 0-1-1.7l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.7l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><path d="M3.3 7l8.7 5 8.7-5"/><path d="M12 22V12"/>',
         'lupa'      => '<circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/>',
         'codigo-barras' => '<path d="M3 5v14M6 5v14M9.5 5v14M13 5v14M16 5v14M18 5v14M21 5v14"/>',
         'ventas'    => '<circle cx="9" cy="20" r="1.6" fill="currentColor" stroke="none"/><circle cx="18" cy="20" r="1.6" fill="currentColor" stroke="none"/><path d="M2 3h3l2.7 12.4a1.5 1.5 0 0 0 1.5 1.1h8.4a1.5 1.5 0 0 0 1.5-1.2L21 8H6"/>',
         'caja'      => '<path d="M3 9l1.5-4.5A1.5 1.5 0 0 1 6 3.5h12a1.5 1.5 0 0 1 1.5 1L21 9"/><rect x="3" y="9" width="18" height="11" rx="1.5"/><path d="M9 13h6"/>',
         'subir'     => '<path d="M12 16V4"/><path d="M6 10l6-6 6 6"/><path d="M4 20h16"/>',
+        'bajar'     => '<path d="M12 4v12"/><path d="M6 10l6 6 6-6"/><path d="M4 20h16"/>',
         'activar'   => '<path d="M12 2v6"/><path d="M18.4 6.6a9 9 0 1 1-12.8 0"/>',
         'comparar'  => '<circle cx="9" cy="12" r="6.5"/><circle cx="15" cy="12" r="6.5"/>',
         'proveedores' => '<rect x="1" y="7" width="13" height="10" rx="1"/><path d="M14 10h4l3 3v4h-3"/>'
@@ -94,7 +95,7 @@ function cabecera_dashboard(array $usuario, string $activo = 'facturas', string 
         return "<a class=\"$cls\" href=\"$href\">$ic<span class=\"txt\">$txt</span></a>";
     };
     $adminAbierto = in_array($activo, ['negocios', 'usuarios'], true);
-    $productosAbierto = in_array($activo, ['productos', 'proveedores', 'compras'], true);
+    $productosAbierto = in_array($activo, ['productos', 'proveedores', 'compras', 'inventario'], true);
     ?>
     <!-- Barras superiores (franja verde + header oscuro), como en el escritorio -->
     <div class="franja"></div>
@@ -139,6 +140,7 @@ function cabecera_dashboard(array $usuario, string $activo = 'facturas', string 
                 <?php if (puede($usuario, 'productos')): ?><?= $sub('productos', 'Catálogo de productos', 'productos.php', 'productos') ?><?php endif; ?>
                 <?php if (puede($usuario, 'usuarios')): ?><?= $sub('proveedores', 'Proveedores', 'proveedores.php', 'proveedores') ?><?php endif; ?>
                 <?php if (puede($usuario, 'productos')): ?><?= $sub('compras', 'Compras', 'compras.php', 'compras') ?><?php endif; ?>
+                <?php if (puede($usuario, 'productos')): ?><?= $sub('inventario', 'Inventario', 'inventario.php', 'inventario') ?><?php endif; ?>
               </div>
             </div>
           <?php endif; ?>

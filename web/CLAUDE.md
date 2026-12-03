@@ -118,10 +118,6 @@ web/
 │   └── partials/           fragmentos sin Controlador propio, incluidos con require
 │                          directo desde más de una vista (ver "Contador de Caja" en
 │                          «Arquitectura del POS» más abajo — el único que hay hoy)
-├── public/
-│   └── index.php          diagnóstico del esqueleto (autoload+BD+sesión), un entorno
-│                          aislado del panel real. No atiende ninguna pantalla
-│
 ├── sw.js                service worker: la caja abre y vende sin internet
 ├── manifest.webmanifest hace la caja instalable como aplicación
 │
@@ -292,12 +288,20 @@ Ver «El Router (punto de entrada único)» más abajo para el detalle completo.
   (pantalla "de trabajo" en modo kiosco, sin sidebar — ver más abajo). El
   popup de Frutas y Verduras vive adentro de `app/views/pos/index.php`, no en
   una vista propia: es parte de la pantalla de Venta, no una pantalla aparte.
-- **`public/index.php` ya no es una vista previa de nada**: durante la migración
+- **`public/` se eliminó por completo (2026-12-03)**: durante la migración
   (Fases 4-8) sirvió para probar cada pantalla nueva en paralelo bajo
-  `/public/...` sin tocar lo que atendía producción. Hoy es un diagnóstico
-  aislado (confirma que el autoload/BD/sesión arrancan bien) — no tiene
-  relación con `index.php` de la raíz, que es el punto de entrada real
-  desde la Fase 19.
+  `/public/...` sin tocar lo que atendía producción; su propio `.htaccess`
+  dejaba por escrito que nunca llegó a ser lo que servía el dominio real.
+  Para cuando terminó la migración (Fase 19) había quedado solo como
+  diagnóstico aislado del esqueleto (autoload/BD/sesión), sin sesión ni
+  chequeo de permiso — alcanzable sin login escribiendo
+  `/public/index.php` a mano, y mostraba de paso el conteo de negocios
+  registrados y los primeros caracteres del token CSRF de quien lo
+  visitara. Encontrado en una auditoría de seguridad; se confirmó antes de
+  borrarlo que nada del Router, de ningún Controlador ni de ninguna vista
+  lo requería (la migración a capas ya había terminado hace rato, y
+  `index.php` de la raíz es el único punto de entrada real desde la
+  Fase 19 — ver más abajo).
 
 **Para agregar una acción nueva a una pantalla ya migrada**: agregar el método
 al Modelo (envolviendo una función de `lib/pos.php`, `lib/gastos.php`
@@ -1711,18 +1715,247 @@ deja que el admin decida cada diferencia:
   catálogos (ej. un tercer local).
 
 **Exportar catálogo a Excel** (`producto_exportar.php`, mismo permiso que el
-panel — `herramientas` — no solo admin, 2026-11-17): descarga el catálogo
-completo en un `.xlsx` con las mismas columnas que exporta Eleventa
-(Codigo/Producto/P. Costo/P. Venta/P. Mayoreo/Departamento/Tipo de venta),
-armado a mano con `ZipArchive` (sin Composer/PhpSpreadsheet, mismo criterio que
-el parseo) vía `generar_excel_productos()`. Pensado para el caso de probar
-"Unificar catálogos" en el ambiente local y después llevar el resultado a
-producción **sin repetir las decisiones manuales**: se descarga acá y se sube
-tal cual en el otro ambiente con "Cargar / actualizar base de datos" de
-siempre (upsert por código, nunca borra) — confirmado con una prueba de
-ida y vuelta (`parsear_excel_productos()` sobre el archivo recién exportado
-lee exactamente los mismos productos). El botón vive en el panel principal de
-Productos y también en la pantalla de una unificación ya aplicada.
+panel — `herramientas` — no solo admin, 2026-11-17 / **formato propio
+2026-12-01**): descarga el catálogo completo en un `.xlsx`. El botón vive en
+el panel principal de Productos y también en la pantalla de una unificación
+ya aplicada.
+- **Formato propio, independiente de Eleventa (2026-12-01, Etapa 1 de 3 — ver
+  más abajo)**: el dueño notó que el Excel seguía siendo el formato viejo de
+  Eleventa y pidió uno propio, adaptado a lo que el sistema ya tiene hoy
+  (categorías reales, proveedores). Columnas nuevas, en este orden: **Código
+  de barras, Nombre del producto, Precio costo, Precio venta, Categoría,
+  Proveedores, Tipo de venta, Estado**. Se sacó **P. Mayoreo** (no se usa en
+  ninguna pantalla — ver "Rediseño de Nuevo/Editar producto" más arriba).
+  - **Categoría**: ahora exporta la categoría REAL del producto
+    (`productos.departamento`, gobernada desde `categorias_producto`), ya no
+    el texto suelto de Eleventa.
+  - **Proveedores**: nueva, de solo lectura — los nombres de TODOS los
+    proveedores asociados al producto, separados por coma
+    (`GROUP_CONCAT` en `catalogo_completo()`), porque un producto puede tener
+    más de uno y una celda de Excel no puede representar una relación
+    muchos-a-muchos. Por eso quedó fuera de la futura importación (Etapa 2):
+    es solo para mirar el catálogo de un vistazo, no para editar proveedores
+    desde el Excel.
+  - **Estado**: nueva, "Activo"/"Inactivo" (`productos.activo`).
+  - **Código de barras SIEMPRE como texto**: acá estaba el problema real que
+    reportó el dueño con una captura (códigos como "7,8029E+12" en vez del
+    número completo) — `generar_excel_productos()` antes escribía el código
+    como número cuando "parecía" numérico, y Excel decide solo mostrar un
+    número largo así cuando no cabe en el ancho por defecto. Medido antes de
+    tocar nada: **3.659 de 3.962 productos (92% del catálogo) tienen 12
+    dígitos o más**, así que no era un caso raro. Ahora la celda del código
+    siempre se guarda como texto (cadena compartida), sin importar cuántos
+    dígitos tenga ni si son todos números — probado exportando el catálogo
+    real completo y confirmando en el XML del `.xlsx` que un código de 13
+    dígitos quedó guardado completo.
+  - **`xl/styles.xml` nuevo** (antes el archivo no tenía ningún estilo):
+    encabezado en negrita sobre el mismo azul oscuro del header del sistema
+    (`#2c3e50`), ancho de columna fijado a mano para cada una (para que
+    nombres largos y la lista de proveedores no se corten), primera fila
+    congelada al hacer scroll, y un formato numérico "Texto" (`numFmtId 164,
+    formatCode "@"`) aplicado a la columna Código — así, si alguien reabre
+    el archivo y escribe un código nuevo a mano, Excel sigue tratando esa
+    celda como texto en vez de convertirla sola en número.
+  - **Los precios se escriben como número limpio** (igual que antes): se
+    redondean a entero porque la BD guarda `.00` y el parser de montos
+    chilenos interpreta el punto como separador de miles — sin este ajuste,
+    un ciclo exportar→reimportar multiplicaría el precio por 100. Esto ya
+    existía; se conservó igual.
+  - **Solo se tocó la exportación**: `catalogo_completo()` y
+    `generar_excel_productos()` en `lib/productos.php`. La importación
+    (`parsear_excel_productos()`/"Cargar / actualizar catálogo"), la
+    herramienta "Unificar catálogos" y el esquema de la base de datos
+    **no se tocaron todavía** — siguen esperando el Excel viejo de
+    Eleventa, a propósito (Etapas 2 y 3, pendientes, el dueño las pidió
+    por separado). Consecuencia esperada mientras tanto: el Excel que se
+    descarga ahora **no se puede volver a subir** con "Cargar / actualizar
+    catálogo" (los encabezados ya no calzan con `PRODUCTOS_COLUMNAS`) — es
+    normal, no es un error, hasta que se haga la Etapa 2.
+  - Probado: exportación real contra el catálogo completo (3.962
+    productos) vía `curl`, leyendo después el `.xlsx` resultante a mano
+    (ZipArchive + SimpleXML) para confirmar encabezados, estilos, anchos de
+    columna, un código de 13 dígitos íntegro, un producto con varios
+    proveedores (separados por coma), un producto con categoría asignada y
+    el único producto inactivo del catálogo mostrando "Inactivo". Suite
+    completa (42 rutas) sigue en verde.
+- **Importar catálogo con vista previa (2026-12-02, Etapa 2 de 3)**: subir un
+  Excel **ya no aplica los cambios al toque** — arma una vista previa que el
+  administrador revisa y confirma, igual patrón que "Unificar catálogos"
+  (cabecera + items, `revisando|aplicada|descartada`), tablas nuevas
+  `producto_importaciones`/`producto_importacion_items`.
+  - **Reconoce los dos formatos a la vez, sin "detectar" cuál es**:
+    `PRODUCTOS_COLUMNAS` (`lib/productos.php`) ahora tiene las DOS listas de
+    encabezados juntas (Eleventa + el propio); cada fila solo llena los
+    campos cuyo encabezado encontró, así un Excel viejo sigue leyéndose
+    igual que siempre (sin categoría/proveedores/estado) y uno nuevo trae
+    todo — no hizo falta ninguna lógica de "qué formato es este".
+  - **Ojo encontrado al probar con un Excel de Eleventa real**: el
+    encabezado viejo "Departamento" y el nuevo "Categoría" apuntaban al
+    mismo campo interno. Si se dejaba así, subir un Excel VIEJO habría
+    vuelto a leer su "Departamento" (que durante años guardó nombres de
+    *proveedor*, no categorías — ver "Migración Departamento → Proveedores"
+    más arriba) como si fuera una categoría real, recreando exactamente el
+    problema que esa migración ya arregló. Se separaron en dos campos
+    internos distintos: `departamento` (el de Eleventa, sigue sin usarse
+    para asignar categoría — mismo criterio de siempre) y `categoria` (el
+    nuevo, el único que participa en la vista previa/aplicación).
+  - **Reglas de "celda vacía nunca borra"**: se aplican a **todo** lo que
+    puede faltar en una fila — nombre/precio costo/precio venta/tipo de
+    venta/precio mayoreo (con `COALESCE` al aplicar, y comparando contra el
+    valor actual al armar la vista previa para que tampoco aparezca como
+    "cambia" sin motivo), categoría, proveedores y estado. Encontrado
+    probando: con el primer diseño, si el Excel no traía "Tipo de venta"
+    para una fila, se habría borrado ese dato en cada producto existente —
+    se corrigió antes de darlo por terminado.
+  - **Identificador único**: el código de barras, igual que siempre
+    (`UNIQUE KEY uq_producto_codigo`); `parsear_excel_productos()` sigue
+    deduplicando por código dentro del mismo archivo (gana la última fila) y
+    sigue omitiendo las filas sin código/nombre — ahora ese conteo de
+    omitidas se muestra en la vista previa en vez de perderse en silencio.
+  - **Categorías y proveedores nuevos se crean solos al confirmar**
+    (decisión tomada con el dueño): `_prod_resolver_categoria()` reutiliza
+    la colación de la BD para no crear casi-duplicados por mayúsculas/
+    tildes; `_prod_resolver_proveedor()`/`_prod_buscar_proveedor()` repiten
+    (a propósito — `lib/*.php` nunca llama a `App\Models\*`, es al revés)
+    el mismo criterio de nombre normalizado que ya usa
+    `Compra::crearProveedorSinDuplicar()`. La vista previa junta y muestra
+    por separado qué categorías/proveedores son nuevos ANTES de confirmar.
+  - **La celda "Proveedores" reemplaza la lista completa del producto**
+    (decisión tomada con el dueño, no solo agrega): `_prod_reconciliar_proveedores()`
+    agrega los que faltan y QUITA los que sobran — repite el criterio de
+    `Compra::reconciliarProveedoresDeProducto()`. Si la celda viene vacía,
+    no se toca ningún proveedor ya asignado.
+  - **Vista previa, en `productos/importar_revision.php`**: tarjetas-resumen (`.ingresos-stats`,
+    mismo estilo que "Unificar catálogos") que saltan a cada sección, todas
+    en `<details class="panel acordeon">` (una por una, contraídas por
+    defecto): Productos nuevos, Actualizados (con una columna "Qué cambia"
+    en texto legible, reutilizando `cambios_json()`), Sin cambios,
+    Categorías nuevas, Proveedores nuevos, Cambios de estado, Filas
+    omitidas. Confirmar/Descartar son dos botones simples arriba — no hay
+    nada que resolver fila por fila (a diferencia de Unificar), así que no
+    hace falta la lógica de "pendientes".
+  - **Auditoría**: una sola fila en `auditoria` por importación aplicada
+    (`accion='importar_catalogo'`, con el resumen de nuevos/actualizados y
+    qué categorías/proveedores se crearon) — igual criterio que
+    `aplicar_unificacion()`, nunca una fila por producto (serían miles). El
+    detalle producto por producto queda en `producto_importacion_items`
+    mismo, que es su propio historial.
+  - **Todo en una transacción** (`aplicar_importacion()`): si algo falla a
+    mitad de camino, no queda ningún producto a medias — mismo patrón que
+    `aplicar_unificacion()`/`reemplazar_catalogo()`.
+  - **El "Historial de cargas" de antes pasó a ser "Historial de
+    importaciones"**, ahora sobre `producto_importaciones` (con un link
+    "Ver" a cada una). `reemplazar_catalogo()` (el flujo viejo, sin vista
+    previa) se dejó tal cual en `lib/productos.php`, solo que el panel ya
+    no la llama — por si alguna vez hiciera falta.
+  - Probado de punta a punta, con limpieza después de cada prueba: (1) un
+    Excel armado a mano con un producto nuevo (categoría y proveedor
+    nuevos), un producto con solo el precio cambiado (categoría/proveedores/
+    estado vacíos — confirmado que NINGUNO se tocó), un producto con
+    categoría+proveedores+estado cambiados a la vez (confirmado que el
+    proveedor viejo se quitó y solo quedó el nuevo), un producto idéntico
+    (quedó "sin cambios") y una fila vacía (quedó "omitida"); (2) **la
+    prueba de ida y vuelta que pidió el dueño**: exportar el catálogo
+    REAL completo (3.962 productos) y reimportarlo tal cual → los 3.962
+    quedaron "sin cambios", cero nuevos, cero categorías/proveedores
+    nuevos — ninguna modificación innecesaria; (3) un Excel de Eleventa
+    real (formato viejo) sigue funcionando, sin tocar categoría, con
+    precio_mayoreo incluido; (4) descartar una importación no toca el
+    catálogo; (5) intentar aplicar una importación ya descartada/aplicada
+    se rechaza sin duplicar nada; (6) una vendedora no puede entrar a esta
+    pantalla; (7) un archivo que no es `.xlsx` se rechaza con un mensaje
+    claro, sin crear ninguna importación a medias. Suite completa (42
+    rutas) sigue en verde.
+- **Unificar catálogos — Etapa 3: compatible con el formato propio
+  (2026-12-02)**: `comparar_catalogos()`/`parsear_excel_productos()` ya eran
+  compatibles con los dos formatos desde la Etapa 2 (el mismo
+  `PRODUCTOS_COLUMNAS` fusionado) — lo que faltaba era que Unificar
+  **usara** `categoria`/`proveedores`/`activo`, que hasta ahora ignoraba por
+  completo. La agrupación por nombre/precio (igual/conflicto_precio/
+  conflicto_nombre/solo_a/solo_b/revisar) **no cambió**: categoría/
+  proveedores/estado se resuelven en un eje aparte, nunca determinan a qué
+  grupo cae un producto, y un ítem puede quedar con el precio ya resuelto y
+  la categoría todavía pendiente (o viceversa).
+  - **Categoría**: si el mismo código trae una categoría distinta y no vacía
+    en los dos Excel, es un conflicto con su propia tarjeta de decisión
+    ("Usar A"/"Usar B", sin "Personalizar" — no hace falta para un texto
+    corto), en una sección aparte **"Conflicto de categoría"** después de
+    precio/nombre, independiente de esas dos decisiones
+    (`resolver_categoria_unificacion()`, columnas `categoria_conflicto`/
+    `categoria_resuelta`/`categoria_decision` en `producto_unificacion_items`
+    — `contar_pendientes_unificacion()` ahora también exige esto resuelto
+    antes de aplicar). Si solo un lado trae categoría, se usa esa, sin
+    preguntar; si ambos vienen vacíos, se conserva la categoría que el
+    producto ya tenga en la BD (vía `COALESCE` al aplicar, igual criterio
+    que la importación normal).
+  - **Proveedores**: se unen automáticamente (A + B + los que el producto ya
+    tenga en la BD), sin duplicar y **sin quitar nunca** una asociación
+    existente — a propósito distinto de la importación normal (que sí
+    reemplaza la lista completa): acá un mismo producto puede tener
+    proveedores reales distintos en cada negocio, así que no hay "la lista
+    correcta" que reemplace a la otra. Nueva función
+    `_prod_agregar_proveedores()` (solo agrega, nunca el `DELETE` de
+    `_prod_reconciliar_proveedores()`). La vista previa muestra la unión
+    completa y marca cuáles son nuevos antes de confirmar.
+  - **Estado activo/inactivo**: gana "Activo" — si cualquiera de los dos
+    negocios todavía lo vende, el producto queda activo en el catálogo
+    compartido (evita ocultar por error algo que un negocio sigue
+    vendiendo). Si ambos vienen vacíos, se conserva el estado actual.
+  - **`producto_mayoreo` deja de ser obligatorio**: nunca determinó la
+    agrupación y ahora simplemente llega `NULL` de un lado cuando ese Excel
+    es del formato propio (no tiene esa columna) — sin romper nada.
+  - **Bug de integridad corregido de paso**: `aplicar_unificacion()` sobrescribía
+    `precio_costo`/`precio_venta`/`precio_mayoreo`/`tipo_venta` sin
+    `COALESCE` — invisible mientras solo se comparaban dos Excel de
+    Eleventa (siempre traen esas columnas), pero un Excel del formato
+    propio nunca trae `precio_mayoreo`, así que cada producto actualizado
+    por Unificar iba a perder su precio de mayoreo. Ahora usa `COALESCE`
+    igual que `aplicar_importacion()`.
+  - **Esquema**: `producto_unificacion_items` suma `categoria_a/b/final`,
+    `categoria_nueva/conflicto/resuelta/decision`, `proveedores_a/b/final`,
+    `proveedores_nuevos`, `activo_a/b/final`; `producto_unificaciones` suma
+    `total_conflicto_categoria`, `categorias_nuevas`/`proveedores_nuevos`
+    (JSON, igual que `producto_importaciones` — se recalculan con el
+    resultado real al aplicar, no con la estimación de la vista previa, para
+    que el aviso final y la auditoría sean exactos aunque una categoría/
+    proveedor haya nacido de resolver un conflicto).
+  - **Grupo "revisar" (código distinto, mismo nombre)**: como el código
+    definitivo depende de la decisión "Mismo, usar A/B" o "Son distintos",
+    categoría/proveedores/estado de estos ítems se resuelven recién al
+    aplicar (no hay conflicto de categoría posible ahí — se usa el dato del
+    lado elegido tal cual); con "Son distintos" cada código entra con sus
+    propios datos, sin mezclar proveedores entre los dos.
+  - Bug menor corregido de paso: `herramienta_unificar_productos.php` (sin
+    `?id`) mostraba vacía la columna "Conflictos" del historial
+    (`$u['total_conflicto']`, una columna que ya no existe desde que precio y
+    nombre se separaron en 2026-11-17) — ahora suma
+    `total_conflicto_precio + total_conflicto_nombre + total_conflicto_categoria`.
+  - Probado: (1) dos Excel de Eleventa (formato viejo); (2) dos del formato
+    propio; (3) uno de cada uno, mezclados; (4) un producto con conflicto de
+    precio + nombre + categoría a la vez, confirmando que las tres
+    decisiones quedan independientes y ninguna pisa a la otra; (5) unión de
+    proveedores conservando los que el producto ya tenía en la BD; (6)
+    prioridad de "Activo"; (7) regresión de `precio_mayoreo` con un producto
+    real existente (no se pierde al actualizar desde un Excel del formato
+    propio); (8) `aplicar_unificacion()` sigue rechazando aplicar con algo
+    pendiente (incluida la categoría); (9) recorrido completo por HTTP
+    (subir → resolver precio → resolver categoría ×2 → aplicar) contra el
+    controlador y las vistas reales, sin errores PHP en pantalla. Datos de
+    prueba limpiados después; catálogo real (3.962 productos) sin cambios.
+
+**Cabecera de Productos: botones agrupados en "Opciones" (2026-12-03)**: la
+fila de `productos.php` tenía 5 botones sueltos (Historial, Categorías,
+Unificar catálogos, Cargar Excel, Descargar Excel) compitiendo con "+ Nuevo
+producto" por espacio. Se agruparon los primeros 4 en un menú desplegable
+`<details class="menu-acciones">`/`.menu-pop` (se cierra solo al hacer clic
+afuera, con un pequeño script — un `<details>` nativo no lo hace por su
+cuenta), dejando "+ Nuevo producto" como la única pastilla visible de
+siempre. **"Unificar catálogos" se sacó del menú visible, a pedido del
+dueño, por no ser de uso habitual** — sigue activa, en la misma ruta
+(`herramienta_unificar_productos.php`), con el mismo permiso de siempre
+(solo admin): quien ya la usa puede seguir yendo directo por esa URL o
+desde su propio enlace dentro de `herramienta_productos.php`. Puro cambio
+visual — ningún permiso, ruta ni funcionalidad se tocó.
 
 **Consultar Catálogo** (`herramienta_catalogo.php`, solo lectura): buscador
 móvil-primero del catálogo. Búsqueda en vivo (debounce) contra `catalogo_buscar.php`
@@ -1820,11 +2053,56 @@ precio se refleja en ambos. **El stock NO se comparte**: vive en `producto_stock
 una fila por producto y negocio. La carga de Excel hace **upsert** (jamás borra) y
 basta subirla una vez.
 
+**Módulo Compras** (`compras.php`, registrar mercadería recibida + su historial;
+el directorio de Proveedores vive aparte, ver «Separar Proveedores de Compras»
+más arriba). **Rediseño visual + filtros del historial (2026-12-03)**, a pedido
+del dueño, mismo estándar que el resto del sitio — ninguna regla de negocio,
+permiso ni columna de base de datos se tocó:
+- **Cabecera**: pasó de `.cab-botones` (un `<select>` sin estilo) a
+  `.cab-modulo`/`.cab-modulo-der`, con ícono propio (`icono('compras')` —
+  antes reusaba el de Inventario, un ícono duplicado real) y el badge
+  "Viendo: {negocio}" cuando solo hay uno visible (mismo patrón que
+  Fiados/Gastos/Ingresos).
+- **"Registrar mercadería recibida" queda plegado por defecto** (mismo
+  componente `.panel-filtros`/`.panel-colapsable-cuerpo` que "Filtros" en
+  Facturas/Gastos), y se abre solo si la última compra falló
+  (`$registrarAbierto = $error !== ''`) para no perder lo que el usuario ya
+  había escrito. El combo `<select>` de Proveedor se reemplazó por un
+  buscador con autocompletar (`.combo-proveedor`, mismo patrón visual que
+  el selector de proveedores de Nuevo/Editar producto, pero de una sola
+  selección en vez de chips) — **filtra en el navegador** sobre la misma
+  lista que ya traía la página (`Compra::proveedoresDe($negocioId)`, sin
+  endpoint nuevo ni cambio en qué proveedores se puede elegir).
+- **Historial de compras gana filtros plegables + paginación**, el mismo
+  patrón ya usado en Facturas/Gastos/Ingresos: `ComprasController::index()`
+  ahora lee `desde`/`hasta`/`proveedor` de la URL y pagina de 20 en 20
+  (`Compra::listadas()`/`Compra::contarListadas()` →
+  `compras_de()`/`contar_compras_de()` en `lib/pos.php`, con
+  `condicion_compras_de()` armando el `WHERE` una sola vez para las dos
+  consultas). Antes traía las últimas 30 sin filtro ni forma de ver más
+  atrás. La tabla agrega la línea de recuento "N compra(s) · página X de Y"
+  y oculta Nota/Quién en celular (`col-ocultar-movil`).
+- **Nada de esto cambia cómo se registra o calcula una compra**: el
+  `<textarea>` de "código cantidad costo", la validación del backend y
+  `Compra::registrar()` siguen exactamente igual.
+
 **Inventario opcional** (`negocios.control_stock`, `inventario_movimientos`) — nace
 **apagado** en los dos negocios y el POS entonces ni menciona el stock. Encendido,
 las ventas descuentan y las compras suman, con el kardex explicando cada cambio.
 **Nunca se bloquea una venta por falta de stock**: si el producto está en la mano se
 vende, y el saldo negativo se marca para revisar.
+- **Menú y rediseño visual (2026-12-03)**: `inventario.php` ya existía y
+  funcionaba, pero no tenía entrada en el menú lateral (solo se llegaba
+  escribiendo la URL a mano) y al entrar marcaba "Herramientas" como
+  sección activa en vez de ninguna — dos bugs reales, no decisiones de
+  diseño. Se agregó como ítem del grupo "Productos" (`lib/ui.php`),
+  después de "Compras", con su propio ícono (antes compartía el mismo SVG
+  que "Catálogo de productos" — otro icono duplicado real). Puro cambio de
+  navegación y visual (mismo criterio ya aplicado a Compras: cabecera
+  `.cab-modulo`, panel de filtros plegable por defecto, separación
+  filtros/resultados, Kardex con columnas secundarias ocultas en celular)
+  — ninguna lógica de negocio, permiso ni columna de base de datos se
+  tocó. Mismo permiso de siempre (`productos`, compartido admin+vendedor).
 
 **Sin internet** (Etapa 3) — la caja guarda el catálogo en el PC (IndexedDB), así
 que escanear es instantáneo y funciona sin conexión. Al cobrar sin internet la venta

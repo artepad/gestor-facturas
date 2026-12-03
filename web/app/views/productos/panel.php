@@ -69,11 +69,13 @@ require_once dirname(__DIR__, 3) . '/lib/ui.php';
         <!-- Cargar nuevo Excel -->
         <div class="panel">
             <h2 class="panel-titulo">Cargar / actualizar base de datos</h2>
-            <p class="texto-ayuda">Sube el archivo Excel (<strong>.xlsx</strong>) exportado desde Eleventa.
-                Agrega los productos nuevos y <strong>actualiza</strong> los que ya existen (por código de
-                barras) en el catálogo compartido por los dos negocios — nunca borra productos que falten
-                en el archivo. Si el mismo código ya tiene datos distintos en el otro negocio, usa
-                "Unificar catálogos" en vez de subir el Excel directo, para decidir cuál dato dejar.</p>
+            <p class="texto-ayuda">Sube el archivo Excel (<strong>.xlsx</strong>, el formato propio del sistema
+                o uno viejo de Eleventa). Antes de tocar la base de datos vas a ver una
+                <strong>vista previa</strong> con lo que va a pasar (productos nuevos, actualizados, sin
+                cambios, categorías/proveedores nuevos, cambios de estado) — recién ahí confirmas o
+                descartas. Nunca borra productos que falten en el archivo. Si el mismo código ya tiene
+                datos distintos en el otro negocio, usa "Unificar catálogos" en vez de subir el Excel
+                directo, para decidir cuál dato dejar.</p>
 
             <form method="post" enctype="multipart/form-data">
                 <?= campo_csrf() ?>
@@ -81,7 +83,7 @@ require_once dirname(__DIR__, 3) . '/lib/ui.php';
                 <input type="hidden" name="negocio_id" value="<?= $negocioId ?>">
                 <div class="bd-carga">
                     <input type="file" name="archivo" id="archivo" accept=".xlsx" required>
-                    <button class="btn" type="submit">Subir y actualizar</button>
+                    <button class="btn" type="submit">Subir y revisar</button>
                 </div>
             </form>
         </div>
@@ -90,27 +92,32 @@ require_once dirname(__DIR__, 3) . '/lib/ui.php';
         <?php if ($historial): ?>
         <details class="panel acordeon">
             <summary class="acordeon-titulo">
-                <span>Historial de cargas</span>
+                <span>Historial de importaciones</span>
                 <span class="acordeon-chevron"><?= icono('chevron') ?></span>
             </summary>
             <div class="tabla-wrap">
                 <table>
                     <thead><tr>
-                        <th>Fecha</th><th>Archivo</th><th class="col-num">Productos</th>
+                        <th>Fecha</th><th>Archivo</th><th class="col-num">Filas</th>
                         <th class="col-num">Nuevos</th><th class="col-num">Actualizados</th>
-                        <th class="col-num">Omitidos</th><th>Cargado por</th><th>Desde</th>
+                        <th class="col-num">Sin cambios</th><th>Estado</th><th>Subido por</th><th></th>
                     </tr></thead>
                     <tbody>
-                    <?php foreach ($historial as $i => $c): ?>
+                    <?php foreach ($historial as $c): ?>
                         <tr>
-                            <td><?= h(date('d-m-Y H:i', strtotime($c['cargado_en']))) ?></td>
+                            <td><?= h(date('d-m-Y H:i', strtotime($c['creado_en']))) ?></td>
                             <td><?= h($c['archivo_nombre'] ?: '—') ?></td>
-                            <td class="col-num"><?= (int)$c['total_productos'] ?></td>
+                            <td class="col-num"><?= (int)$c['total_filas'] ?></td>
                             <td class="col-num"><?= (int)$c['total_nuevos'] ?></td>
                             <td class="col-num"><?= (int)$c['total_actualizados'] ?></td>
-                            <td class="col-num"><?= (int)$c['total_omitidos'] ?></td>
-                            <td><?= h($c['usuario_nombre'] ?: '—') ?></td>
-                            <td><?= h($c['negocio_nombre'] ?: '—') ?></td>
+                            <td class="col-num"><?= (int)$c['total_sin_cambios'] ?></td>
+                            <td>
+                                <span class="mov-badge badge-estado <?= $c['estado'] === 'aplicada' ? 'mov-abono' : '' ?>">
+                                    <?= ['revisando' => 'En revisión', 'aplicada' => 'Aplicada', 'descartada' => 'Descartada'][$c['estado']] ?? $c['estado'] ?>
+                                </span>
+                            </td>
+                            <td><?= h($c['creado_por_nombre'] ?: '—') ?></td>
+                            <td><a class="btn sm gris" href="herramienta_productos.php?id=<?= (int)$c['id'] ?>">Ver</a></td>
                         </tr>
                     <?php endforeach; ?>
                     </tbody>

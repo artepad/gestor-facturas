@@ -1039,4 +1039,75 @@ echo "\n[Representantes: telefono/WhatsApp de contacto]\n";
 // proveedor (la empresa) que ya existia en la tabla proveedores.
 agregar_columna($pdo, 'usuarios', 'telefono', "VARCHAR(40) NULL");
 
+echo "\n[Importar catalogo: formato propio con vista previa]\n";
+// Mismas definiciones que lib/esquema.sql. Subir un Excel ya no aplica los
+// cambios al toque -- arma una vista previa que el administrador confirma.
+$pdo->exec("CREATE TABLE IF NOT EXISTS producto_importaciones (
+    id                 INT AUTO_INCREMENT PRIMARY KEY,
+    negocio_id         INT NULL,
+    archivo_nombre     VARCHAR(255) NULL,
+    total_filas        INT NOT NULL DEFAULT 0,
+    total_nuevos       INT NOT NULL DEFAULT 0,
+    total_actualizados INT NOT NULL DEFAULT 0,
+    total_sin_cambios  INT NOT NULL DEFAULT 0,
+    total_omitidos     INT NOT NULL DEFAULT 0,
+    categorias_nuevas  TEXT NULL,
+    proveedores_nuevos TEXT NULL,
+    estado             VARCHAR(12) NOT NULL DEFAULT 'revisando',
+    creado_por         INT NULL,
+    creado_en          TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    aplicado_por       INT NULL,
+    aplicado_en        TIMESTAMP NULL,
+    FOREIGN KEY (negocio_id)   REFERENCES negocios(id) ON DELETE SET NULL,
+    FOREIGN KEY (creado_por)   REFERENCES usuarios(id) ON DELETE SET NULL,
+    FOREIGN KEY (aplicado_por) REFERENCES usuarios(id) ON DELETE SET NULL
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+echo "  ~ tabla producto_importaciones lista\n";
+$pdo->exec("CREATE TABLE IF NOT EXISTS producto_importacion_items (
+    id                 INT AUTO_INCREMENT PRIMARY KEY,
+    importacion_id     INT NOT NULL,
+    codigo             VARCHAR(40) NOT NULL,
+    nombre             VARCHAR(255) NOT NULL,
+    precio_costo       DECIMAL(14,2) NULL,
+    precio_venta       DECIMAL(14,2) NULL,
+    tipo_venta         VARCHAR(30) NULL,
+    categoria          VARCHAR(150) NULL,
+    categoria_nueva    TINYINT(1) NOT NULL DEFAULT 0,
+    proveedores        VARCHAR(255) NULL,
+    proveedores_nuevos VARCHAR(255) NULL,
+    activo             TINYINT(1) NULL,
+    accion             VARCHAR(12) NOT NULL,
+    cambia_categoria   TINYINT(1) NOT NULL DEFAULT 0,
+    cambia_proveedores TINYINT(1) NOT NULL DEFAULT 0,
+    cambia_estado      TINYINT(1) NOT NULL DEFAULT 0,
+    detalle            TEXT NULL,
+    FOREIGN KEY (importacion_id) REFERENCES producto_importaciones(id) ON DELETE CASCADE,
+    INDEX idx_pimp_items (importacion_id, accion)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+echo "  ~ tabla producto_importacion_items lista\n";
+agregar_columna($pdo, 'producto_importacion_items', 'precio_mayoreo', "DECIMAL(14,2) NULL AFTER precio_venta");
+
+echo "\n[Unificar catalogos: categoria/proveedores/estado (Etapa 3)]\n";
+// Mismas definiciones que lib/esquema.sql. La categoria se resuelve con su
+// propia tarjeta de decision (igual que precio/nombre, pero independiente);
+// los proveedores se unen automaticamente (A + B + los que el producto ya
+// tenia en la BD); el estado activo/inactivo prioriza "Activo".
+agregar_columna($pdo, 'producto_unificaciones', 'total_conflicto_categoria', "INT NOT NULL DEFAULT 0");
+agregar_columna($pdo, 'producto_unificaciones', 'categorias_nuevas',  "TEXT NULL");
+agregar_columna($pdo, 'producto_unificaciones', 'proveedores_nuevos', "TEXT NULL");
+agregar_columna($pdo, 'producto_unificacion_items', 'categoria_a',         "VARCHAR(150) NULL");
+agregar_columna($pdo, 'producto_unificacion_items', 'categoria_b',         "VARCHAR(150) NULL");
+agregar_columna($pdo, 'producto_unificacion_items', 'categoria_final',     "VARCHAR(150) NULL");
+agregar_columna($pdo, 'producto_unificacion_items', 'categoria_nueva',     "TINYINT(1) NOT NULL DEFAULT 0");
+agregar_columna($pdo, 'producto_unificacion_items', 'categoria_conflicto', "TINYINT(1) NOT NULL DEFAULT 0");
+agregar_columna($pdo, 'producto_unificacion_items', 'categoria_resuelta',  "TINYINT(1) NOT NULL DEFAULT 1");
+agregar_columna($pdo, 'producto_unificacion_items', 'categoria_decision',  "VARCHAR(15) NULL");
+agregar_columna($pdo, 'producto_unificacion_items', 'proveedores_a',       "VARCHAR(255) NULL");
+agregar_columna($pdo, 'producto_unificacion_items', 'proveedores_b',       "VARCHAR(255) NULL");
+agregar_columna($pdo, 'producto_unificacion_items', 'proveedores_final',   "VARCHAR(500) NULL");
+agregar_columna($pdo, 'producto_unificacion_items', 'proveedores_nuevos',  "VARCHAR(255) NULL");
+agregar_columna($pdo, 'producto_unificacion_items', 'activo_a',            "TINYINT(1) NULL");
+agregar_columna($pdo, 'producto_unificacion_items', 'activo_b',            "TINYINT(1) NULL");
+agregar_columna($pdo, 'producto_unificacion_items', 'activo_final',        "TINYINT(1) NULL");
+
 echo "\nListo. Migraciones aplicadas.\n";

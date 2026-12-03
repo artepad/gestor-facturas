@@ -312,6 +312,12 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh;
 .panel-filtros-cab-fila { display: flex; align-items: center; gap: 10px; }
 .panel-filtros-cab-fila .panel-filtros-cab { width: auto; flex: 1; }
 
+/* Compras → "Registrar mercadería recibida": separación entre los campos
+   que quedan apilados debajo de la fila .filtros (Lo que llegó / Nota) —
+   mismo criterio que .form-pagina .campo, pero sin heredar su max-width de
+   600px, que rompería el ancho de la fila de arriba. */
+#panelRegistrarCompra form > .campo { margin-top: 14px; }
+
 .filtros { display: flex; flex-wrap: wrap; gap: 14px; align-items: flex-start; }
 /* Campo de búsqueda: es el principal, más grande y ancho */
 .campo-busqueda input { min-width: 340px; padding: 11px 14px; font-size: 15px; }
@@ -676,6 +682,9 @@ tr:hover td { background: #eef5ff; }
 .chip-resuelto-a { background: #eef5ff; color: var(--azul); }
 .chip-resuelto-b { background: #f7eefc; color: #8e44ad; }
 .chip-resuelto-neutro { background: #f4f4f5; color: var(--texto-sec); }
+.chip-aviso { display: inline-flex; align-items: center; padding: 3px 9px; border-radius: 6px;
+  font-size: 12px; font-weight: 600; background: #fff4e5; color: #b9690e; }
+.conflicto-extra { margin-top: 8px; }
 
 /* Buscador del Gestor de Etiquetas */
 .et-panel { display: flex; flex-direction: column; gap: 16px; }
@@ -881,17 +890,23 @@ tr:hover td { background: #eef5ff; }
 .dash-cols { display: grid; gap: 16px; align-items: stretch;
   grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
 .dash-cols .panel { margin-bottom: 0; }
-/* Menú desplegable de acciones secundarias (sin JS, con <details>) */
+/* Menú desplegable de acciones secundarias (con <details>; JS solo para
+   cerrarlo al hacer clic afuera, ver cabecera_dashboard). */
 .menu-acciones { position: relative; }
 .menu-acciones > summary { list-style: none; cursor: pointer; }
 .menu-acciones > summary::-webkit-details-marker { display: none; }
-.menu-pop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 30;
+.menu-acciones > summary.btn { display: inline-flex; align-items: center; gap: 7px; }
+.menu-acciones > summary.btn .ic { width: 16px; height: 16px; }
+.menu-acciones > summary.btn .ic.chevron-opciones { width: 13px; height: 13px; }
+.menu-pop { position: absolute; left: 0; top: calc(100% + 6px); z-index: 30;
   min-width: 220px; background: #fff; border: 1px solid var(--borde); border-radius: 10px;
   box-shadow: 0 8px 24px rgba(0,0,0,.12); padding: 6px; display: flex; flex-direction: column; }
-.menu-pop .menu-item { display: block; width: 100%; text-align: left; box-sizing: border-box;
-  padding: 10px 12px; border: none; background: none; border-radius: 8px; cursor: pointer;
-  font: inherit; color: var(--texto); text-decoration: none; }
+.menu-pop .menu-item { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left;
+  box-sizing: border-box; padding: 10px 12px; border: none; background: none; border-radius: 8px;
+  cursor: pointer; font: inherit; color: var(--texto); text-decoration: none; }
+.menu-pop .menu-item .ic { width: 16px; height: 16px; color: var(--texto-sec); flex-shrink: 0; }
 .menu-pop .menu-item:hover { background: #f0f1f4; }
+.menu-pop .menu-sep { height: 1px; background: var(--borde); margin: 5px 6px; flex-shrink: 0; }
 .menu-pop form { margin: 0; }
 /* ===== Panel de análisis por negocio (negocio_panel.php) ===== */
 /* Período: chips rápidos + desplegable de fechas */
@@ -1288,6 +1303,7 @@ details.bloque > p, details.bloque > pre { padding: 0 18px 14px; }
 .stat-card.t-morado  { border-top: 3px solid #8e44ad; }
 .stat-card.t-naranjo { border-top: 3px solid #e67e22; }
 .stat-card.t-amarillo { border-top: 3px solid #8a5a00; }
+.stat-card.t-cyan    { border-top: 3px solid #17a2b8; }
 .valor-azul   { color: var(--azul); }      /* valores coloreados (Home / Ingresos / paneles) */
 .valor-verde  { color: var(--verde-ok); }
 .valor-naranjo{ color: #e67e22; }
@@ -1379,6 +1395,11 @@ th.col-num { text-align: right; }
   .filtros .campo { width: 100%; }
   .filtros .campo input, .filtros .campo select { width: 100%; min-width: 0; }
   .filtros-botones { width: 100%; }
+  /* Inventario: etiqueta ("Ajustar stock"/"Aviso de stock bajo") y su
+     formulario compacto, uno encima del otro en vez de lado a lado — si
+     comparten fila, el formulario queda apretado contra el ancho fijo de
+     sus campos (cantidad/mínimo) y se desborda. */
+  .fila-acciones-grupo { flex-direction: column; align-items: flex-start; }
   .filtros-botones .btn { flex: 1; text-align: center; }
   /* Estado: solo el punto de color, centrado, sin texto, en móvil */
   .estado-txt { display: none; }
@@ -2094,6 +2115,13 @@ th.col-num { text-align: right; }
 .stock-val.st-bajo { color: #e67e22; }
 /* Fila con los formularios de ajuste bajo cada producto */
 .fila-acciones td { background: #f8f9fa; padding-top: 4px; padding-bottom: 8px; }
+/* Inventario: separa visualmente "Ajustar stock" de "Aviso de stock bajo"
+   dentro de la misma fila de acciones (antes eran dos <form> pegados, sin
+   ninguna etiqueta que explicara cada uno). */
+.fila-acciones-grupo { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 6px 0; }
+.fila-acciones-grupo + .fila-acciones-grupo { border-top: 1px solid var(--borde); margin-top: 2px; }
+.fila-acciones-etiqueta { font-size: 11.5px; font-weight: 600; color: var(--texto-sec);
+  min-width: 130px; }
 .filtros-compacto { margin: 0; gap: 6px; }
 .filtros-compacto .campo { margin: 0; }
 .filtros-compacto .campo input, .filtros-compacto .campo select {
@@ -2242,6 +2270,25 @@ a.stat-card:hover { box-shadow: 0 4px 14px rgba(0,0,0,.09); transform: translate
 .btn-pastilla-azul:hover { background: #0e4a95; }
 .btn-pastilla-turquesa { background: #0d9488; box-shadow: 0 2px 6px rgba(13,148,136,.35); }
 .btn-pastilla-turquesa:hover { background: #0b7d72; }
+/* Variante neutra: mismo color que .btn.gris, para una acción secundaria
+   (ej. "Inventario" en la cabecera de Compras) que necesita ícono + texto
+   sin el peso visual de un color de acento. */
+.btn-pastilla-gris { background: var(--texto-sec); }
+.btn-pastilla-gris:hover { background: #5a6268; }
+
+/* Selector de negocio dentro de una cabecera .cab-modulo-der (Compras):
+   a diferencia del filtro de Negocio de Gastos/Fiados (un <select> más
+   dentro del panel de Filtros), acá cambiar de negocio es obligatorio
+   -no hay vista "combinada"-, así que necesita vivir en la cabecera. Se le
+   da el mismo contorno que .badge-negocio (pastilla blanca con borde) para
+   que no desentone al lado de esa pastilla y de los botones redondeados. */
+.selector-negocio-cab { display: inline-flex; align-items: center; gap: 7px;
+  background: #fff; border: 1px solid var(--borde); border-radius: 20px;
+  padding: 7px 14px; margin: 0; font-size: 13.5px; }
+.selector-negocio-cab label { font-size: 13.5px; color: var(--texto-sec); font-weight: 600; }
+.selector-negocio-cab select { border: none; background: none; padding: 0;
+  font: inherit; font-size: 13.5px; color: var(--texto); cursor: pointer; }
+.selector-negocio-cab select:focus { outline: none; }
 
 /* Tabla del listado de Gastos (2026-11-14), mismo patrón que Facturas/Fiados */
 .tabla-gastos thead tr { border-bottom: 3px solid var(--rojo); }

@@ -125,10 +125,12 @@ final class ProductosController extends BaseController
     public function panel(array $parametros = []): void
     {
         $usuario = $this->exigirPermiso('usuarios');
-        require_once dirname(__DIR__, 2) . '/lib/auth.php'; // negocios_visibles(), puede_ver_negocio()
-        require_once dirname(__DIR__, 2) . '/lib/ui.php';   // icono(), clp()
+        require_once dirname(__DIR__, 2) . '/lib/auth.php';     // negocios_visibles(), puede_ver_negocio()
+        require_once dirname(__DIR__, 2) . '/lib/ui.php';       // icono(), clp()
+        require_once dirname(__DIR__, 2) . '/lib/auditoria.php'; // registrar_auditoria()
 
         $negocios = \negocios_visibles($usuario);
+        $id = Request::entero('id');
 
         // Negocio seleccionado: del POST (al subir) o del GET (al cambiar en el selector).
         $negocioId = Request::entero('negocio_id') ?: Request::entero('negocio');
@@ -141,11 +143,12 @@ final class ProductosController extends BaseController
 
         $mensaje = null; // ['tipo' => 'ok'|'error', 'texto' => ...]
 
-        if (Request::metodo() === 'POST' && $negocioId) {
-            $this->verificarCsrf('herramienta_productos.php?negocio=' . $negocioId);
+        if (Request::metodo() === 'POST') {
+            $volverA = $id ? 'herramienta_productos.php?id=' . $id : 'herramienta_productos.php?negocio=' . $negocioId;
+            $this->verificarCsrf($volverA);
             $accion = Request::post('accion');
 
-            if ($accion === 'cargar') {
+            if ($accion === 'cargar' && $negocioId) {
                 try {
                     $f = $_FILES['archivo'] ?? null;
                     if (!$f || $f['error'] === UPLOAD_ERR_NO_FILE) {
@@ -158,23 +161,40 @@ final class ProductosController extends BaseController
                         throw new \RuntimeException('Archivo inválido.');
                     }
                     if (strtolower(pathinfo($f['name'], PATHINFO_EXTENSION)) !== 'xlsx') {
-                        throw new \RuntimeException('El archivo debe ser un Excel .xlsx (exportado desde Eleventa).');
+                        throw new \RuntimeException('El archivo debe ser un Excel .xlsx.');
                     }
                     if ($f['size'] > 8 * 1024 * 1024) {
                         throw new \RuntimeException('El archivo es demasiado grande (máximo 8 MB).');
                     }
 
+                    // Ya NO aplica los cambios al toque: arma una vista previa
+                    // (producto_importaciones) y manda a revisarla/confirmarla.
                     $parse = Producto::parsearExcel($f['tmp_name']);
-                    Producto::reemplazarCatalogo($negocioId, $parse, [
-                        'archivo'    => $f['name'],
-                        'usuario_id' => $usuario['id'],
+                    $preview = Producto::generarPreviewImportacion($parse['filas']);
+                    $nuevoId = Producto::crearImportacion($negocioId, $parse, $preview, [
+                        'archivo' => $f['name'], 'usuario_id' => $usuario['id'],
                     ]);
-                    $omit = $parse['omitidos'] > 0 ? " · {$parse['omitidos']} fila(s) sin código/nombre omitida(s)" : '';
-                    $mensaje = ['tipo' => 'ok',
-                                'texto' => "Base de datos actualizada: {$parse['total']} productos cargados$omit."];
+                    \redirigir('herramienta_productos.php?id=' . $nuevoId);
                 } catch (\Throwable $e) {
                     $mensaje = ['tipo' => 'error', 'texto' => $e->getMessage()];
                 }
+            } elseif ($accion === 'aplicar_importacion' && $id) {
+                try {
+                    $resumen = Producto::aplicarImportacion($id, ['usuario_id' => $usuario['id']]);
+                    $detalleAud = [];
+                    if ($resumen['categorias_creadas']) $detalleAud[] = 'categorías nuevas: ' . implode(', ', $resumen['categorias_creadas']);
+                    if ($resumen['proveedores_creados']) $detalleAud[] = 'proveedores nuevos: ' . implode(', ', $resumen['proveedores_creados']);
+                    \registrar_auditoria(Database::pdo(), $usuario, 'productos', 'importar_catalogo', null,
+                        "Importó un catálogo: {$resumen['nuevos']} producto(s) nuevo(s), {$resumen['actualizados']} actualizado(s)"
+                        . ($detalleAud ? ' (' . implode('; ', $detalleAud) . ')' : '') . '.',
+                        null, 'producto_importacion', $id);
+                } catch (\Throwable $e) {
+                    Session::flash('error', $e->getMessage());
+                }
+                \redirigir('herramienta_productos.php?id=' . $id);
+            } elseif ($accion === 'descartar_importacion' && $id) {
+                Producto::descartarImportacion($id);
+                \redirigir('herramienta_productos.php');
             } elseif ($accion === 'vaciar') {
                 if (trim(Request::post('confirmar')) !== 'ELIMINAR') {
                     $mensaje = ['tipo' => 'error', 'texto' => 'Para vaciar el catálogo debes escribir ELIMINAR en mayúsculas.'];
@@ -187,6 +207,20 @@ final class ProductosController extends BaseController
             }
         }
 
+        // ---- Vista previa de una importación (en revisión o ya resuelta) ----
+        if ($id) {
+            $importacion = Producto::importacion($id);
+            if (!$importacion) \redirigir('herramienta_productos.php');
+            $items = [
+                'nuevo'        => Producto::itemsImportacion($id, 'nuevo'),
+                'actualizado'  => Producto::itemsImportacion($id, 'actualizado'),
+                'sin_cambios'  => Producto::itemsImportacion($id, 'sin_cambios'),
+            ];
+            $error = Session::flash('error') ?? '';
+            View::render('productos/importar_revision', compact('usuario', 'importacion', 'items', 'error'));
+            return;
+        }
+
         $ultima = Producto::ultimaCarga();
         $totalP = Producto::contar();
 
@@ -196,7 +230,7 @@ final class ProductosController extends BaseController
             ? Producto::estadoActualizacion($ultima['cargado_en'] ?? null)
             : ['nivel' => 'vacio', 'dias' => null, 'texto' => 'No hay una base de datos disponible'];
 
-        $historial = Producto::historialCargas(8);
+        $historial = Producto::historialImportaciones(8);
 
         $nombreNegocio = '';
         foreach ($negocios as $n) if ((int)$n['id'] === $negocioId) $nombreNegocio = $n['nombre'];
@@ -668,14 +702,30 @@ final class ProductosController extends BaseController
                     Session::flash('error', $e->getMessage());
                 }
                 \redirigir('herramienta_unificar_productos.php?id=' . $id);
+            } elseif ($accion === 'resolver_categoria' && $id) {
+                try {
+                    $itemId = Request::entero('item_id');
+                    Producto::resolverCategoriaUnificacion($itemId, (string)Request::post('decision'));
+                } catch (\Throwable $e) {
+                    Session::flash('error', $e->getMessage());
+                }
+                \redirigir('herramienta_unificar_productos.php?id=' . $id);
             } elseif ($accion === 'aplicar' && $id) {
                 try {
                     $unifAntes = Producto::unificacion($id);
                     $resumen = Producto::aplicarUnificacion($id, ['usuario_id' => $usuario['id']]);
                     if ($unifAntes) {
+                        $detalleExtra = '';
+                        if ($resumen['categorias_creadas']) {
+                            $detalleExtra .= ' Categorías nuevas: ' . implode(', ', $resumen['categorias_creadas']) . '.';
+                        }
+                        if ($resumen['proveedores_creados']) {
+                            $detalleExtra .= ' Proveedores nuevos: ' . implode(', ', $resumen['proveedores_creados']) . '.';
+                        }
                         \registrar_auditoria(Database::pdo(), $usuario, 'productos', 'unificar_catalogo', null,
                             "Unificó los catálogos de {$unifAntes['negocio_a_nombre']} y {$unifAntes['negocio_b_nombre']}: "
-                            . "{$resumen['nuevos']} producto(s) nuevo(s), {$resumen['actualizados']} actualizado(s).",
+                            . "{$resumen['nuevos']} producto(s) nuevo(s), {$resumen['actualizados']} actualizado(s)."
+                            . $detalleExtra,
                             null, 'producto_unificacion', $id);
                     }
                 } catch (\Throwable $e) {
@@ -695,12 +745,13 @@ final class ProductosController extends BaseController
             $unif = Producto::unificacion($id);
             if (!$unif) \redirigir('herramienta_unificar_productos.php');
             $items = [
-                'igual'             => Producto::itemsUnificacion($id, 'igual'),
-                'conflicto_precio'  => Producto::itemsUnificacion($id, 'conflicto_precio'),
-                'conflicto_nombre'  => Producto::itemsUnificacion($id, 'conflicto_nombre'),
-                'solo_a'            => Producto::itemsUnificacion($id, 'solo_a'),
-                'solo_b'            => Producto::itemsUnificacion($id, 'solo_b'),
-                'revisar'           => Producto::itemsUnificacion($id, 'revisar'),
+                'igual'              => Producto::itemsUnificacion($id, 'igual'),
+                'conflicto_precio'   => Producto::itemsUnificacion($id, 'conflicto_precio'),
+                'conflicto_nombre'   => Producto::itemsUnificacion($id, 'conflicto_nombre'),
+                'conflicto_categoria'=> Producto::conflictosCategoriaUnificacion($id),
+                'solo_a'             => Producto::itemsUnificacion($id, 'solo_a'),
+                'solo_b'             => Producto::itemsUnificacion($id, 'solo_b'),
+                'revisar'            => Producto::itemsUnificacion($id, 'revisar'),
             ];
             $pendientes = Producto::pendientesUnificacion($id);
             View::render('productos/unificar_revision', compact('usuario', 'unif', 'items', 'pendientes', 'error'));
@@ -748,7 +799,7 @@ final class ProductosController extends BaseController
             throw new \RuntimeException('Archivo inválido.');
         }
         if (strtolower(pathinfo($f['name'], PATHINFO_EXTENSION)) !== 'xlsx') {
-            throw new \RuntimeException('Los archivos deben ser Excel .xlsx (exportados desde Eleventa).');
+            throw new \RuntimeException('Los archivos deben ser Excel .xlsx (del formato propio del sistema o de Eleventa).');
         }
         if ($f['size'] > 8 * 1024 * 1024) {
             throw new \RuntimeException('El archivo es demasiado grande (máximo 8 MB).');

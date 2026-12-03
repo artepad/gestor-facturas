@@ -177,10 +177,19 @@ final class Compra
         return \registrar_compra(Database::pdo(), $usuario, $negocioId, $proveedorId, $fecha, $items, $nota, $facturaId);
     }
 
-    public static function listadas(int $negocioId, int $limite = 30): array
+    public static function listadas(
+        int $negocioId, string $desde = '', string $hasta = '', int $proveedorId = 0,
+        int $pagina = 1, int $porPag = 30
+    ): array {
+        self::cargar();
+        return \compras_de(Database::pdo(), $negocioId, $desde, $hasta, $proveedorId, $pagina, $porPag);
+    }
+
+    /** Cantidad total de compras que calzan con el filtro (para la paginación). */
+    public static function contarListadas(int $negocioId, string $desde = '', string $hasta = '', int $proveedorId = 0): int
     {
         self::cargar();
-        return \compras_de(Database::pdo(), $negocioId, $limite);
+        return \contar_compras_de(Database::pdo(), $negocioId, $desde, $hasta, $proveedorId);
     }
 
     public static function items(int $compraId): array

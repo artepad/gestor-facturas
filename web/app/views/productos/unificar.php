@@ -3,10 +3,10 @@
  * Vista de app/Controllers/ProductosController::unificar() — paso 1 (sin ?id).
  * Variables disponibles: $usuario, $negocios, $historial, $error.
  *
- * Elige los dos negocios y sube sus dos Excel de Eleventa para compararlos
- * antes de fusionarlos en el catálogo compartido. No escribe nada todavía:
- * eso ocurre en la pantalla de revisión (unificar_revision.php), después de
- * resolver cada diferencia.
+ * Elige los dos negocios y sube sus dos Excel (formato propio del sistema o
+ * de Eleventa, pueden mezclarse) para compararlos antes de fusionarlos en el
+ * catálogo compartido. No escribe nada todavía: eso ocurre en la pantalla de
+ * revisión (unificar_revision.php), después de resolver cada diferencia.
  */
 
 require_once dirname(__DIR__, 3) . '/lib/ui.php';
@@ -29,8 +29,9 @@ require_once dirname(__DIR__, 3) . '/lib/ui.php';
         <div class="panel">
             <h2 class="panel-titulo"><?= icono('comparar') ?> Comparar los dos Excel</h2>
             <p class="texto-ayuda">
-                Usa esto cuando cada negocio tenga su propio Excel de Eleventa y quieras
-                fusionarlos en un solo catálogo sin que uno le pise los precios al otro.
+                Usa esto cuando cada negocio tenga su propio Excel y quieras fusionarlos en un
+                solo catálogo sin que uno le pise los precios al otro — acepta el formato propio
+                del sistema y el de Eleventa, incluso mezclados entre los dos archivos.
                 Sube los dos archivos: el sistema cruza los productos por código de barras
                 (y por nombre, para los que no calcen) y te deja decidir cada diferencia
                 antes de guardar nada. <strong>No se toca el catálogo real hasta que confirmes.</strong>
@@ -96,7 +97,7 @@ require_once dirname(__DIR__, 3) . '/lib/ui.php';
                                 <?php endif; ?>
                             </td>
                             <td class="col-num"><?= (int)$u['total_igual'] ?></td>
-                            <td class="col-num"><?= (int)$u['total_conflicto'] ?></td>
+                            <td class="col-num"><?= (int)$u['total_conflicto_precio'] + (int)$u['total_conflicto_nombre'] + (int)$u['total_conflicto_categoria'] ?></td>
                             <td class="col-num"><?= (int)$u['total_revisar'] ?></td>
                             <td><?= h($u['creado_por_nombre'] ?: '—') ?></td>
                             <td><a class="btn sm" href="herramienta_unificar_productos.php?id=<?= (int)$u['id'] ?>">Ver</a></td>

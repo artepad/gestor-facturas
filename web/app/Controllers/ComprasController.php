@@ -88,14 +88,29 @@ final class ComprasController extends BaseController
 
         $controla = Inventario::controla($negocioId);
         $proveedores = Compra::proveedoresDe($negocioId);
-        $compras = Compra::listadas($negocioId);
+
+        // Filtros del historial (mismo patrón que GastosController::panel()).
+        $fDesde = Request::get('desde');
+        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $fDesde)) $fDesde = '';
+        $fHasta = Request::get('hasta');
+        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $fHasta)) $fHasta = '';
+        $fProveedor = Request::entero('proveedor');
+
+        $pagina = max(1, Request::entero('p', 1));
+        $porPag = 20;
+        $total = Compra::contarListadas($negocioId, $fDesde, $fHasta, $fProveedor);
+        $paginas = max(1, (int)ceil($total / $porPag));
+        $pagina = min($pagina, $paginas);
+
+        $compras = Compra::listadas($negocioId, $fDesde, $fHasta, $fProveedor, $pagina, $porPag);
         $verId = Request::entero('ver');
         $detalle = $verId ? Compra::items($verId) : [];
         $facturas = Compra::facturasRecientes($negocioId);
 
         View::render('compras/index', compact(
             'usuario', 'negocios', 'negocioId', 'error', 'aviso', 'controla', 'proveedores',
-            'compras', 'verId', 'detalle', 'facturas'
+            'compras', 'verId', 'detalle', 'facturas', 'fDesde', 'fHasta', 'fProveedor',
+            'pagina', 'porPag', 'total', 'paginas'
         ));
     }
 }

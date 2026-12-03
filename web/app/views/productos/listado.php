@@ -71,15 +71,23 @@ $fmtDepto = function (?string $d): string {
                 <h2>Productos</h2>
             </div>
             <div class="cab-modulo-der">
-                <a class="btn gris" href="historial_productos.php">Historial</a>
-                <a class="btn gris" href="categorias_productos.php">Categorías</a>
-                <?php if (puede($usuario, 'usuarios')): ?>
-                    <a class="btn gris" href="herramienta_unificar_productos.php">Unificar catálogos</a>
-                <?php endif; ?>
-                <?php if (puede($usuario, 'usuarios')): ?>
-                    <a class="btn gris" href="herramienta_productos.php">Cargar Excel</a>
-                <?php endif; ?>
-                <a class="btn gris" href="producto_exportar.php">Descargar (Excel)</a>
+                <details class="menu-acciones">
+                    <summary class="btn gris">
+                        <?= icono('herramientas') ?> Opciones <?= icono('chevron', 'chevron-opciones') ?>
+                    </summary>
+                    <div class="menu-pop">
+                        <a class="menu-item" href="historial_productos.php"><?= icono('reloj') ?> Historial</a>
+                        <a class="menu-item" href="categorias_productos.php"><?= icono('categorias') ?> Categorías</a>
+                        <div class="menu-sep"></div>
+                        <?php if (puede($usuario, 'usuarios')): ?>
+                            <a class="menu-item" href="herramienta_productos.php"><?= icono('subir') ?> Cargar Excel</a>
+                        <?php endif; ?>
+                        <a class="menu-item" href="producto_exportar.php"><?= icono('bajar') ?> Descargar Excel</a>
+                    </div>
+                </details>
+                <!-- "Unificar catálogos" (herramienta_unificar_productos.php) sigue activa y accesible por su
+                     URL directa: se saca del menú visible a pedido del dueño porque no es de uso habitual,
+                     pero no se toca ni su ruta ni su funcionalidad. -->
                 <a class="btn-pastilla btn-pastilla-turquesa" href="producto_form.php">
                     <?= icono('productos') ?> Nuevo producto
                 </a>
@@ -252,6 +260,14 @@ $fmtDepto = function (?string $d): string {
           var abierto = !panel.classList.contains('colapsado');
           panel.classList.toggle('colapsado');
           btn.setAttribute('aria-expanded', abierto ? 'false' : 'true');
+        });
+      })();
+      // Menú "Opciones": se cierra solo al hacer clic afuera (un <details> no lo hace por su cuenta).
+      (function () {
+        var menu = document.querySelector('.cab-modulo-der > .menu-acciones');
+        if (!menu) return;
+        document.addEventListener('click', function (e) {
+          if (menu.open && !menu.contains(e.target)) menu.open = false;
         });
       })();
     </script>

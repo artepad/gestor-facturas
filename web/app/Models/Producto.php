@@ -88,11 +88,55 @@ final class Producto
         return \catalogo_completo(Database::pdo());
     }
 
-    /** Arma los bytes de un .xlsx (formato Eleventa) a partir de filas del catálogo. */
+    /** Arma los bytes de un .xlsx (formato propio) a partir de filas del catálogo. */
     public static function generarExcel(array $filas): string
     {
         self::cargarLibProductos();
         return \generar_excel_productos($filas);
+    }
+
+    // ---- Importar catálogo con vista previa (2026-12-02) ----
+
+    public static function generarPreviewImportacion(array $filas): array
+    {
+        self::cargarLibProductos();
+        return \generar_preview_importacion(Database::pdo(), $filas);
+    }
+
+    public static function crearImportacion(?int $negocioId, array $parse, array $preview, array $meta): int
+    {
+        self::cargarLibProductos();
+        return \crear_importacion(Database::pdo(), $negocioId, $parse, $preview, $meta);
+    }
+
+    public static function importacion(int $id): ?array
+    {
+        self::cargarLibProductos();
+        return \importacion(Database::pdo(), $id);
+    }
+
+    public static function itemsImportacion(int $id, ?string $accion = null): array
+    {
+        self::cargarLibProductos();
+        return \items_importacion(Database::pdo(), $id, $accion);
+    }
+
+    public static function aplicarImportacion(int $id, array $meta): array
+    {
+        self::cargarLibProductos();
+        return \aplicar_importacion(Database::pdo(), $id, $meta);
+    }
+
+    public static function descartarImportacion(int $id): void
+    {
+        self::cargarLibProductos();
+        \descartar_importacion(Database::pdo(), $id);
+    }
+
+    public static function historialImportaciones(int $limite = 8): array
+    {
+        self::cargarLibProductos();
+        return \historial_importaciones(Database::pdo(), $limite);
     }
 
     /** Últimas N cargas de Excel (historial global: el catálogo es compartido). */
@@ -112,7 +156,7 @@ final class Producto
     public static function comparar(array $filasA, array $filasB): array
     {
         self::cargarLibProductos();
-        return \comparar_catalogos($filasA, $filasB);
+        return \comparar_catalogos(Database::pdo(), $filasA, $filasB);
     }
 
     public static function crearUnificacion(int $negocioAId, int $negocioBId, array $comparacion, array $meta): int
@@ -139,10 +183,22 @@ final class Producto
         return \contar_pendientes_unificacion(Database::pdo(), $id);
     }
 
+    public static function conflictosCategoriaUnificacion(int $id): array
+    {
+        self::cargarLibProductos();
+        return \conflictos_categoria_unificacion(Database::pdo(), $id);
+    }
+
     public static function resolverItemUnificacion(int $itemId, string $decision, array $personalizado = []): void
     {
         self::cargarLibProductos();
         \resolver_item_unificacion(Database::pdo(), $itemId, $decision, $personalizado);
+    }
+
+    public static function resolverCategoriaUnificacion(int $itemId, string $decision): void
+    {
+        self::cargarLibProductos();
+        \resolver_categoria_unificacion(Database::pdo(), $itemId, $decision);
     }
 
     public static function aplicarUnificacion(int $id, array $meta): array

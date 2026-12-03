@@ -348,9 +348,12 @@ CREATE TABLE IF NOT EXISTS producto_unificaciones (
   total_igual      INT NOT NULL DEFAULT 0,
   total_conflicto_precio  INT NOT NULL DEFAULT 0,
   total_conflicto_nombre  INT NOT NULL DEFAULT 0,
+  total_conflicto_categoria INT NOT NULL DEFAULT 0, -- categoria/proveedores/estado (2026-12-02, Etapa 3)
   total_solo_a     INT NOT NULL DEFAULT 0,
   total_solo_b     INT NOT NULL DEFAULT 0,
   total_revisar    INT NOT NULL DEFAULT 0,
+  categorias_nuevas  TEXT NULL,  -- JSON: nombres que se crearan al confirmar
+  proveedores_nuevos TEXT NULL,  -- JSON: nombres que se crearan al confirmar
   estado           VARCHAR(12) NOT NULL DEFAULT 'revisando', -- revisando|aplicada|descartada
   creado_por       INT NULL,
   creado_en        TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -395,8 +398,78 @@ CREATE TABLE IF NOT EXISTS producto_unificacion_items (
   departamento_final VARCHAR(150) NULL,
   tipo_venta_final   VARCHAR(30) NULL,
   resuelto           TINYINT(1) NOT NULL DEFAULT 0,
+  -- Categoria/proveedores/estado (2026-12-02, Etapa 3): se resuelven aparte de
+  -- precio/nombre -- un item puede estar "resuelto" en precio/nombre y seguir
+  -- pendiente en categoria, o viceversa.
+  categoria_a         VARCHAR(150) NULL,
+  categoria_b         VARCHAR(150) NULL,
+  categoria_final     VARCHAR(150) NULL,
+  categoria_nueva     TINYINT(1) NOT NULL DEFAULT 0, -- no existia en categorias_producto
+  categoria_conflicto TINYINT(1) NOT NULL DEFAULT 0, -- A y B traen categoria distinta, no vacia
+  categoria_resuelta  TINYINT(1) NOT NULL DEFAULT 1, -- 0 mientras categoria_conflicto=1 sin decidir
+  categoria_decision  VARCHAR(15) NULL, -- a|b (solo cuando hubo conflicto)
+  proveedores_a       VARCHAR(255) NULL,
+  proveedores_b       VARCHAR(255) NULL,
+  proveedores_final   VARCHAR(500) NULL, -- union A+B (+ los ya asociados en la BD, se completa al aplicar)
+  proveedores_nuevos  VARCHAR(255) NULL, -- de esta fila: cuales no existian aun en "proveedores"
+  activo_a            TINYINT(1) NULL,
+  activo_b            TINYINT(1) NULL,
+  activo_final        TINYINT(1) NULL, -- null = conservar el estado actual del producto
   FOREIGN KEY (unificacion_id) REFERENCES producto_unificaciones(id) ON DELETE CASCADE,
   INDEX idx_unif_items (unificacion_id, grupo, resuelto)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Importar catalogo (2026-12-02, formato propio + vista previa): subir un
+-- Excel ya NO aplica los cambios al toque -- arma una vista previa (esta
+-- tabla + la de items) que el administrador revisa y confirma. Mismo
+-- patron que producto_unificaciones de arriba (cabecera + items), para
+-- poder aplicar/descartar sin tocar la base de datos hasta confirmar.
+CREATE TABLE IF NOT EXISTS producto_importaciones (
+  id                 INT AUTO_INCREMENT PRIMARY KEY,
+  negocio_id         INT NULL,              -- solo para el historial; el catalogo es compartido
+  archivo_nombre     VARCHAR(255) NULL,
+  total_filas        INT NOT NULL DEFAULT 0,
+  total_nuevos       INT NOT NULL DEFAULT 0,
+  total_actualizados INT NOT NULL DEFAULT 0,
+  total_sin_cambios  INT NOT NULL DEFAULT 0,
+  total_omitidos     INT NOT NULL DEFAULT 0, -- filas sin codigo/nombre (ver parsear_excel_productos)
+  categorias_nuevas  TEXT NULL,              -- JSON: nombres que se crearan al confirmar
+  proveedores_nuevos TEXT NULL,              -- JSON: nombres que se crearan al confirmar
+  estado             VARCHAR(12) NOT NULL DEFAULT 'revisando', -- revisando|aplicada|descartada
+  creado_por         INT NULL,
+  creado_en          TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  aplicado_por       INT NULL,
+  aplicado_en        TIMESTAMP NULL,
+  FOREIGN KEY (negocio_id)   REFERENCES negocios(id) ON DELETE SET NULL,
+  FOREIGN KEY (creado_por)   REFERENCES usuarios(id) ON DELETE SET NULL,
+  FOREIGN KEY (aplicado_por) REFERENCES usuarios(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Un producto dentro de una vista previa de importacion. Los valores son los
+-- PROPUESTOS por el Excel (null = la celda venia vacia, no se toca ese dato
+-- al aplicar). "accion" ya viene decidida al generar la vista previa
+-- (comparando contra el catalogo real en ese momento).
+CREATE TABLE IF NOT EXISTS producto_importacion_items (
+  id                 INT AUTO_INCREMENT PRIMARY KEY,
+  importacion_id     INT NOT NULL,
+  codigo             VARCHAR(40) NOT NULL,
+  nombre             VARCHAR(255) NOT NULL,
+  precio_costo       DECIMAL(14,2) NULL,
+  precio_venta       DECIMAL(14,2) NULL,
+  precio_mayoreo     DECIMAL(14,2) NULL,     -- solo lo trae un Excel viejo de Eleventa; el propio ya no lo pide
+  tipo_venta         VARCHAR(30) NULL,
+  categoria          VARCHAR(150) NULL,      -- null = no vino en el Excel
+  categoria_nueva    TINYINT(1) NOT NULL DEFAULT 0,
+  proveedores        VARCHAR(255) NULL,      -- texto tal cual la celda (nombres separados por coma); null = no vino
+  proveedores_nuevos VARCHAR(255) NULL,      -- cuales de esos nombres son nuevos (para mostrar)
+  activo             TINYINT(1) NULL,        -- null = no vino el Estado en el Excel
+  accion             VARCHAR(12) NOT NULL,   -- nuevo|actualizado|sin_cambios
+  cambia_categoria   TINYINT(1) NOT NULL DEFAULT 0,
+  cambia_proveedores TINYINT(1) NOT NULL DEFAULT 0,
+  cambia_estado      TINYINT(1) NOT NULL DEFAULT 0,
+  detalle            TEXT NULL,              -- JSON antes/despues de nombre/precios/tipo de venta
+  FOREIGN KEY (importacion_id) REFERENCES producto_importaciones(id) ON DELETE CASCADE,
+  INDEX idx_pimp_items (importacion_id, accion)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- ===== Modulo Gastos (gastos operacionales del negocio: agua, luz, sueldos...) =====
