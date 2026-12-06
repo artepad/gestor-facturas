@@ -31,6 +31,9 @@ $rutaWeb = dirname(__DIR__, 3);
 </head>
 <body class="pos-body">
 
+<!-- Franja verde superior, identidad visual de Minimark (igual que en el dashboard) -->
+<div class="franja"></div>
+
 <!-- Cerrojo de la caja: tapa todo hasta que se escriba el PIN -->
 <div class="pos-cerrojo" id="cerrojo" hidden>
     <div class="cerrojo-caja">
@@ -53,9 +56,13 @@ $rutaWeb = dirname(__DIR__, 3);
 <!-- ===================== Barra superior ===================== -->
 <header class="pos-top">
     <div class="pos-top-izq">
+        <span class="pos-sistema">Minimark</span>
         <span class="pos-marca"><?= icono('ventas') ?> Venta</span>
-        <span class="pos-negocio"><?= h($sesion['negocio_nombre']) ?>
-            · <?= h($sesion['caja'] ?: 'Caja') ?></span>
+        <div class="pos-identidad">
+            <span class="pos-id-negocio"><?= icono('negocios') ?> <?= h($sesion['negocio_nombre']) ?></span>
+            <span class="pos-id-caja"><?= icono('caja') ?> <?= h($sesion['caja'] ?: 'Caja') ?></span>
+        </div>
+        <span class="pos-cajero"><?= icono('usuarios') ?> Atiende: <b><?= h($usuario['nombre'] ?? '') ?></b></span>
     </div>
     <div class="pos-top-der">
         <?php if ($avisoLarga = aviso_caja_larga($sesion)): ?>
@@ -65,18 +72,14 @@ $rutaWeb = dirname(__DIR__, 3);
         <?php endif; ?>
         <span class="pos-conexion" id="posConexion" hidden>Sin conexión</span>
         <button type="button" class="pos-pendientes" id="posPendientes" hidden></button>
-        <span class="pos-cajero">Le atiende: <b><?= h($usuario['nombre'] ?? '') ?></b></span>
         <?php if ($pinHash !== ''): ?>
             <button type="button" class="pos-btn-top" id="btnBloquear">Bloquear</button>
         <?php endif; ?>
         <button type="button" class="pos-btn-top" id="btnFV"><?= icono('precios') ?> Frutas y verduras</button>
-        <a class="pos-btn-top" href="caja.php"><?= icono('caja') ?> Caja</a>
+        <a class="pos-btn-top" id="btnIrCaja" href="caja.php"><?= icono('caja') ?> Caja</a>
         <a class="pos-btn-top" href="home.php"><?= icono('salir') ?> Salir</a>
     </div>
 </header>
-
-<!-- Franja de título del ticket en curso (equivalente a "VENTA - Ticket 1") -->
-<div class="pos-titulo" id="posTitulo">VENTA · Ticket 1</div>
 
 <!-- ===================== Entrada de código + acciones ===================== -->
 <div class="pos-barra">
@@ -87,17 +90,28 @@ $rutaWeb = dirname(__DIR__, 3);
 </div>
 
 <div class="pos-acciones">
-    <button type="button" class="pos-tecla" data-accion="comun"><b>Ctrl+P</b> Producto común</button>
-    <button type="button" class="pos-tecla" data-accion="buscar"><b>F10</b> Buscar</button>
+    <div class="pos-acciones-grupo">
+        <button type="button" class="pos-tecla" data-accion="comun"><b>Ctrl+P</b> Producto común</button>
+        <button type="button" class="pos-tecla" data-accion="buscar"><b>F10</b> Buscar</button>
+        <button type="button" class="pos-tecla" data-accion="borrar"><b>Supr</b> Borrar art.</button>
+    </div>
     <?php if (!$esExpress): ?>
-    <button type="button" class="pos-tecla" data-accion="entrada"><b>F7</b> Entradas</button>
-    <button type="button" class="pos-tecla" data-accion="salida"><b>F8</b> Salidas</button>
+    <div class="pos-acciones-grupo">
+        <button type="button" class="pos-tecla" data-accion="entrada"><b>F7</b> Entradas</button>
+        <button type="button" class="pos-tecla" data-accion="salida"><b>F8</b> Salidas</button>
+    </div>
     <?php endif; ?>
-    <button type="button" class="pos-tecla" data-accion="borrar"><b>Supr</b> Borrar art.</button>
 </div>
 
-<!-- Aviso de que se está trabajando con una copia local del catálogo -->
-<div class="pos-catalogo-aviso" id="avisoCatalogo" hidden></div>
+<!-- Franja de avisos configurados desde Administración (Recordatorios y
+     avisos, Etapa 2) -- cola de a uno, ver el bloque de JS "Avisos" más abajo -->
+<div class="pos-aviso-top" id="avisoFranja" hidden>
+    <span><strong id="avisoTitulo"></strong> <span id="avisoMensaje"></span></span>
+    <span>
+        <span class="pat-contador" id="avisoContador"></span>
+        <button type="button" class="pat-cerrar" id="avisoCerrar" title="Cerrar" aria-label="Cerrar aviso">×</button>
+    </span>
+</div>
 
 <!-- Pestañas de tickets: el activo + los que quedaron en espera -->
 <div class="pos-tabs" id="posTabs"></div>
@@ -111,7 +125,7 @@ $rutaWeb = dirname(__DIR__, 3);
                 <th>Descripción del producto</th>
                 <th class="c-num">Precio venta</th>
                 <th class="c-num">Cant.</th>
-                <th class="c-num c-imp">Importe</th>
+                <th class="c-num c-imp">Subtotal</th>
                 <th class="c-x"></th>
             </tr>
         </thead>
@@ -130,8 +144,12 @@ $rutaWeb = dirname(__DIR__, 3);
 <footer class="pos-pie">
     <div class="pos-pie-fila1">
         <span class="pos-cuenta">
+            <span class="pos-cuenta-ic"><?= icono('ventas') ?></span>
             <b class="pos-cuenta-n" id="nItemsN">0</b>
-            <span id="nItems">Productos en la venta actual.</span>
+            <span class="pos-cuenta-txt">
+                <b id="nItems">Productos</b>
+                <small>en la venta actual</small>
+            </span>
         </span>
         <button type="button" class="pos-cobrar" id="btnCobrar">
             <span class="pc-tecla">F12</span> Cobrar
@@ -152,16 +170,34 @@ $rutaWeb = dirname(__DIR__, 3);
             <span class="pu-dato"><i>Pagó con:</i><b id="uPago"><?= $ultima && $ultima['pago_con'] !== null ? clp($ultima['pago_con']) : '$0' ?></b></span>
             <span class="pu-dato"><i>Cambio:</i><b id="uVuelto"><?= $ultima ? clp($ultima['vuelto']) : '$0' ?></b></span>
         </div>
-        <button type="button" class="pos-btn-pie" id="btnVentas">Ventas del día</button>
+        <button type="button" class="pos-btn-pie pos-btn-historial" id="btnVentas"><?= icono('historial') ?> Historial de ventas</button>
     </div>
 </footer>
 
-<!-- Barra de estado, como la línea de ayuda inferior de Eleventa -->
+<!-- Barra de estado: último evento de la venta + conexión/sincronización + hora -->
 <div class="pos-estado">
-    <?= icono('reloj') ?>
-    <span id="posAyuda">Punto de Venta · Teclee o escanee el código del producto.</span>
-    <span class="pos-estado-der"><?= h($sesion['negocio_nombre']) ?> · <?= h($sesion['caja'] ?: 'Caja') ?></span>
+    <span class="pos-estado-msg pem-info" id="posEstadoMsg">
+        <span class="pem-punto"></span>
+        <span class="pem-txt" id="posEstadoTxt">Listo para vender.</span>
+    </span>
+    <span class="pos-estado-der">
+        <span class="pos-estado-catalogo" id="avisoCatalogo" hidden>
+            <span class="pec-punto"></span>
+            <span id="avisoCatalogoTxt"></span>
+        </span>
+        <span class="pos-estado-sync pes-ok" id="posEstadoSync">
+            <span class="pes-punto"></span>
+            <span id="posSyncTxt">Conectado</span>
+        </span>
+        <span class="pos-estado-reloj">
+            <?= icono('reloj') ?>
+            <span id="posReloj"></span>
+        </span>
+    </span>
 </div>
+
+<!-- Franja azul inferior, identidad visual de Minimark (igual que en el dashboard) -->
+<div class="franja-azul"></div>
 
 <!-- ===================== Modales ===================== -->
 <div class="pos-modal-fondo" id="modalFondo" hidden></div>
@@ -265,6 +301,19 @@ $rutaWeb = dirname(__DIR__, 3);
     </div>
 </section>
 
+<!-- Descartar un ticket en espera (reemplaza el confirm() nativo del navegador) -->
+<section class="pos-modal" id="modalDescartarTicket" hidden aria-label="Descartar venta en espera">
+    <h2>Descartar venta en espera</h2>
+    <p class="pos-modal-ayuda" id="descartarQue"></p>
+    <div class="anular-aviso">
+        Se perderán los productos de este ticket. Esta acción no se puede deshacer.
+    </div>
+    <div class="pos-modal-btns">
+        <button type="button" class="btn rojo" id="btnDescartarOk">Descartar</button>
+        <button type="button" class="btn gris" data-cerrar>Cancelar (Esc)</button>
+    </div>
+</section>
+
 <!-- Entrada / salida de efectivo -->
 <section class="pos-modal" id="modalMov" hidden aria-label="Movimiento de efectivo">
     <h2 id="movTitulo">Salida de efectivo</h2>
@@ -302,20 +351,25 @@ $rutaWeb = dirname(__DIR__, 3);
 
 <!-- Ventas del día: todas las cajas y vendedoras del negocio, un día a la vez -->
 <section class="pos-modal pos-modal-ventasdia" id="modalVentas" hidden aria-label="Ventas del día">
-    <h2>Ventas del día</h2>
+    <div class="ventasdia-cabecera">
+        <div class="ventasdia-titulo">
+            <h2>Ventas del día</h2>
+            <span class="ventasdia-cuenta" id="ventasDiaCuenta"></span>
+        </div>
+        <div class="ventasdia-fecha">
+            <label for="ventasDiaFecha">Día</label>
+            <input type="date" id="ventasDiaFecha">
+        </div>
+    </div>
     <div class="ventasdia-layout">
         <div class="ventasdia-izq">
             <div class="tabla-wrap ventasdia-tabla-wrap">
                 <table class="pos-tabla">
                     <thead><tr>
-                        <th>Folio</th><th>Vendedor</th><th class="c-num">Art.</th><th class="c-num">Total</th>
+                        <th class="vd-c-folio">Folio</th><th class="vd-c-vend">Vendedor</th><th class="c-num vd-c-art">Art.</th><th class="c-num vd-c-tot">Total</th>
                     </tr></thead>
                     <tbody id="ventasDiaTbody"></tbody>
                 </table>
-            </div>
-            <div class="ventasdia-fecha">
-                <label for="ventasDiaFecha">Día</label>
-                <input type="date" id="ventasDiaFecha">
             </div>
         </div>
         <div class="ventasdia-der-wrap">
@@ -324,7 +378,7 @@ $rutaWeb = dirname(__DIR__, 3);
             </div>
         </div>
     </div>
-    <div class="pos-modal-btns">
+    <div class="pos-modal-btns ventasdia-pie">
         <button type="button" class="btn gris" data-cerrar>Cerrar (Esc)</button>
     </div>
 </section>
@@ -394,13 +448,28 @@ $rutaWeb = dirname(__DIR__, 3);
 // cualquier intento (PosApiController/lib/pos.php); esto solo evita
 // ofrecer algo que de todas formas se va a rechazar.
 var ES_EXPRESS = <?= $esExpress ? 'true' : 'false' ?>;
+var ICONO_BASURERO = <?= json_encode(icono('basurero'), JSON_UNESCAPED_SLASHES) ?>;   // papelera del botón de quitar línea
 var carrito = [];          // líneas de la venta actual
 var sel = -1;              // índice de la línea seleccionada (para Supr)
 var medio = ES_EXPRESS ? 'tarjeta' : 'efectivo';
 var cobrando = false;      // evita cobrar dos veces con doble clic/tecla
 var ticketNum = 1;         // número del ticket en curso (solo visual, como Eleventa)
+var ticketEtiqueta = '';   // nombre del ticket en curso, si vino de "F6 Pendiente" o de retomar uno con nombre
+var cambiandoTicket = false;  // true mientras se aparca el carrito activo y se abre otro (evita doble clic)
 var clientes = null;       // clientes de fiado (se cargan al elegir Fiado o Mixto)
 var espera = <?= json_encode($espera, JSON_UNESCAPED_UNICODE) ?>;
+// Posición fija de la pestaña activa, igual que una pestaña de navegador: no
+// cambia al pasar de activa a pendiente ni al revés. La posición 0 es
+// siempre el "ticket nuevo sin nombre" (como en Eleventa); las ventas
+// pendientes se acumulan desde la 1 hacia la derecha. restaurarCarrito() la
+// reemplaza si había un carrito a medio llenar con su propio lugar guardado.
+var ticketOrden = 0;
+// Cuando el ticket activo NO es el de la posición 0 (porque se retomó un
+// pendiente), acá queda guardado el número del ticket en blanco que sigue
+// visible, inactivo, en esa posición -- para poder volver a él sin perderlo
+// y sin que genere ningún registro en el servidor mientras esté vacío.
+// null cuando el activo ya es ese mismo blanco (no hace falta nada más).
+var blanco = null;
 // Promociones vigentes, embebidas para que el carrito las muestre al instante.
 // El servidor las RECALCULA al cobrar: esto es solo para que la vendedora vea
 // el precio correcto mientras arma la venta.
@@ -459,6 +528,26 @@ function toast(msg, malo) {
     t.hidden = false;
     clearTimeout(t._t);
     t._t = setTimeout(function () { t.hidden = true; }, 2600);
+}
+
+/**
+ * Barra de estado inferior: a diferencia del toast (que se esconde solo),
+ * el último evento se queda a la vista hasta que ocurra el próximo. Una
+ * advertencia o error se asegura al menos 5s en pantalla para que un evento
+ * normal inmediatamente después (ej. escanear el siguiente producto) no la
+ * tape antes de que la vendedora llegue a leerla.
+ */
+var ESTADO_PESO = { info: 0, ok: 1, warn: 2, error: 3 };
+var estadoTipoActual = 'info';
+var estadoVigenteHasta = 0;
+function pintarEstado(texto, tipo) {
+    tipo = tipo || 'info';
+    var ahora = Date.now();
+    if (ESTADO_PESO[tipo] < ESTADO_PESO[estadoTipoActual] && ahora < estadoVigenteHasta) return;
+    estadoTipoActual = tipo;
+    estadoVigenteHasta = (tipo === 'warn' || tipo === 'error') ? ahora + 5000 : ahora;
+    $('posEstadoMsg').className = 'pos-estado-msg pem-' + tipo;
+    $('posEstadoTxt').textContent = texto;
 }
 
 // ================= Copia local del catálogo =================
@@ -545,26 +634,46 @@ function indexarCatalogo(lista) {
     catalogo.forEach(function (p) { porCodigo[String(p.codigo)] = p; });
 }
 
+var consultandoCatalogo = false;   // candado: nunca dos consultas en vuelo
+var catalogoUltimaComprobacion = null;  // Date de la última consulta exitosa (hubo o no cambios)
+var catalogoUltimoError = false;        // la última consulta intentada falló de verdad (no por estar offline)
+
 /**
- * Baja el catálogo si cambió. Manda la firma que ya tenemos: si el servidor
- * responde "sin cambios", no viaja ni un producto.
+ * Comprueba si el catálogo cambió y lo baja solo si corresponde. Manda la
+ * firma que ya tenemos: si el servidor responde "sin cambios", no viaja ni
+ * un producto. Nunca interrumpe la venta: corre en segundo plano y, si
+ * falla, el POS sigue con la última copia local válida.
  */
 function sincronizarCatalogo() {
-    if (!navigator.onLine) return Promise.resolve(false);
+    if (consultandoCatalogo) return Promise.resolve(false);
+    if (!navigator.onLine) { pintarEstadoCatalogo(); return Promise.resolve(false); }
+    consultandoCatalogo = true;
+    pintarEstadoCatalogo();
     return leerMeta('firma').then(function (firma) {
         return api('catalogo' + (firma ? '&firma=' + encodeURIComponent(firma) : ''), null, 'GET');
     }).then(function (j) {
-        if (j.sin_cambios) return false;
-        return guardarCatalogo(j.productos)
-            .then(function () { return guardarMeta('firma', j.firma); })
-            .then(function () { return guardarMeta('fecha', new Date().toISOString()); })
-            .then(function () {
-                indexarCatalogo(j.productos);
-                if (j.promos) promos = j.promos;
-                catalogoFecha = new Date();
-                return true;
-            });
-    }).catch(function () { return false; });   // sin internet: se sigue con lo local
+        catalogoUltimoError = false;
+        catalogoUltimaComprobacion = new Date();
+        return guardarMeta('ultima_comprobacion', catalogoUltimaComprobacion.toISOString()).then(function () {
+            if (j.sin_cambios) return false;
+            return guardarCatalogo(j.productos)
+                .then(function () { return guardarMeta('firma', j.firma); })
+                .then(function () { return guardarMeta('fecha', new Date().toISOString()); })
+                .then(function () {
+                    indexarCatalogo(j.productos);
+                    if (j.promos) promos = j.promos;
+                    catalogoFecha = new Date();
+                    return true;
+                });
+        });
+    }).catch(function () {
+        catalogoUltimoError = true;    // hubo conexión pero el servidor falló (o respuesta inválida)
+        return false;
+    }).then(function (cambio) {
+        consultandoCatalogo = false;
+        pintarEstadoCatalogo();
+        return cambio;
+    });
 }
 
 /** Busca en la copia local: por código exacto, o por nombre/código parcial. */
@@ -582,22 +691,158 @@ function buscarLocal(q) {
     return out;
 }
 
-/** Franja que avisa con qué tan vieja es la lista de precios. */
-function pintarAvisoCatalogo() {
-    var el = $('avisoCatalogo');
-    if (!catalogoFecha) { el.hidden = true; return; }
-    var dias = Math.floor((Date.now() - catalogoFecha.getTime()) / 86400000);
-    var sinNet = !navigator.onLine;
-    // Con internet y copia fresca no se molesta al vendedor.
-    if (!sinNet && dias < 1) { el.hidden = true; return; }
-    var f = catalogoFecha.toLocaleDateString('es-CL',
-            { weekday: 'long', day: 'numeric', month: 'long' });
-    el.className = 'pos-catalogo-aviso' + (dias >= 7 ? ' grave' : (dias >= 2 ? ' medio' : ''));
-    el.textContent = (sinNet ? '⚠ Sin conexión — ' : 'Lista de precios del ')
-        + f + (dias >= 2 ? '  (hace ' + dias + ' días)' : '')
-        + (sinNet ? '. Los precios pueden estar desactualizados.' : '');
+/** "hace N min/horas/días", o la fecha si ya pasó más de una semana. */
+function formatoRelativo(fecha) {
+    var seg = Math.floor((Date.now() - fecha.getTime()) / 1000);
+    if (seg < 60) return 'recién';
+    var min = Math.floor(seg / 60);
+    if (min < 60) return 'hace ' + min + (min === 1 ? ' minuto' : ' minutos');
+    var horas = Math.floor(min / 60);
+    if (horas < 24) return 'hace ' + horas + (horas === 1 ? ' hora' : ' horas');
+    var dias = Math.floor(horas / 24);
+    if (dias < 7) return 'hace ' + dias + (dias === 1 ? ' día' : ' días');
+    return fecha.toLocaleDateString('es-CL', { day: 'numeric', month: 'long' });
+}
+
+function tituloCatalogo() {
+    return 'Última comprobación: ' + (catalogoUltimaComprobacion ? formatoRelativo(catalogoUltimaComprobacion) : 'nunca')
+        + ' · Última descarga: ' + (catalogoFecha ? formatoRelativo(catalogoFecha) : 'nunca');
+}
+
+/** Indicador permanente (barra de estado inferior) de si el catálogo está al
+ *  día -- antes era una franja arriba, que ahora ocupa la cola de avisos (ver
+ *  más abajo). Representa la última COMPROBACIÓN real con el servidor, no
+ *  solo la conexión ni la antigüedad de la descarga (esas fechas quedan en
+ *  el tooltip). Precedencia: verificando > error > sin verificar/offline >
+ *  actualizado. */
+function pintarEstadoCatalogo() {
+    var el = $('avisoCatalogo'), clase, texto;
+    var pasaronMasDe10Min = !catalogoUltimaComprobacion
+        || (Date.now() - catalogoUltimaComprobacion.getTime()) > 600000;
+    if (consultandoCatalogo) {
+        clase = 'pec-sync'; texto = 'Actualizando catálogo...';
+    } else if (catalogoUltimoError) {
+        clase = 'pec-error'; texto = 'Error al actualizar catálogo';
+    } else if (!navigator.onLine || pasaronMasDe10Min) {
+        clase = 'pec-stale'; texto = 'Catálogo sin verificar';
+    } else {
+        clase = 'pec-ok'; texto = 'Catálogo actualizado';
+    }
+    el.className = 'pos-estado-catalogo ' + clase;
+    $('avisoCatalogoTxt').textContent = texto;
+    el.title = tituloCatalogo();
     el.hidden = false;
 }
+
+// ================= Avisos (Recordatorios y avisos, Etapa 2) =================
+// Franja superior (#avisoFranja): cola de avisos vigentes para este negocio,
+// configurados desde Administración -- inmediatos, programados o
+// recurrentes. El servidor decide SIEMPRE si un aviso corresponde ahora
+// (Aviso::vigentesParaNegocio); el navegador solo hace de cola y de
+// cronómetro. Ver el diseño completo en el plan de la Etapa 2.
+//
+// sessionStorage (no localStorage): cada pestaña/caja es independiente --
+// cerrar un aviso en una caja no lo oculta en otra abierta en el mismo
+// navegador (ver CLAUDE.md / plan, "Decisiones de diseño").
+
+var NEGOCIO_ID = <?= (int)$sesion['negocio_id'] ?>;
+var SESION_ID = <?= (int)$sesion['id'] ?>;
+var CLAVE_COLA_AVISOS = 'cola_avisos:' + NEGOCIO_ID + ':' + SESION_ID;
+
+var colaAvisos = [];
+var avisoTimeoutId = null;
+var consultandoAvisos = false;
+
+function claveAvisoCerrado(ocurrencia) {
+    return 'aviso:' + NEGOCIO_ID + ':' + SESION_ID + ':' + ocurrencia;
+}
+function avisoCerrado(ocurrencia) {
+    try { return sessionStorage.getItem(claveAvisoCerrado(ocurrencia)) !== null; }
+    catch (e) { return false; }
+}
+function marcarAvisoCerrado(ocurrencia) {
+    try { sessionStorage.setItem(claveAvisoCerrado(ocurrencia), '1'); } catch (e) {}
+}
+
+/** Persiste la cola completa (lo que falta mostrar + lo que se está
+ *  mostrando), no solo los cierres -- así un aviso que esperaba turno
+ *  sobrevive a recargar esta misma pestaña. */
+function guardarColaAvisos() {
+    try { sessionStorage.setItem(CLAVE_COLA_AVISOS, JSON.stringify(colaAvisos)); } catch (e) {}
+}
+function restaurarColaAvisos() {
+    try {
+        var g = sessionStorage.getItem(CLAVE_COLA_AVISOS);
+        return g ? JSON.parse(g) : [];
+    } catch (e) { return []; }
+}
+
+function pintarAviso() {
+    var el = $('avisoFranja');
+    if (!colaAvisos.length) { el.hidden = true; return; }
+    var a = colaAvisos[0];
+    el.className = 'pos-aviso-top pat-' + a.color;
+    $('avisoTitulo').textContent = a.titulo;
+    $('avisoMensaje').textContent = a.mensaje;
+    $('avisoContador').textContent = colaAvisos.length > 1 ? ('1 de ' + colaAvisos.length) : '';
+    el.hidden = false;
+}
+
+/** Muestra el primero de la cola y arranca SU PROPIO cronómetro completo
+ *  (la vigencia del servidor solo sirvió para dejarlo entrar a la cola; la
+ *  duración en pantalla cuenta recién desde que le toca turno). Si ya hay
+ *  uno mostrándose, solo repinta (por si cambió el contador "1 de N"). */
+function mostrarSiguienteAviso() {
+    pintarAviso();
+    if (avisoTimeoutId !== null || !colaAvisos.length) return;
+    avisoTimeoutId = setTimeout(function () { cerrarAvisoActual(false); }, colaAvisos[0].duracion_min * 60000);
+}
+
+/** Cierra el aviso que se está mostrando (manual, con la "×", o automático,
+ *  al agotarse su duración) y pasa al siguiente. SIEMPRE limpia el
+ *  cronómetro primero: si no, el del aviso que se cierra a mano dispararía
+ *  más tarde y cortaría de golpe al que venga después. */
+function cerrarAvisoActual(manual) {
+    if (!colaAvisos.length) return;
+    clearTimeout(avisoTimeoutId);
+    avisoTimeoutId = null;
+    var a = colaAvisos.shift();
+    marcarAvisoCerrado(a._ocurrencia);
+    guardarColaAvisos();
+    mostrarSiguienteAviso();
+}
+
+/** Consulta cada 30s qué avisos corresponden ahora. Manda los ids que ya
+ *  tiene en cola para que el servidor le avise cuáles retirar (porque un
+ *  admin los desactivó o eliminó) antes de agregar los nuevos vigentes. */
+function consultarAvisos() {
+    if (consultandoAvisos || !navigator.onLine) return;
+    consultandoAvisos = true;
+    var ids = colaAvisos.map(function (a) { return a.id; }).join(',');
+    api('avisos' + (ids ? '&en_cola=' + ids : ''), null, 'GET').then(function (j) {
+        (j.retirar || []).forEach(function (id) {
+            var eraElVisible = colaAvisos.length && colaAvisos[0].id === id;
+            colaAvisos = colaAvisos.filter(function (a) { return a.id !== id; });
+            if (eraElVisible) { clearTimeout(avisoTimeoutId); avisoTimeoutId = null; }
+        });
+        (j.avisos || []).forEach(function (a) {
+            var ocurrencia = a.id + ':' + a.ventana_inicio;
+            if (avisoCerrado(ocurrencia)) return;
+            if (colaAvisos.some(function (x) { return x._ocurrencia === ocurrencia; })) return;
+            a._ocurrencia = ocurrencia;
+            colaAvisos.push(a);
+        });
+        guardarColaAvisos();
+        mostrarSiguienteAviso();
+    }).catch(function () { /* se reintenta en el próximo ciclo de 30s */ })
+      .then(function () { consultandoAvisos = false; });
+}
+
+$('avisoCerrar').addEventListener('click', function () { cerrarAvisoActual(true); });
+
+colaAvisos = restaurarColaAvisos();
+mostrarSiguienteAviso();
+setInterval(consultarAvisos, 30000);
 
 // ================= Carrito a prueba de cortes =================
 // El carrito se guarda en el PC en cada cambio. Si se cierra el navegador o
@@ -607,7 +852,7 @@ var restaurando = false;    // evita guardar mientras se está restaurando
 
 function guardarCarrito() {
     if (restaurando) return;
-    guardarMeta('carrito', { items: carrito, ticket: ticketNum, ts: Date.now() });
+    guardarMeta('carrito', { items: carrito, ticket: ticketNum, orden: ticketOrden, blanco: blanco, ts: Date.now() });
 }
 
 function restaurarCarrito() {
@@ -616,6 +861,10 @@ function restaurarCarrito() {
         restaurando = true;
         carrito = g.items;
         ticketNum = g.ticket || 1;
+        // Si el respaldo es de antes de este cambio, no trae "orden"/"blanco":
+        // se dejan los que ya se calcularon por defecto al cargar la página.
+        if (g.orden != null) ticketOrden = g.orden;
+        if (g.blanco !== undefined) blanco = g.blanco;
         sel = carrito.length - 1;
         restaurando = false;
         pintarCarrito();
@@ -670,6 +919,7 @@ function pintarPendientes() {
     b.textContent = pendientes === 1
         ? '1 venta por subir'
         : pendientes + ' ventas por subir';
+    pintarEstadoSync();
 }
 
 function contarPendientes() {
@@ -688,6 +938,7 @@ function contarPendientes() {
 function sincronizarCola() {
     if (sincronizando || !navigator.onLine) return Promise.resolve(0);
     sincronizando = true;
+    pintarEstadoSync();
     var subidas = 0;
     return leerCola().then(function (cola) {
         // De a una y en orden, para que los folios salgan en el orden real.
@@ -811,8 +1062,8 @@ function pintarCarrito() {
         var tdx = document.createElement('td');
         tdx.className = 'c-x';
         var bx = document.createElement('button');
-        bx.type = 'button'; bx.className = 'pos-x'; bx.textContent = '×';
-        bx.title = 'Quitar';
+        bx.type = 'button'; bx.className = 'pos-x'; bx.innerHTML = ICONO_BASURERO;
+        bx.title = 'Quitar'; bx.setAttribute('aria-label', 'Quitar');
         bx.addEventListener('click', function (e) { e.stopPropagation(); quitar(i); });
         tdx.appendChild(bx); tr.appendChild(tdx);
         tb.appendChild(tr);
@@ -821,8 +1072,7 @@ function pintarCarrito() {
     $('totalVenta').textContent = clp(totalCarrito());
     var n = carrito.reduce(function (s, l) { return s + l.cantidad; }, 0);
     $('nItemsN').textContent = (n % 1 === 0 ? n : n.toFixed(3));
-    $('nItems').textContent = (n === 1 ? 'Producto en la venta actual.'
-                                       : 'Productos en la venta actual.');
+    $('nItems').textContent = (n === 1 ? 'Producto' : 'Productos');
     pintarTabs();
     guardarCarrito();     // que sobreviva a un cierre o corte de luz
 }
@@ -830,56 +1080,225 @@ function pintarCarrito() {
 // ---------- Pestañas de tickets (el activo + los que están en espera) ----------
 function pintarTabs() {
     var c = $('posTabs');
+    c.classList.toggle('bloqueadas', cambiandoTicket);
     c.innerHTML = '';
 
-    // Pestaña del ticket en curso.
-    var act = document.createElement('div');
-    act.className = 'pos-tab activa';
-    act.innerHTML = '<span class="pt-nom"></span><span class="pt-tot"></span>';
-    act.querySelector('.pt-nom').textContent = 'Ticket ' + ticketNum;
-    act.querySelector('.pt-tot').textContent = carrito.length ? clp(totalCarrito()) : 'vacío';
-    c.appendChild(act);
+    // Una sola lista ordenada por posición fija: cambiar de pestaña activa
+    // nunca reordena, solo cambia cuál lleva el estilo "activa" -- igual que
+    // las pestañas de un navegador. La posición 0 es siempre el ticket en
+    // blanco (activo, o conservado inactivo en "blanco" si se retomó otro).
+    var todas = espera.map(function (t) { return { pendiente: true, t: t, orden: t.orden }; });
+    todas.push({ pendiente: false, orden: ticketOrden });
+    if (ticketOrden !== 0 && blanco !== null) {
+        todas.push({ pendiente: true, vacio: true, numero: blanco.numero, orden: 0 });
+    }
+    todas.sort(function (a, b) { return a.orden - b.orden; });
 
-    // Una pestaña por cada venta en espera: click = retomar, × = descartar.
-    espera.forEach(function (t) {
+    todas.forEach(function (x) {
         var tab = document.createElement('div');
-        tab.className = 'pos-tab';
-        tab.title = 'Clic para retomar esta venta';
-        tab.innerHTML = '<span class="pt-nom"></span><span class="pt-tot"></span>' +
-                        '<button type="button" class="pt-x" title="Descartar">×</button>';
-        tab.querySelector('.pt-nom').textContent = t.etiqueta || ('Ticket ' + t.numero);
-        tab.querySelector('.pt-tot').textContent = clp(t.total_estimado);
-        tab.addEventListener('click', function () { retomar(t); });
-        tab.querySelector('.pt-x').addEventListener('click', function (e) {
-            e.stopPropagation();
-            descartar(t);
-        });
+        if (!x.pendiente) {
+            tab.className = 'pos-tab activa';
+            tab.innerHTML = '<span class="pt-nom"></span><span class="pt-tot"></span>';
+            tab.querySelector('.pt-nom').textContent = ticketEtiqueta || ('Ticket ' + ticketNum);
+            tab.querySelector('.pt-tot').textContent = carrito.length ? clp(totalCarrito()) : 'vacío';
+        } else if (x.vacio) {
+            // El ticket en blanco de la posición 0 cuando no es el activo:
+            // sigue visible para volver a él, pero no tiene nada que
+            // descartar (no existe como registro en el servidor).
+            tab.className = 'pos-tab';
+            tab.title = 'Clic para volver a este ticket';
+            tab.innerHTML = '<span class="pt-nom"></span><span class="pt-tot"></span>';
+            tab.querySelector('.pt-nom').textContent = 'Ticket ' + x.numero;
+            tab.querySelector('.pt-tot').textContent = 'vacío';
+            tab.addEventListener('click', function () { activarBlanco(); });
+        } else {
+            var t = x.t;
+            tab.className = 'pos-tab';
+            tab.title = 'Clic para retomar esta venta';
+            tab.innerHTML = '<span class="pt-nom"></span><span class="pt-tot"></span>' +
+                            '<button type="button" class="pt-x" title="Descartar">×</button>';
+            tab.querySelector('.pt-nom').textContent = t.etiqueta || ('Ticket ' + t.numero);
+            tab.querySelector('.pt-tot').textContent = clp(t.total_estimado);
+            tab.addEventListener('click', function () { retomar(t); });
+            tab.querySelector('.pt-x').addEventListener('click', function (e) {
+                e.stopPropagation();
+                abrirDescartar(t);
+            });
+        }
         c.appendChild(tab);
     });
-
-    $('posTitulo').textContent = 'VENTA · Ticket ' + ticketNum +
-        (espera.length ? '   ·   ' + espera.length + ' en espera' : '');
 }
 
-function retomar(t) {
-    if (carrito.length && !confirm('Hay una venta en curso. ¿Reemplazarla por este ticket?')) return;
-    api('espera_tomar', { id: t.id }).then(function (j) {
-        carrito = j.ticket.items || [];
-        sel = carrito.length - 1;
-        espera = j.espera;
+/**
+ * Deja el ticket activo listo para "el siguiente", después de terminarlo
+ * (se cobró o se dejó pendiente): si ya había un ticket en blanco guardado
+ * aparte (porque se había estado viendo un pendiente retomado) lo reactiva
+ * tal cual estaba; si no, nace uno nuevo.
+ */
+function volverAlBlanco() {
+    if (ticketOrden === 0) {
+        ticketNum++;
+    } else if (blanco !== null) {
+        ticketNum = blanco.numero;
+    }
+    blanco = null;
+    ticketEtiqueta = '';
+    ticketOrden = 0;
+}
+
+/** Clic en la pestaña del ticket en blanco cuando no es la activa: vuelve a él. */
+function activarBlanco() {
+    if (cambiandoTicket || ticketOrden === 0) return;
+    cambiandoTicket = true;
+    pintarTabs();
+
+    var habiaCarrito = carrito.length > 0;
+    // El que estaba activo ya tenía su propio lugar (no es el blanco): lo
+    // conserva al aparcarlo, igual que al cambiar entre dos pendientes.
+    var resguardo = habiaCarrito
+        ? api('espera_guardar', { items: carrito, etiqueta: ticketEtiqueta, orden: ticketOrden, uuid: uuid4() })
+            .then(function (j) { espera = j.espera; })
+        : Promise.resolve();
+
+    resguardo.then(function () {
+        carrito = []; sel = -1;
+        ticketNum = blanco.numero;
+        ticketEtiqueta = '';
+        ticketOrden = 0;
+        blanco = null;
+        pintarEstado('Listo para vender.', 'info');
+    }).catch(function (e) {
+        toast('No se pudo guardar tu venta antes de cambiar de ticket: ' + e.message, true);
+        pintarEstado('No se pudo guardar el ticket anterior.', 'error');
+    }).then(function () {
+        cambiandoTicket = false;
         pintarCarrito();
-        toast('Ticket retomado.');
-    }).catch(function (e) { toast(e.message, true); });
+    });
 }
 
-function descartar(t) {
-    if (!confirm('¿Descartar "' + (t.etiqueta || ('Ticket ' + t.numero)) + '"? Se perderá lo que tenía.')) return;
+/**
+ * Cambia de pestaña al estilo de un navegador: si hay algo en el carrito
+ * activo, primero lo aparca solo (mismo mecanismo de "F6 Pendiente", con un
+ * uuid propio para que un reintento por corte de conexión nunca lo deje
+ * duplicado — ver guardar_espera() en lib/pos.php) y RECIÉN AHÍ, confirmado
+ * ese guardado, trae el ticket elegido. Si el paso de guardar falla, no se
+ * toca nada: el carrito sigue intacto en pantalla y se avisa el error.
+ */
+function retomar(t) {
+    if (cambiandoTicket || !t) return;
+    cambiandoTicket = true;
+    pintarTabs();
+
+    var eraElBlanco = (ticketOrden === 0);
+    var numAnterior = ticketNum;
+    var habiaCarrito = carrito.length > 0;
+    // El ticket en blanco (posición 0) que tiene productos se "gradúa" a un
+    // pendiente de verdad: se acumula al final (a la derecha) -- la
+    // posición 0 es solo para el ticket nuevo sin nombre. Uno que ya estaba
+    // en otra posición (un pendiente que se había retomado) conserva su lugar.
+    var ordenParking = eraElBlanco ? null : ticketOrden;
+    var resguardo = habiaCarrito
+        ? api('espera_guardar', { items: carrito, etiqueta: ticketEtiqueta, orden: ordenParking, uuid: uuid4() })
+            .then(function (j) { espera = j.espera; })
+        : Promise.resolve();
+
+    resguardo.then(function () {
+        return api('espera_tomar', { id: t.id }).then(function (j) {
+            carrito = j.ticket.items || [];
+            sel = carrito.length - 1;
+            // El ticket en blanco sigue disponible para volver a él: si el
+            // que estaba activo era ese blanco, acá nace el que lo
+            // reemplaza (o se conserva igual si no tenía productos); si el
+            // activo era otro pendiente, el blanco que ya existía no cambia.
+            if (eraElBlanco) {
+                blanco = { numero: habiaCarrito ? numAnterior + 1 : numAnterior };
+            }
+            ticketNum = j.ticket.numero;
+            ticketEtiqueta = j.ticket.etiqueta || '';
+            ticketOrden = j.ticket.orden;    // conserva el lugar que ya tenía esa pestaña
+            espera = j.espera;
+            toast('Ticket retomado.');
+            pintarEstado('Ticket retomado.', 'info');
+        }).catch(function (e) {
+            // Lo que falló fue abrir ESTE ticket (el anterior, si había, ya
+            // quedó a salvo arriba, en su propio lugar). Se refresca la lista
+            // real desde el servidor y se vuelve al ticket en blanco, en vez
+            // de quedar en un estado a medias.
+            carrito = []; sel = -1;
+            if (eraElBlanco) {
+                ticketNum = habiaCarrito ? numAnterior + 1 : numAnterior;
+            } else if (blanco !== null) {
+                ticketNum = blanco.numero;
+            }
+            ticketEtiqueta = '';
+            ticketOrden = 0;
+            blanco = null;
+            toast('No se pudo abrir ese ticket' +
+                  (habiaCarrito ? ' (tu venta anterior sí quedó guardada)' : '') +
+                  ': ' + e.message, true);
+            pintarEstado('No se pudo abrir ese ticket.', 'error');
+            return api('espera_listar').then(function (j2) { espera = j2.espera; });
+        });
+    }).catch(function (e) {
+        // Falló el propio guardado: no se cambia nada, el carrito sigue como estaba.
+        toast('No se pudo guardar tu venta antes de cambiar de ticket: ' + e.message, true);
+        pintarEstado('No se pudo guardar el ticket anterior.', 'error');
+    }).then(function () {
+        cambiandoTicket = false;
+        pintarCarrito();
+    });
+}
+
+// ---------- Descartar un ticket en espera (modal propio, no confirm() nativo) ----------
+var ticketADescartar = null;
+function abrirDescartar(t) {
+    ticketADescartar = t;
+    $('descartarQue').textContent = '"' + (t.etiqueta || ('Ticket ' + t.numero)) + '" · ' + clp(t.total_estimado);
+    abrirModal('modalDescartarTicket');
+}
+$('btnDescartarOk').addEventListener('click', function () {
+    var t = ticketADescartar;
+    if (!t) return;
     api('espera_descartar', { id: t.id }).then(function (j) {
         espera = j.espera;
+        cerrarModal();
         pintarCarrito();
         toast('Ticket descartado.');
-    }).catch(function (e) { toast(e.message, true); });
-}
+        pintarEstado('Ticket descartado.', 'warn');
+    }).catch(function (e) {
+        toast(e.message, true);
+        pintarEstado('No se pudo descartar el ticket.', 'error');
+    });
+});
+
+// ---------- Ir a Caja: aparca el carrito activo antes de salir del POS ----------
+// Sin esto, un carrito a medio llenar que nunca pasó por F6 no queda
+// registrado en ningún lado y el cierre de caja no tiene forma de detectarlo
+// (el bloqueo de "ventas en espera sin terminar" en lib/pos.php solo conoce
+// lo que está guardado en la base de datos). Aparcándolo primero, ese mismo
+// bloqueo ya existente también cubre este caso, sin lógica nueva en el cierre.
+$('btnIrCaja').addEventListener('click', function (e) {
+    if (cambiandoTicket) { e.preventDefault(); return; }
+    if (!carrito.length) return;   // nada que resguardar: navega normal
+    e.preventDefault();
+    cambiandoTicket = true;
+    var ordenParking = (ticketOrden === 0) ? null : ticketOrden;
+    api('espera_guardar', { items: carrito, etiqueta: ticketEtiqueta, orden: ordenParking, uuid: uuid4() })
+        .then(function () {
+            // Limpia el carrito (y su respaldo en IndexedDB) ANTES de salir:
+            // si no, al volver a pos.php restaurarCarrito() repone esta misma
+            // venta como si fuera nueva, duplicándola junto al ticket recién
+            // aparcado.
+            volverAlBlanco();
+            carrito = []; sel = -1;
+            pintarCarrito();
+            window.location.href = 'caja.php';
+        })
+        .catch(function (err) {
+            cambiandoTicket = false;
+            toast('No se pudo guardar tu venta antes de ir a Caja: ' + err.message, true);
+        });
+});
 
 function agregarLinea(p) {
     // Si ya está el mismo producto con el mismo precio, suma la cantidad.
@@ -890,6 +1309,7 @@ function agregarLinea(p) {
     if (iguales >= 0) {
         carrito[iguales].cantidad += (p.cantidad || 1);
         sel = iguales;
+        pintarEstado('Cantidad actualizada: ' + p.nombre + ' ×' + carrito[iguales].cantidad + '.', 'ok');
     } else {
         carrito.push({
             producto_id: p.producto_id || null,
@@ -903,14 +1323,88 @@ function agregarLinea(p) {
             afecto_iva: p.afecto_iva == null ? 1 : p.afecto_iva
         });
         sel = carrito.length - 1;
+        pintarEstado('Agregado: ' + p.nombre + '.', 'ok');
     }
     pintarCarrito();
+    mostrarFilaSel();     // que la fila recién agregada / sumada quede a la vista
 }
 
+// Desplaza SOLO la tabla (.pos-main) hasta que la fila seleccionada se vea
+// completa. La cabecera es sticky y tapa el borde superior del área, así que
+// se descuenta su alto. Si la fila ya se ve, no se mueve nada; el desplazamiento
+// manual de la vendedora sigue funcionando igual.
+// `suave` = animar el movimiento (se usa con las flechas del teclado). La
+// animación es propia (no scroll-behavior:smooth) porque la tabla se vuelve a
+// pintar en cada flecha y eso cancela el desplazamiento suave nativo.
+var scrollDestino = null, scrollAnim = 0;
+function pararScrollSuave() {
+    scrollDestino = null;
+    if (scrollAnim) { cancelAnimationFrame(scrollAnim); scrollAnim = 0; }
+}
+function mostrarFilaSel(suave) {
+    var cont = document.querySelector('.pos-main');
+    var tr = $('cuerpoCarrito').children[sel];
+    if (!cont || !tr) return;
+    var cab = $('tablaCarrito').tHead ? $('tablaCarrito').tHead.offsetHeight : 0;
+    var c = cont.getBoundingClientRect(), r = tr.getBoundingClientRect();
+    // Posición de la fila dentro del contenido (independiente del scroll actual)
+    var filaTop = r.top - c.top + cont.scrollTop, filaAlto = r.height;
+    // Punto de partida: hacia dónde ya iba la animación, si hay una en curso
+    var base = (suave && scrollDestino !== null) ? scrollDestino : cont.scrollTop;
+    var destino = base;
+    if (filaTop - cab < base) destino = filaTop - cab;
+    else if (filaTop + filaAlto > base + cont.clientHeight - 6) destino = filaTop + filaAlto - cont.clientHeight + 6;
+    if (destino === base) return;
+    destino = Math.max(0, Math.min(destino, cont.scrollHeight - cont.clientHeight));
+    if (!suave || document.hidden) { pararScrollSuave(); cont.scrollTop = destino; return; }
+    scrollDestino = destino;
+    if (scrollAnim) return;               // el bucle ya corre y toma el nuevo destino
+    var t0 = performance.now();
+    (function paso(t) {
+        var dt = Math.max(1, Math.min(50, t - t0)); t0 = t;   // el 1er cuadro puede traer t < t0
+        var falta = scrollDestino - cont.scrollTop;
+        if (Math.abs(falta) <= 1) { cont.scrollTop = scrollDestino; pararScrollSuave(); return; }
+        var avance = falta * (1 - Math.exp(-dt / 40));
+        // El navegador redondea scrollTop a píxeles: mínimo 1px por cuadro para no quedarse a medias
+        if (Math.abs(avance) < 1) avance = falta > 0 ? 1 : -1;
+        cont.scrollTop += avance;
+        scrollAnim = requestAnimationFrame(paso);
+    })(t0);
+}
+// Si la vendedora usa la rueda o toca la tabla, manda ella: se corta la animación.
+(function () {
+    var cont = document.querySelector('.pos-main');
+    if (!cont) return;
+    ['wheel', 'touchstart', 'mousedown'].forEach(function (ev) {
+        cont.addEventListener(ev, pararScrollSuave, { passive: true });
+    });
+})();
+
 function quitar(i) {
+    var nombre = carrito[i] ? carrito[i].nombre : '';
     carrito.splice(i, 1);
     if (sel >= carrito.length) sel = carrito.length - 1;
     pintarCarrito();
+    pintarEstado('Eliminado: ' + nombre + '.', 'ok');
+}
+
+// Teclas + y −: suma o resta `delta` a la cantidad de la línea seleccionada.
+// Mismo tratamiento que agregarLinea() al sumar un producto repetido (se cambia
+// l.cantidad y se repinta; subtotal, total, contador y promos salen de
+// pintarCarrito). Nunca baja de 1: no quita la línea (para eso están Supr y la ×).
+function cambiarCantidad(delta) {
+    var l = carrito[sel];
+    if (!l) return;
+    var nueva = Math.round((l.cantidad + delta) * 1000) / 1000;   // sin arrastre de decimales
+    if (nueva < 1) {
+        toast('La cantidad mínima es 1. Para quitar el producto usa Supr.', true);
+        pintarEstado('Cantidad mínima alcanzada.', 'warn');
+        return;
+    }
+    l.cantidad = nueva;
+    pintarCarrito();          // la fila sigue seleccionada: `sel` no cambia
+    mostrarFilaSel();
+    pintarEstado('Cantidad actualizada: ' + l.nombre + ' ×' + nueva + '.', 'ok');
 }
 
 function vaciar() { carrito = []; sel = -1; pintarCarrito(); }
@@ -963,6 +1457,7 @@ function agregarPorCodigo() {
         // Sin internet solo existe lo local.
         if (!local.length) {
             toast('No está en la lista guardada. Usa Ctrl+P para cobrarlo a mano.', true);
+            pintarEstado('Producto no encontrado.', 'warn');
             $('codigo').select();
         } else {
             $('codigo').value = '';
@@ -973,6 +1468,7 @@ function agregarPorCodigo() {
     api('buscar&q=' + encodeURIComponent(q), null, 'GET').then(function (j) {
         if (!j.resultados.length) {
             toast('No se encontró "' + q + '". Usa F10 para buscar o Ctrl+P.', true);
+            pintarEstado('Producto no encontrado.', 'warn');
             $('codigo').select();
             return;
         }
@@ -1185,16 +1681,18 @@ function cobrar() {
                 $('uPago').textContent = clp(pago || 0);
                 $('uVuelto').textContent = clp(vueltoLocal);
                 $('uTitulo').textContent = 'Última venta (sin subir):';
-                ticketNum++;
+                volverAlBlanco();
                 vaciar();
                 cerrarModal();
                 contarPendientes();
                 toast('Venta cobrada sin internet' +
                       (vueltoLocal > 0 ? ' · Cambio ' + clp(vueltoLocal) : '') +
                       ' · se subirá sola al volver la conexión.');
+                pintarEstado('Venta cobrada sin internet, se subirá sola.', 'ok');
             })
             .catch(function () {
                 errCobro('No se pudo guardar la venta en este equipo. Anótala en papel.');
+                pintarEstado('Error al registrar la venta.', 'error');
             })
             .then(function () { cobrando = false; $('btnCobrarOk').disabled = false; });
         return;
@@ -1207,12 +1705,13 @@ function cobrar() {
             $('uPago').textContent = clp(v.pago_con || 0);
             $('uVuelto').textContent = clp(v.vuelto || 0);
             $('uTitulo').textContent = 'Última venta · N° ' + v.folio + ':';
-            ticketNum++;                 // el siguiente cliente parte con un ticket nuevo
+            volverAlBlanco();             // el siguiente cliente parte con un ticket nuevo
             vaciar();
             cerrarModal();
             toast('Venta N° ' + v.folio + ' cobrada' +
                   (v.vuelto > 0 ? ' · Cambio ' + clp(v.vuelto) : '') +
                   (v.fiado > 0 ? ' · Fiado ' + clp(v.fiado) : ''));
+            pintarEstado('Venta N° ' + v.folio + ' registrada correctamente.', 'ok');
         })
         .catch(function (e) {
             // "Failed to fetch" = no llegó al servidor (internet intermitente).
@@ -1222,11 +1721,13 @@ function cobrar() {
                                 creado: new Date().toISOString() }).then(function () {
                     vaciar(); cerrarModal(); contarPendientes();
                     toast('No se pudo conectar: la venta quedó guardada y subirá sola.', true);
+                    pintarEstado('Venta guardada sin conexión, se subirá sola.', 'warn');
                 });
                 return;
             }
             $('cobrarErr').textContent = e.message;
             $('cobrarErr').hidden = false;
+            pintarEstado('Error al registrar la venta.', 'error');
         })
         .then(function () { cobrando = false; $('btnCobrarOk').disabled = false; });
 }
@@ -1318,17 +1819,22 @@ $('buscarQ').addEventListener('keydown', function (e) {
 // ---------- Dejar la venta en espera ----------
 function abrirPendiente() {
     if (!carrito.length) { toast('No hay productos que dejar en espera.', true); return; }
-    $('pendEtiqueta').value = '';
+    $('pendEtiqueta').value = ticketEtiqueta;   // conserva el nombre si el ticket ya tenía uno
     abrirModal('modalPendiente', 'pendEtiqueta');
 }
 function dejarPendiente() {
-    api('espera_guardar', { items: carrito, etiqueta: $('pendEtiqueta').value.trim() })
+    var ordenParking = (ticketOrden === 0) ? null : ticketOrden;
+    api('espera_guardar', { items: carrito, etiqueta: $('pendEtiqueta').value.trim(), orden: ordenParking, uuid: uuid4() })
         .then(function (j) {
             espera = j.espera;
-            ticketNum++;                 // se empieza un ticket nuevo, como en Eleventa
+            volverAlBlanco();
             vaciar(); cerrarModal();
             toast('Venta en espera guardada.');
-        }).catch(function (e) { toast(e.message, true); });
+            pintarEstado('Ticket guardado como pendiente.', 'ok');
+        }).catch(function (e) {
+            toast(e.message, true);
+            pintarEstado('No se pudo guardar el ticket pendiente.', 'error');
+        });
 }
 $('btnPendOk').addEventListener('click', dejarPendiente);
 $('pendEtiqueta').addEventListener('keydown', function (e) {
@@ -1379,6 +1885,8 @@ function textoMedio(m) {
 function pintarVentasDia() {
     var tbody = $('ventasDiaTbody');
     tbody.innerHTML = '';
+    $('ventasDiaCuenta').textContent = ventasDiaLista.length
+        ? ventasDiaLista.length + (ventasDiaLista.length === 1 ? ' venta' : ' ventas') : '';
     if (!ventasDiaLista.length) {
         var tr0 = document.createElement('tr'), td0 = document.createElement('td');
         td0.colSpan = 4; td0.className = 'pos-vacio'; td0.textContent = 'No hay ventas ese día.';
@@ -1390,13 +1898,16 @@ function pintarVentasDia() {
         var tr = document.createElement('tr');
         tr.className = (anulada ? 'fila-anulada' : '') + (v.id === ventaDiaId ? ' sel' : '');
         var tdFolio = document.createElement('td');
+        tdFolio.className = 'vd-c-folio';
         tdFolio.textContent = 'N° ' + v.folio + (anulada ? ' (anulada)' : '');
         var tdVendedor = document.createElement('td');
+        tdVendedor.className = 'vd-c-vend';
         tdVendedor.textContent = v.vendedor;
+        tdVendedor.title = v.vendedor;
         var tdArts = document.createElement('td');
-        tdArts.className = 'c-num'; tdArts.textContent = v.n_items;
+        tdArts.className = 'c-num vd-c-art'; tdArts.textContent = v.n_items;
         var tdTotal = document.createElement('td');
-        tdTotal.className = 'c-num'; tdTotal.textContent = clp(v.total);
+        tdTotal.className = 'c-num vd-c-tot'; tdTotal.textContent = clp(v.total);
         tr.appendChild(tdFolio); tr.appendChild(tdVendedor); tr.appendChild(tdArts); tr.appendChild(tdTotal);
         tr.addEventListener('click', function () { seleccionarVentaDia(v.id); });
         tbody.appendChild(tr);
@@ -1405,6 +1916,12 @@ function pintarVentasDia() {
 
 function pintarDetalleVentaDia(v) {
     var c = $('ventasDiaDetalle');
+    // Como el detalle se vuelve a pintar entero al marcar un artículo, se
+    // recuerda el scroll de la tabla para que no salte arriba (misma venta).
+    var itemsPrevio = c.querySelector('.vd-items');
+    var mismaVenta = !!(v && itemsPrevio && c.dataset.ventaId === String(v.id));
+    var scrollPrevio = mismaVenta ? itemsPrevio.scrollTop : 0;
+    c.dataset.ventaId = v ? String(v.id) : '';
     c.innerHTML = '';
     if (!v) {
         var vacio = document.createElement('p');
@@ -1413,6 +1930,11 @@ function pintarDetalleVentaDia(v) {
         return;
     }
     var anulada = v.estado === 'anulada';
+
+    // Cabecera fija (folio, vendedor y forma de pago): no scrollea.
+    var encabezado = document.createElement('div');
+    encabezado.className = 'vd-fijo-arriba';
+    c.appendChild(encabezado);
 
     var cab = document.createElement('div');
     cab.className = 'ventasdia-cab';
@@ -1425,13 +1947,13 @@ function pintarDetalleVentaDia(v) {
         badge.textContent = 'ANULADA';
         cab.appendChild(badge);
     }
-    c.appendChild(cab);
+    encabezado.appendChild(cab);
 
     if (anulada && v.motivo) {
         var pMotivo = document.createElement('p');
         pMotivo.className = 'ventasdia-motivo';
         pMotivo.textContent = 'Motivo: ' + v.motivo;
-        c.appendChild(pMotivo);
+        encabezado.appendChild(pMotivo);
     }
 
     // Vendedor y forma de pago: lo primero que hay que poder leer de un
@@ -1447,13 +1969,21 @@ function pintarDetalleVentaDia(v) {
     var chipMedio = document.createElement('div');
     chipMedio.className = 'vd-chip vd-chip-medio ' + claseMedio;
     chipMedio.innerHTML = '<span class="vd-chip-lbl">Forma de pago</span><span class="vd-chip-val"></span>';
-    chipMedio.querySelector('.vd-chip-val').textContent =
-        v.pagos.map(function (p) { return textoMedio(p.medio); }).join(' + ') || '—';
+    var textoPago = v.pagos.map(function (p) {
+        var t = textoMedio(p.medio);
+        // Fiado: junto al medio, a quién se le registró la deuda
+        if (p.medio === 'credito' && v.cliente) t += ' (' + v.cliente + ')';
+        return t;
+    }).join(' + ') || '—';
+    chipMedio.querySelector('.vd-chip-val').textContent = textoPago;
+    chipMedio.title = textoPago;
     chips.appendChild(chipVend); chips.appendChild(chipMedio);
-    c.appendChild(chips);
+    encabezado.appendChild(chips);
 
+    // Única zona con scroll propio: la tabla de artículos (su cabecera queda
+    // pegada arriba gracias al sticky de .pos-tabla thead th).
     var tablaWrap = document.createElement('div');
-    tablaWrap.className = 'tabla-wrap';
+    tablaWrap.className = 'tabla-wrap vd-items';
     var tabla = document.createElement('table');
     tabla.className = 'pos-tabla';
     var thead = document.createElement('thead');
@@ -1480,50 +2010,69 @@ function pintarDetalleVentaDia(v) {
     tabla.appendChild(tbody);
     tablaWrap.appendChild(tabla);
     c.appendChild(tablaWrap);
+    if (mismaVenta) tablaWrap.scrollTop = scrollPrevio;
 
-    var btnDevolver = document.createElement('button');
-    btnDevolver.type = 'button';
-    btnDevolver.className = 'btn gris sm ventasdia-btn-devolver';
-    btnDevolver.textContent = 'Devolver artículo seleccionado';
-    btnDevolver.disabled = !ventaDiaItemSel || anulada || !v.caja_abierta;
-    btnDevolver.addEventListener('click', function () { confirmarDevolverArticulo(v); });
-    c.appendChild(btnDevolver);
+    // Pie fijo: total, acciones y avisos siempre visibles, sin importar
+    // cuántos artículos tenga la venta.
+    var pie = document.createElement('div');
+    pie.className = 'vd-fijo-abajo';
 
     var pago = document.createElement('div');
     pago.className = 'ventasdia-pago';
-    if (v.pago_con !== null) {
-        var filaPC = document.createElement('div');
-        var lblPC = document.createElement('span'); lblPC.textContent = 'Pagó con:';
-        var valPC = document.createElement('b'); valPC.textContent = clp(v.pago_con);
-        filaPC.appendChild(lblPC); filaPC.appendChild(valPC);
-        pago.appendChild(filaPC);
-    }
     var filaTotal = document.createElement('div');
     filaTotal.className = 'ventasdia-total';
-    var lblTotal = document.createElement('span'); lblTotal.textContent = 'Total:';
+    var izqTotal = document.createElement('div');
+    izqTotal.className = 'ventasdia-total-izq';
+    var lblTotal = document.createElement('span'); lblTotal.textContent = 'Total';
+    izqTotal.appendChild(lblTotal);
+    if (v.pago_con !== null) {
+        var pagaCon = document.createElement('small');
+        pagaCon.textContent = 'Pagó con ' + clp(v.pago_con);
+        izqTotal.appendChild(pagaCon);
+    }
     var valTotal = document.createElement('b'); valTotal.textContent = clp(v.total);
-    filaTotal.appendChild(lblTotal); filaTotal.appendChild(valTotal);
+    filaTotal.appendChild(izqTotal); filaTotal.appendChild(valTotal);
     pago.appendChild(filaTotal);
-    c.appendChild(pago);
+    pie.appendChild(pago);
 
-    if (!anulada) {
+    // Las acciones que no corresponden a esta venta no se muestran (antes
+    // quedaban deshabilitadas). Las reglas reales siguen en el servidor.
+    var accionesDisponibles = !anulada && v.caja_abierta;
+    if (accionesDisponibles) {
+        var acciones = document.createElement('div');
+        acciones.className = 'ventasdia-acciones';
+
+        var btnDevolver = document.createElement('button');
+        btnDevolver.type = 'button';
+        btnDevolver.className = 'btn gris ventasdia-btn-devolver';
+        btnDevolver.textContent = 'Devolver artículo seleccionado';
+        btnDevolver.disabled = !ventaDiaItemSel;
+        btnDevolver.addEventListener('click', function () { confirmarDevolverArticulo(v); });
+        acciones.appendChild(btnDevolver);
+
         var btnCancelar = document.createElement('button');
         btnCancelar.type = 'button';
         btnCancelar.className = 'btn rojo ventasdia-btn-cancelar';
         btnCancelar.textContent = 'Cancelar venta';
-        btnCancelar.disabled = !v.caja_abierta;
         btnCancelar.addEventListener('click', function () {
             abrirAnular({ id: v.id, folio: v.folio, total: v.total });
         });
-        c.appendChild(btnCancelar);
+        acciones.appendChild(btnCancelar);
+        pie.appendChild(acciones);
     }
     if (!v.caja_abierta && !anulada) {
-        var avisoCerrada = document.createElement('p');
+        var avisoCerrada = document.createElement('div');
         avisoCerrada.className = 'ventasdia-aviso-cerrada';
-        avisoCerrada.textContent = 'La caja de esta venta ya está cerrada: su corte ya quedó '
+        avisoCerrada.innerHTML = '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" '
+            + 'stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+            + '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>'
+            + '<div><b></b><span></span></div>';
+        avisoCerrada.querySelector('b').textContent = 'Caja cerrada';
+        avisoCerrada.querySelector('span').textContent = 'La caja de esta venta ya está cerrada: su corte ya quedó '
             + 'registrado en Ingresos, así que no se puede devolver ni cancelar desde acá.';
-        c.appendChild(avisoCerrada);
+        pie.appendChild(avisoCerrada);
     }
+    c.appendChild(pie);
 }
 
 function cargarVentasDia() {
@@ -1763,14 +2312,16 @@ function accion(a) {
     }
     if (a === 'eliminar') {
         if (!carrito.length) return;
-        if (confirm('¿Eliminar toda la venta en curso?')) { vaciar(); toast('Venta eliminada.'); }
+        if (confirm('¿Eliminar toda la venta en curso?')) {
+            vaciar(); toast('Venta eliminada.'); pintarEstado('Venta eliminada.', 'warn');
+        }
     }
 }
 
 // ---------- Teclado (el corazón de la velocidad) ----------
 // F12 y F1 los reserva el navegador y NO se pueden interceptar desde una
-// página normal: por eso el POS se abre en modo kiosco/app (ver docs/POS_DISENO.md)
-// y además se deja el + del teclado numérico como alternativa garantizada.
+// página normal: por eso el POS se abre en modo kiosco/app (ver docs/POS_DISENO.md).
+// (El + del numérico fue alternativa a F12 hasta que pasó a sumar cantidad.)
 document.addEventListener('keydown', function (e) {
     if (e.key === 'Escape') { if (modalActivo) { e.preventDefault(); cerrarModal(); } return; }
 
@@ -1791,15 +2342,29 @@ document.addEventListener('keydown', function (e) {
         case 'F12': e.preventDefault(); return abrirCobrar();
         case 'Delete': e.preventDefault(); return accion('borrar');
         case 'ArrowUp':
-            if (carrito.length) { e.preventDefault(); sel = Math.max(0, sel - 1); pintarCarrito(); }
+            if (carrito.length) { e.preventDefault(); sel = Math.max(0, sel - 1); pintarCarrito(); mostrarFilaSel(true); }
             return;
         case 'ArrowDown':
-            if (carrito.length) { e.preventDefault(); sel = Math.min(carrito.length - 1, sel + 1); pintarCarrito(); }
+            if (carrito.length) { e.preventDefault(); sel = Math.min(carrito.length - 1, sel + 1); pintarCarrito(); mostrarFilaSel(true); }
             return;
     }
-    // "+" del teclado numérico: alternativa a F12 que ningún navegador se reserva.
-    if (e.key === '+' && (e.location === 3 || e.code === 'NumpadAdd')) {
-        e.preventDefault(); return abrirCobrar();
+    // "+" / "−" (teclado principal y numérico): cantidad de la línea seleccionada.
+    // Solo con la pantalla "libre": sin Ctrl/Alt/Meta (Ctrl + / Ctrl − son el zoom
+    // del navegador), sin el bloqueo por PIN y sin escribir en ningún campo. La
+    // única excepción es el campo del código cuando está VACÍO (ahí vive el foco
+    // siempre); si ya hay algo escrito/escaneado el +/− se escribe normal.
+    // OJO: el + del numérico ya no cobra; se cobra con F12 o el botón Cobrar.
+    if ((e.key === '+' || e.key === '-') && !e.ctrlKey && !e.altKey && !e.metaKey
+            && !e.isComposing && carrito[sel] && $('cerrojo').hidden) {
+        var t = e.target, ae = document.activeElement;
+        var enCampo = function (el) {
+            return el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) && el.id !== 'codigo';
+        };
+        var codigoVacio = !t || t.id !== 'codigo' || t.value === '';
+        if (!enCampo(t) && !enCampo(ae) && codigoVacio) {
+            e.preventDefault();
+            return cambiarCantidad(e.key === '+' ? 1 : -1);
+        }
     }
 });
 
@@ -1895,11 +2460,38 @@ if ('serviceWorker' in navigator) {
 function pintarConexion() {
     var el = $('posConexion');
     el.hidden = navigator.onLine;
-    $('posAyuda').textContent = navigator.onLine
-        ? 'Punto de Venta · Teclee o escanee el código del producto.'
-        : 'Sin conexión a internet · avísale al administrador.';
-    pintarAvisoCatalogo();
+    pintarEstadoCatalogo();
+    pintarEstadoSync();
 }
+
+/** Indicador de conexión/sincronización del lado derecho de la barra de estado.
+ *  Reutiliza las mismas señales que ya maneja el POS (navigator.onLine, la
+ *  cola de ventas sin subir y la bandera de sincronización en curso) — no
+ *  agrega ningún llamado nuevo al servidor. */
+function pintarEstadoSync() {
+    var el = $('posEstadoSync'), clase, texto;
+    if (sincronizando) {
+        clase = 'pes-sync'; texto = 'Sincronizando ventas...';
+    } else if (!navigator.onLine) {
+        clase = 'pes-off'; texto = 'Sin conexión';
+    } else if (pendientes > 0) {
+        clase = 'pes-pend';
+        texto = pendientes === 1 ? '1 venta pendiente' : pendientes + ' ventas pendientes';
+    } else {
+        clase = 'pes-ok'; texto = 'Conectado';
+    }
+    el.className = 'pos-estado-sync ' + clase;
+    $('posSyncTxt').textContent = texto;
+}
+
+/** Reloj digital de la barra de estado (24 horas, HH:MM:SS). */
+function pintarReloj() {
+    var d = new Date();
+    function pad(n) { return (n < 10 ? '0' : '') + n; }
+    $('posReloj').textContent = pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
+}
+pintarReloj();
+setInterval(pintarReloj, 1000);
 
 // Al arrancar: primero lo guardado (instantáneo), y en paralelo se busca si
 // hay algo nuevo. Así la caja abre al toque incluso sin internet.
@@ -1909,21 +2501,26 @@ function iniciarCatalogo() {
         return leerMeta('fecha');
     }).then(function (f) {
         if (f) catalogoFecha = new Date(f);
-        pintarAvisoCatalogo();
+        return leerMeta('ultima_comprobacion');
+    }).then(function (u) {
+        if (u) catalogoUltimaComprobacion = new Date(u);
+        pintarEstadoCatalogo();
         return sincronizarCatalogo();
     }).then(function (cambio) {
-        if (cambio) {
-            pintarAvisoCatalogo();
-            pintarCarrito();      // los precios pueden haber cambiado
-        }
+        if (cambio) pintarCarrito();   // los precios pueden haber cambiado
     }).catch(function () { /* la caja funciona igual con lo que tenga */ });
 }
 iniciarCatalogo();
+// Comprobación periódica cada 5 minutos, en segundo plano -- no descarga
+// nada si el servidor dice que no hubo cambios (ver sincronizarCatalogo).
+setInterval(sincronizarCatalogo, 300000);
+consultarAvisos();
 window.addEventListener('online', function () {
     pintarConexion();
     toast('Conexión restablecida.');
     sincronizarCola();          // sube lo que haya quedado pendiente
-    sincronizarCatalogo().then(function (c) { if (c) pintarAvisoCatalogo(); });
+    sincronizarCatalogo().then(function (c) { if (c) pintarCarrito(); });
+    consultarAvisos();
 });
 window.addEventListener('offline', function () { pintarConexion(); toast('Se cayó internet.', true); });
 pintarConexion();

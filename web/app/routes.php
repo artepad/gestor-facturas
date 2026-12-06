@@ -20,6 +20,7 @@ declare(strict_types=1);
  */
 
 use App\Controllers\AuthController;
+use App\Controllers\AvisosController;
 use App\Controllers\CajaController;
 use App\Controllers\CatalogoController;
 use App\Controllers\ComprasController;
@@ -77,6 +78,10 @@ $ambos('/negocios.php', [NegociosController::class, 'index']);
 $ambos('/negocio_form.php', [NegociosController::class, 'formulario']);
 $ambos('/negocio_tokens.php', [NegociosController::class, 'tokens']);
 $ambos('/negocio_panel.php', [NegociosController::class, 'panel']);
+
+// --- Avisos (Recordatorios y avisos del POS) ---
+$ambos('/avisos.php', [AvisosController::class, 'index']);
+$ambos('/aviso_form.php', [AvisosController::class, 'formulario']);
 
 // --- Fiados ---
 $ambos('/fiados.php', [FiadosController::class, 'listado']);

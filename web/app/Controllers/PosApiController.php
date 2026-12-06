@@ -5,6 +5,7 @@ namespace App\Controllers;
 
 use App\Core\Request;
 use App\Core\Session;
+use App\Models\Aviso;
 use App\Models\CajaSesion;
 use App\Models\Promocion;
 use App\Models\Venta;
@@ -129,6 +130,7 @@ final class PosApiController
                     'pago_con'     => $v['pago_con'] !== null ? (float)$v['pago_con'] : null,
                     'estado'       => $v['estado'],
                     'motivo'       => $v['motivo_anulacion'],
+                    'cliente'      => $v['cliente_nombre'] ?? null,
                     'caja_abierta' => ($v['estado_caja'] ?? '') === 'abierta',
                     'items'        => array_map(fn($i) => [
                         'id'        => (int)$i['id'],
@@ -146,6 +148,25 @@ final class PosApiController
 
             if ($accion === 'clientes') {
                 \responder_json(['ok' => true, 'clientes' => Venta::clientesParaFiar($negocioId)]);
+            }
+
+            // ---------- Avisos (Recordatorios y avisos, Etapa 2) ----------
+            if ($accion === 'avisos') {
+                $enCola = array_values(array_filter(array_map('intval',
+                    explode(',', (string)Request::get('en_cola')))));
+                $avisos = array_map(fn($a) => [
+                    'id'             => (int)$a['id'],
+                    'titulo'         => $a['titulo'],
+                    'mensaje'        => $a['mensaje'],
+                    'color'          => $a['color'],
+                    'duracion_min'   => (int)$a['duracion_min'],
+                    'ventana_inicio' => $a['ventana_inicio'],
+                ], Aviso::vigentesParaNegocio($negocioId));
+                \responder_json([
+                    'ok' => true,
+                    'avisos' => $avisos,
+                    'retirar' => $enCola ? Aviso::retirarDeCola($enCola) : [],
+                ]);
             }
 
             if (!$esPost) {
@@ -279,8 +300,17 @@ final class PosApiController
             if ($accion === 'espera_guardar') {
                 $items = $datos['items'] ?? [];
                 $total = Promocion::totalDelCarrito($negocioId, $items);
+                // uuid opcional (lo manda el cambio de pestaña, que aparca el
+                // carrito activo solo): si la conexión se cae y el navegador
+                // reintenta con el MISMO uuid, guardar_espera() detecta que ya
+                // existe y devuelve ese mismo ticket en vez de duplicarlo.
+                $uuid = isset($datos['uuid']) && $datos['uuid'] !== '' ? (string)$datos['uuid'] : null;
+                // orden: la posición de pestaña que el navegador ya le tenía a
+                // este ticket (ver pos/index.php, ticketOrden) -- se mantiene
+                // fija aunque pase de activo a pendiente.
+                $orden = isset($datos['orden']) ? (int)$datos['orden'] : null;
                 $t = Venta::guardarEspera($usuario, $sesion, $items,
-                    trim((string)($datos['etiqueta'] ?? '')), round($total, 2));
+                    trim((string)($datos['etiqueta'] ?? '')), round($total, 2), $uuid, $orden);
                 \responder_json(['ok' => true, 'ticket' => $t, 'espera' => Venta::listarEspera((int)$sesion['id'])]);
             }
 

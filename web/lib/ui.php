@@ -24,6 +24,7 @@ function icono(string $nombre, string $extra = ''): string
         'flecha-izq' => '<path d="M19 12H5"/><path d="M12 19l-7-7 7-7"/>',
         'chevron'  => '<path d="M6 9l6 6 6-6"/>',
         'reloj'    => '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+        'historial'=> '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/>',
         'fiados'   => '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18"/><path d="M7 15h4"/>',
         'basurero' => '<path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/>',
         'lapiz'    => '<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z"/>',
@@ -53,6 +54,7 @@ function icono(string $nombre, string $extra = ''): string
             . '<circle cx="6" cy="19" r="1.6" fill="currentColor" stroke="none"/>'
             . '<circle cx="17" cy="19" r="1.6" fill="currentColor" stroke="none"/>',
         'compras'   => '<path d="M6 7h12l-1 13a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2L6 7z"/><path d="M9 7a3 3 0 0 1 6 0"/>',
+        'avisos'    => '<path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/>',
     ];
     $d = $svg[$nombre] ?? '';
     $clase = 'ic' . ($extra !== '' ? ' ' . $extra : '');
@@ -94,7 +96,7 @@ function cabecera_dashboard(array $usuario, string $activo = 'facturas', string 
         $ic = $icono ? icono($icono) : '';
         return "<a class=\"$cls\" href=\"$href\">$ic<span class=\"txt\">$txt</span></a>";
     };
-    $adminAbierto = in_array($activo, ['negocios', 'usuarios'], true);
+    $adminAbierto = in_array($activo, ['negocios', 'usuarios', 'avisos'], true);
     $productosAbierto = in_array($activo, ['productos', 'proveedores', 'compras', 'inventario'], true);
     ?>
     <!-- Barras superiores (franja verde + header oscuro), como en el escritorio -->
@@ -151,7 +153,7 @@ function cabecera_dashboard(array $usuario, string $activo = 'facturas', string 
           <?php endif; ?>
           <?php if (puede($usuario, 'fiados')): ?><?= $item('fiados', 'Fiados', 'fiados.php') ?><?php endif; ?>
           <?php if (puede($usuario, 'herramientas')): ?><?= $item('herramientas', 'Herramientas', 'herramientas.php') ?><?php endif; ?>
-          <?php if (puede($usuario, 'negocios') || puede($usuario, 'usuarios')): ?>
+          <?php if (puede($usuario, 'negocios') || puede($usuario, 'usuarios') || puede($usuario, 'avisos')): ?>
             <div class="nav-grupo <?= $adminAbierto ? 'abierto' : '' ?>" id="grupoAdmin">
               <button class="nav-item grupo-toggle" id="btnAdmin" type="button" title="Administración">
                 <?= icono('admin') ?>
@@ -161,6 +163,7 @@ function cabecera_dashboard(array $usuario, string $activo = 'facturas', string 
               <div class="subnav">
                 <?php if (puede($usuario, 'negocios')): ?><?= $sub('negocios', 'Negocios', 'negocios.php') ?><?php endif; ?>
                 <?php if (puede($usuario, 'usuarios')): ?><?= $sub('usuarios', 'Usuarios', 'usuarios.php') ?><?php endif; ?>
+                <?php if (puede($usuario, 'avisos')): ?><?= $sub('avisos', 'Avisos', 'avisos.php', 'avisos') ?><?php endif; ?>
               </div>
             </div>
           <?php endif; ?>

@@ -22,7 +22,15 @@ require_once dirname(__DIR__, 3) . '/lib/ui.php';
                 <span class="modulo-badge"><?= icono('caja') ?></span>
                 <h2>Caja</h2>
             </div>
-            <?php if ($sesion): ?><a class="btn gris" href="pos.php">Ir a vender</a><?php endif; ?>
+            <?php if ($sesion): ?>
+            <div class="cab-modulo-der">
+                <a class="btn-pastilla btn-pastilla-verde" href="pos.php"><?= icono('ventas') ?> Ir a vender</a>
+                <button type="button" class="btn-pastilla btn-pastilla-rojo btn-pastilla-sm" id="btnAbrirCerrarCaja"
+                        <?= $enEspera > 0 ? 'disabled title="Tienes ventas en espera: cóbralas o descártalas antes de cerrar la caja."' : '' ?>>
+                    <?= icono('caja') ?> Cerrar caja
+                </button>
+            </div>
+            <?php endif; ?>
         </div>
 
         <?php if ($error): ?><div class="error"><?= h($error) ?></div><?php endif; ?>
@@ -282,6 +290,12 @@ require_once dirname(__DIR__, 3) . '/lib/ui.php';
                 <?php if ($avisoLarga): ?>
                     <p class="aviso-caja-larga"><?= icono('reloj') ?> <?= h($avisoLarga) ?></p>
                 <?php endif; ?>
+                <?php if ($enEspera > 0): ?>
+                    <div class="error">
+                        Tienes <?= (int)$enEspera ?> venta<?= $enEspera > 1 ? 's' : '' ?>
+                        en espera sin terminar. Cóbralas o descártalas antes de cerrar la caja.
+                    </div>
+                <?php endif; ?>
 
                 <div class="stat-destacado-solo t-verde">
                     <span class="stat-label">Efectivo esperado en el cajón</span>
@@ -315,8 +329,29 @@ require_once dirname(__DIR__, 3) . '/lib/ui.php';
 
             <!-- ================= Entradas / salidas ================= -->
             <?php if (!$esExpress): ?>
-            <div class="panel">
-                <h2>Entradas y salidas de efectivo</h2>
+            <?php
+                $totalEntradas = array_sum(array_map(
+                    fn($m) => $m['tipo'] === 'entrada' ? (float)$m['monto'] : 0, $movimientos
+                ));
+                $totalSalidas = array_sum(array_map(
+                    fn($m) => $m['tipo'] === 'salida' ? (float)$m['monto'] : 0, $movimientos
+                ));
+            ?>
+            <div class="panel panel-filtros<?= $movimientos ? '' : ' colapsado' ?>" id="panelMovimientos">
+                <button type="button" class="panel-filtros-cab" id="btnToggleMovimientos"
+                        aria-expanded="<?= $movimientos ? 'true' : 'false' ?>">
+                    <span class="panel-filtros-cab-izq">
+                        <h2>Entradas y salidas de efectivo</h2>
+                        <?php if ($movimientos): ?>
+                            <span class="panel-filtros-resumen">
+                                <?= count($movimientos) ?> movimiento<?= count($movimientos) > 1 ? 's' : '' ?>
+                                · +<?= clp($totalEntradas) ?> / −<?= clp($totalSalidas) ?>
+                            </span>
+                        <?php endif; ?>
+                    </span>
+                    <span class="chevron"><?= icono('chevron') ?></span>
+                </button>
+                <div class="panel-colapsable-cuerpo">
                 <p class="ec-intro">
                     Una <strong>salida</strong> es plata que sale del cajón (pagar el pan al
                     proveedor, un retiro). Una <strong>entrada</strong> es plata que se agrega
@@ -422,74 +457,307 @@ require_once dirname(__DIR__, 3) . '/lib/ui.php';
                 <?php else: ?>
                     <p class="vacio">Sin movimientos de efectivo en este turno.</p>
                 <?php endif; ?>
+                </div>
             </div>
+            <script>
+              (function () {
+                var panel = document.getElementById('panelMovimientos');
+                var btn = document.getElementById('btnToggleMovimientos');
+                if (!panel || !btn) return;
+                btn.addEventListener('click', function () {
+                  var abierto = !panel.classList.contains('colapsado');
+                  panel.classList.toggle('colapsado', abierto);
+                  btn.setAttribute('aria-expanded', abierto ? 'false' : 'true');
+                });
+              })();
+            </script>
             <?php endif; ?>
 
-            <!-- ================= Cerrar caja (arqueo) — la acción más importante
-                 de esta pantalla: panel propio, más grande y con su propio
-                 color, para que se note antes que cualquier otra cosa. ===== -->
-            <div class="panel panel-cerrar">
-                <div class="cerrar-cab">
-                    <span class="cerrar-cab-ic"><?= icono('caja') ?></span>
-                    <h2>Cerrar caja</h2>
-                </div>
-                <?php if ($enEspera > 0): ?>
-                    <div class="error">
-                        Tienes <?= (int)$enEspera ?> venta<?= $enEspera > 1 ? 's' : '' ?>
-                        en espera sin terminar. Cóbralas o descártalas antes de cerrar la caja.
+            <!-- ================= Cerrar caja: ya no es un panel en la página,
+                 vive en el botón de la cabecera + el modal de abajo. El
+                 bloqueo por ventas en espera se avisa arriba, junto al
+                 resumen del turno (ver "$enEspera" más arriba). ===== -->
+            <?php if ($enEspera <= 0 && $esExpress): ?>
+            <!-- ====== Cerrar caja Express (pop-up liviano: sin contador) ====== -->
+            <div class="modal-fondo" id="cerrarCajaExpressFondo" hidden></div>
+            <section class="modal-confirmar" id="modalCerrarCajaExpress" hidden aria-label="Cerrar caja">
+                <div class="modal-confirmar-icono"><?= icono('caja') ?></div>
+                <h2>Cerrar caja</h2>
+                <p class="modal-confirmar-ayuda">
+                    Esta caja no maneja efectivo, así que no hay nada que contar — se cierra directo.
+                </p>
+                <form method="post" id="formCerrarCajaExpress">
+                    <?= campo_csrf() ?>
+                    <input type="hidden" name="accion" value="cerrar">
+                    <input type="hidden" name="efectivo_contado" value="0">
+                    <div class="campo">
+                        <label>Nota (opcional)</label>
+                        <input type="text" name="nota" placeholder="Observaciones del turno">
                     </div>
-                <?php elseif ($esExpress): ?>
-                    <p class="ec-intro">
-                        Esta caja no maneja efectivo, así que no hay nada que contar — se cierra directo.
-                    </p>
-                    <form method="post" class="filtros"
-                          onsubmit="return confirm('¿Cerrar la caja? No podrás seguir vendiendo en este turno.')">
-                        <?= campo_csrf() ?>
-                        <input type="hidden" name="accion" value="cerrar">
-                        <input type="hidden" name="efectivo_contado" value="0">
-                        <div class="campo" style="flex:1 1 220px">
-                            <label>Nota (opcional)</label>
-                            <input type="text" name="nota" placeholder="Observaciones del turno" style="width:100%">
-                        </div>
-                        <div class="campo">
-                            <label>&nbsp;</label>
-                            <button class="btn rojo btn-grande" type="submit">Cerrar caja</button>
-                        </div>
-                    </form>
-                <?php else: ?>
-                    <p class="ec-intro">
-                        Cuenta el efectivo que hay en el cajón y escríbelo. El sistema lo
-                        comparará con los <strong><?= clp($resumen['efectivo_esperado']) ?></strong>
-                        que espera y te mostrará si falta o sobra.
-                    </p>
+                    <div class="modal-confirmar-btns">
+                        <button type="button" class="btn gris" id="btnCancelarCerrarCajaExpress">Cancelar</button>
+                        <button type="submit" class="btn rojo" id="btnConfirmarCerrarCajaExpress">Cerrar caja</button>
+                    </div>
+                </form>
+            </section>
+            <script>
+            (function () {
+                var fondoModal = document.getElementById('cerrarCajaExpressFondo'),
+                    modal = document.getElementById('modalCerrarCajaExpress'),
+                    btnAbrir = document.getElementById('btnAbrirCerrarCaja'),
+                    btnCancelar = document.getElementById('btnCancelarCerrarCajaExpress'),
+                    form = document.getElementById('formCerrarCajaExpress'),
+                    btnConfirmar = document.getElementById('btnConfirmarCerrarCajaExpress');
+                if (!modal || !fondoModal || !form) return;
 
-                    <details class="bloque contador-en-cierre" open>
-                        <summary><?= icono('calculadora') ?> Contador de billetes y monedas</summary>
-                        <div class="bloque-cuerpo">
-                            <?php $contadorParaCierre = true; require __DIR__ . '/../partials/contador_caja.php'; ?>
-                        </div>
-                    </details>
+                function abrir() {
+                    form.reset();
+                    btnConfirmar.disabled = false;
+                    fondoModal.hidden = false;
+                    modal.hidden = false;
+                }
+                function cerrar() {
+                    fondoModal.hidden = true;
+                    modal.hidden = true;
+                }
+                if (btnAbrir) btnAbrir.addEventListener('click', abrir);
+                btnCancelar.addEventListener('click', cerrar);
+                fondoModal.addEventListener('click', cerrar);
+                document.addEventListener('keydown', function (ev) {
+                    if (ev.key === 'Escape' && !modal.hidden) cerrar();
+                });
+                form.addEventListener('submit', function (ev) {
+                    if (!confirm('¿Cerrar la caja? No podrás seguir vendiendo en este turno.')) {
+                        ev.preventDefault();
+                        return;
+                    }
+                    btnConfirmar.disabled = true;
+                });
+            })();
+            </script>
+            <?php elseif ($enEspera <= 0): ?>
+            <!-- ====== Cerrar caja física (pop-up amplio: dos métodos de
+                 ingreso de efectivo — contador de billetes/monedas (por
+                 defecto) o monto manual — con diferencia en vivo en los
+                 dos. 2026-12-05: se quitó "Usar este total" (el contador
+                 ahora sincroniza solo el campo oculto "Efectivo contado",
+                 ver recontarCierreCaja() en el partial) y "Efectivo
+                 esperado" se movió a quedar junto al "Total general en
+                 caja", los dos en el mismo azul. ====== -->
+            <div class="modal-fondo" id="cerrarCajaFondo" hidden></div>
+            <section class="modal-confirmar modal-confirmar-xl" id="modalCerrarCaja" hidden aria-label="Cerrar caja">
+                <div class="modal-confirmar-icono"><?= icono('caja') ?></div>
+                <h2>Cerrar caja</h2>
+                <p class="modal-confirmar-ayuda">
+                    Cuenta el efectivo que hay en el cajón y escríbelo. El sistema lo comparará
+                    con lo esperado y te mostrará si falta o sobra.
+                </p>
 
-                    <form method="post" class="filtros cerrar-form"
-                          onsubmit="return confirm('¿Cerrar la caja? No podrás seguir vendiendo en este turno.')">
-                        <?= campo_csrf() ?>
-                        <input type="hidden" name="accion" value="cerrar">
-                        <div class="campo">
+                <div class="metodo-cierre">
+                    <button type="button" class="btn-metodo activo" id="btnMetodoContador">Contar billetes y monedas</button>
+                    <button type="button" class="btn-metodo" id="btnMetodoManual">Ingresar monto manualmente</button>
+                </div>
+
+                <div id="bloqueContador">
+                    <div class="contador-en-cierre">
+                        <?php
+                            $contadorParaCierre = true;
+                            $contadorDespuesTotal =
+                                '<div class="stat-destacado-solo stat-destacado-solo-xl t-verde tras-total">'
+                                . '<span class="stat-label">Efectivo esperado en el cajón</span>'
+                                . '<span class="stat-valor">' . (clp($resumen['efectivo_esperado']) ?: '$0') . '</span>'
+                                . '</div>';
+                            require __DIR__ . '/../partials/contador_caja.php';
+                        ?>
+                    </div>
+                </div>
+
+                <div class="cierre-manual" id="bloqueManual" hidden>
+                    <div class="stat-destacado-solo stat-destacado-solo-xl t-verde">
+                        <span class="stat-label">Efectivo esperado en el cajón</span>
+                        <span class="stat-valor"><?= clp($resumen['efectivo_esperado']) ?: '$0' ?></span>
+                    </div>
+                </div>
+
+                <form method="post" class="cerrar-form" id="formCerrarCaja">
+                    <?= campo_csrf() ?>
+                    <input type="hidden" name="accion" value="cerrar">
+                    <div class="filtros">
+                        <div class="campo" id="campoEfectivoContado" hidden>
                             <label>Efectivo contado</label>
                             <input type="text" name="efectivo_contado" id="efectivoContado" placeholder="0"
-                                   inputmode="numeric" required autofocus>
+                                   inputmode="numeric" required>
                         </div>
                         <div class="campo" style="flex:1 1 220px">
                             <label>Nota (opcional)</label>
                             <input type="text" name="nota" placeholder="Observaciones del turno" style="width:100%">
                         </div>
-                        <div class="campo">
-                            <label>&nbsp;</label>
-                            <button class="btn rojo btn-grande" type="submit">Cerrar caja</button>
-                        </div>
-                    </form>
-                <?php endif; ?>
-            </div>
+                    </div>
+                    <p class="dif-preview-linea" id="difPreviewLinea" hidden>
+                        Diferencia: <span class="dif" id="difPreviewValor">—</span>
+                    </p>
+                    <div class="modal-confirmar-btns">
+                        <button type="button" class="btn gris" id="btnCancelarCerrarCaja">Cancelar</button>
+                        <button type="submit" class="btn rojo btn-grande" id="btnConfirmarCerrarCaja">Cerrar caja</button>
+                    </div>
+                </form>
+            </section>
+
+            <!-- ====== Confirmación final (pop-up propio, reemplaza el
+                 confirm() nativo del navegador, 2026-12-05): mismo lenguaje
+                 visual que "Confirmar apertura de caja", con el resumen de
+                 lo que se va a cerrar. Cancelar vuelve al modal de arriba
+                 sin tocar nada de lo ya ingresado (ni el contador ni el
+                 monto manual se resetean). ====== -->
+            <div class="modal-fondo" id="confirmarCerrarCajaFondo" hidden></div>
+            <section class="modal-confirmar" id="confirmarCerrarCaja" hidden aria-label="Confirmar cierre de caja">
+                <div class="modal-confirmar-icono rojo"><?= icono('caja') ?></div>
+                <h2>¿CONFIRMAR CIERRE DE CAJA?</h2>
+                <p class="modal-confirmar-ayuda">
+                    Una vez cerrada la caja, el turno termina y no podrás seguir vendiendo en él.
+                </p>
+                <dl class="modal-confirmar-datos">
+                    <div><dt>Efectivo contado</dt><dd id="confCierreContado">—</dd></div>
+                    <div><dt>Efectivo esperado</dt><dd id="confCierreEsperado">—</dd></div>
+                    <div><dt>Diferencia</dt><dd><span class="dif" id="confCierreDiferencia">—</span></dd></div>
+                </dl>
+                <div class="modal-confirmar-btns">
+                    <button type="button" class="btn gris" id="btnCancelarConfirmarCierre">Cancelar</button>
+                    <button type="button" class="btn rojo" id="btnConfirmarConfirmarCierre">Confirmar cierre</button>
+                </div>
+            </section>
+            <script>
+            (function () {
+                var fondoModal = document.getElementById('cerrarCajaFondo'),
+                    modal = document.getElementById('modalCerrarCaja'),
+                    btnAbrir = document.getElementById('btnAbrirCerrarCaja'),
+                    btnCancelar = document.getElementById('btnCancelarCerrarCaja'),
+                    form = document.getElementById('formCerrarCaja'),
+                    campoContado = document.getElementById('efectivoContado'),
+                    campoContadoWrap = document.getElementById('campoEfectivoContado'),
+                    bloqueContador = document.getElementById('bloqueContador'),
+                    bloqueManual = document.getElementById('bloqueManual'),
+                    btnMetodoContador = document.getElementById('btnMetodoContador'),
+                    btnMetodoManual = document.getElementById('btnMetodoManual'),
+                    difLinea = document.getElementById('difPreviewLinea'),
+                    difValor = document.getElementById('difPreviewValor'),
+                    btnConfirmar = document.getElementById('btnConfirmarCerrarCaja'),
+                    confFondo = document.getElementById('confirmarCerrarCajaFondo'),
+                    confModal = document.getElementById('confirmarCerrarCaja'),
+                    confContado = document.getElementById('confCierreContado'),
+                    confEsperado = document.getElementById('confCierreEsperado'),
+                    confDiferencia = document.getElementById('confCierreDiferencia'),
+                    btnCancelarConfirmacion = document.getElementById('btnCancelarConfirmarCierre'),
+                    btnConfirmarConfirmacion = document.getElementById('btnConfirmarConfirmarCierre');
+                if (!modal || !fondoModal || !form) return;
+
+                // Solo para la previsualización en vivo: el servidor vuelve a
+                // calcular esperado y diferencia desde cero al confirmar
+                // (resumen_caja() fresco en lib/pos.php), nunca confía en esto.
+                var efectivoEsperado = <?= json_encode((float)($resumen['efectivo_esperado'] ?? 0)) ?>;
+
+                function numero(v) {
+                    var n = parseInt(String(v).replace(/[^\d]/g, ''), 10);
+                    return isNaN(n) ? 0 : n;
+                }
+                function fmt(n) {
+                    n = Math.round(Math.abs(n));
+                    return n.toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+                }
+                function actualizarDiferencia() {
+                    if (campoContado.value === '') { difLinea.hidden = true; return; }
+                    var diferencia = numero(campoContado.value) - efectivoEsperado;
+                    difValor.className = 'dif ' + (diferencia === 0 ? 'dif-ok' : (diferencia > 0 ? 'dif-sobra' : 'dif-falta'));
+                    difValor.textContent = diferencia === 0 ? 'Cuadró'
+                        : ((diferencia > 0 ? 'Sobra $' : 'Falta $') + fmt(diferencia));
+                    difLinea.hidden = false;
+                }
+                campoContado.addEventListener('input', actualizarDiferencia);
+
+                // Dos métodos, el contador es el predeterminado. El campo real
+                // "efectivo_contado" que viaja al servidor es el mismo en los
+                // dos casos (nunca hay dos campos pidiendo lo mismo): en el
+                // contador queda oculto y de solo lectura, sincronizado solo
+                // por el partial (ver recontarCierreCaja()); en manual se
+                // muestra vacío para que la vendedora lo escriba — nunca se
+                // copia el efectivo esperado ahí.
+                function activarMetodo(manual) {
+                    campoContado.readOnly = !manual;
+                    campoContadoWrap.hidden = !manual;
+                    bloqueManual.hidden = !manual;
+                    bloqueContador.hidden = manual;
+                    btnMetodoManual.classList.toggle('activo', manual);
+                    btnMetodoContador.classList.toggle('activo', !manual);
+                    if (manual) {
+                        campoContado.value = '';
+                        actualizarDiferencia();
+                        campoContado.focus();
+                    } else {
+                        if (window.recontarCierreCaja) window.recontarCierreCaja();
+                        var primerBillete = document.getElementById('b20000');
+                        if (primerBillete) primerBillete.focus();
+                    }
+                }
+                btnMetodoContador.addEventListener('click', function () { activarMetodo(false); });
+                btnMetodoManual.addEventListener('click', function () { activarMetodo(true); });
+
+                function abrir() {
+                    form.reset();
+                    form.dataset.confirmado = '';
+                    btnConfirmar.disabled = false;
+                    activarMetodo(false);
+                    fondoModal.hidden = false;
+                    modal.hidden = false;
+                }
+                function cerrar() {
+                    fondoModal.hidden = true;
+                    modal.hidden = true;
+                }
+                if (btnAbrir) btnAbrir.addEventListener('click', abrir);
+                btnCancelar.addEventListener('click', cerrar);
+                fondoModal.addEventListener('click', cerrar);
+                document.addEventListener('keydown', function (ev) {
+                    if (ev.key !== 'Escape') return;
+                    if (!confModal.hidden) { cerrarConfirmacion(); return; }
+                    if (!modal.hidden) cerrar();
+                });
+
+                // Pop-up propio en vez del confirm() nativo: muestra el
+                // resumen de lo que se va a cerrar (mismo lenguaje visual que
+                // "Confirmar apertura de caja"). Al cancelar, vuelve al modal
+                // de arriba sin tocar nada de lo ya ingresado — ni el
+                // contador ni el campo manual se resetean.
+                function abrirConfirmacion() {
+                    confContado.textContent = '$' + fmt(numero(campoContado.value));
+                    confEsperado.textContent = '$' + fmt(efectivoEsperado);
+                    var diferencia = numero(campoContado.value) - efectivoEsperado;
+                    confDiferencia.className = 'dif ' + (diferencia === 0 ? 'dif-ok' : (diferencia > 0 ? 'dif-sobra' : 'dif-falta'));
+                    confDiferencia.textContent = diferencia === 0 ? 'Cuadró'
+                        : ((diferencia > 0 ? 'Sobra $' : 'Falta $') + fmt(diferencia));
+                    confFondo.hidden = false;
+                    confModal.hidden = false;
+                }
+                function cerrarConfirmacion() {
+                    confFondo.hidden = true;
+                    confModal.hidden = true;
+                }
+                btnCancelarConfirmacion.addEventListener('click', cerrarConfirmacion);
+                confFondo.addEventListener('click', cerrarConfirmacion);
+                btnConfirmarConfirmacion.addEventListener('click', function () {
+                    form.dataset.confirmado = '1';
+                    btnConfirmar.disabled = true;
+                    cerrarConfirmacion();
+                    form.requestSubmit ? form.requestSubmit() : form.submit();
+                });
+
+                form.addEventListener('submit', function (ev) {
+                    if (form.dataset.confirmado === '1') return;
+                    ev.preventDefault();
+                    abrirConfirmacion();
+                });
+            })();
+            </script>
+            <?php endif; ?>
         <?php endif; ?>
 
         <?php if ($esAdmin && count($otrasAbiertas) > ($sesion ? 1 : 0)): ?>

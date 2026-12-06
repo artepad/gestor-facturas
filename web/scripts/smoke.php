@@ -29,7 +29,7 @@ $base = $argv[1] ?? 'http://localhost/minimark';
 $rutas = [
     'home.php', 'panel_facturas.php', 'fiados.php', 'ingresos.php', 'gastos.php',
     'gasto_form.php', 'productos.php',
-    'herramientas.php', 'negocios.php', 'usuarios.php',
+    'herramientas.php', 'negocios.php', 'usuarios.php', 'avisos.php', 'aviso_form.php',
     'caja.php', 'pos.php', 'inventario.php', 'compras.php', 'proveedores.php', 'promociones.php',
     'historial_productos.php', 'herramienta_unificar_productos.php', 'producto_exportar.php',
     'categorias_productos.php',

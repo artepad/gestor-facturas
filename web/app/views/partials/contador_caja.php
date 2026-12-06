@@ -11,12 +11,19 @@
  * $100 = 0,00757 kg · $50 = 0,007 kg · $10 = 0,0035 kg.
  * cantidad = round(peso_total / peso_unitario).
  *
- * Variable opcional: $contadorParaCierre (bool). En true (embebido en Cerrar
- * caja) agrega el botón "Usar este total", que llena el campo
- * #efectivoContado de afuera con lo que vaya calculando acá — la vendedora
- * puede seguir corrigiéndolo a mano después si contó algo distinto.
+ * Variables opcionales:
+ * - $contadorParaCierre (bool). En true (embebido en Cerrar caja) el total
+ *   calculado acá sincroniza solo, en cada recálculo, el campo
+ *   #efectivoContado de afuera (sin botón: ver recontarCierreCaja() más
+ *   abajo, que el modal de caja/index.php usa para resincronizar al volver
+ *   a este método después de "Ingresar monto manualmente").
+ * - $contadorDespuesTotal (string HTML, opcional). Si viene, se imprime tal
+ *   cual justo debajo de "Total general en caja" y antes de "Limpiar
+ *   todo" — así el llamador puede mostrar ahí "Efectivo esperado" sin que
+ *   este partial necesite saber nada de esperado/diferencia.
  */
 $contadorParaCierre = $contadorParaCierre ?? false;
+$contadorDespuesTotal = $contadorDespuesTotal ?? '';
 
 $billetes = [20000, 10000, 5000, 2000, 1000];
 $colores  = [20000 => '#e8590c', 10000 => '#1565c0', 5000 => '#e63946',
@@ -93,11 +100,12 @@ $monedasPeso = [100 => 0.00757, 50 => 0.007, 10 => 0.0035];   // kilos por moned
         <div class="caja-total-valor" id="totalGeneral">$0</div>
     </div>
 
+    <?php if ($contadorDespuesTotal !== ''): ?>
+        <?= $contadorDespuesTotal ?>
+    <?php endif; ?>
+
     <div class="acciones-rapidas bloque-sep">
         <button class="btn gris" type="button" id="btnLimpiar">Limpiar todo</button>
-        <?php if ($contadorParaCierre): ?>
-            <button class="btn verde" type="button" id="btnUsarTotalContador">Usar este total</button>
-        <?php endif; ?>
     </div>
 </div>
 
@@ -122,6 +130,8 @@ $monedasPeso = [100 => 0.00757, 50 => 0.007, 10 => 0.0035];   // kilos por moned
     function set(id, t) { var e = document.getElementById(id); if (e) e.textContent = t; }
     function val(id) { var e = document.getElementById(id); return e ? e.value : ''; }
 
+    function sincronizarExterno() {}   // no-op por defecto (pantalla independiente de Herramientas)
+
     function recalcular() {
       var totBill = 0;
       bills.forEach(function (d) {
@@ -140,6 +150,7 @@ $monedasPeso = [100 => 0.00757, 50 => 0.007, 10 => 0.0035];   // kilos por moned
       set('totalCoins', '$' + fmt(totMon));
       totalActual = totBill + totMon;
       set('totalGeneral', '$' + fmt(totalActual));
+      sincronizarExterno();
     }
 
     // Billetes: solo recalcular
@@ -193,24 +204,23 @@ $monedasPeso = [100 => 0.00757, 50 => 0.007, 10 => 0.0035];   // kilos por moned
       });
     });
 
-    recalcular();
-
     <?php if ($contadorParaCierre): ?>
-    // Lleva el total calculado al campo de cierre de caja (afuera de este
-    // partial). La vendedora puede seguir corrigiéndolo a mano si cuenta
-    // algo distinto al final.
-    var btnUsar = document.getElementById('btnUsarTotalContador');
-    if (btnUsar) {
-      btnUsar.addEventListener('click', function () {
-        var campo = document.getElementById('efectivoContado');
-        if (!campo) return;
-        campo.value = fmt(totalActual);
-        campo.dispatchEvent(new Event('input'));
-        campo.focus();
-      });
-    }
+    // Dentro del cierre de caja: el campo "Efectivo contado" de afuera se
+    // llena solo con lo que va calculando el contador (ya no hace falta un
+    // botón "Usar este total" ni que la vendedora copie nada a mano).
+    // recontarCierreCaja() queda expuesta para que el modal de caja/index.php
+    // la llame al volver a este método después de "Ingresar monto manualmente".
+    sincronizarExterno = function () {
+      var campo = document.getElementById('efectivoContado');
+      if (!campo) return;
+      campo.value = fmt(totalActual);
+      campo.dispatchEvent(new Event('input'));
+    };
+    window.recontarCierreCaja = recalcular;
     <?php else: ?>
     enfocar(0);   // en la pantalla propia (Herramientas), el cursor parte solo
     <?php endif; ?>
+
+    recalcular();
   })();
 </script>

@@ -41,7 +41,23 @@ final class Venta
     public static function detalle(int $negocioId, int $ventaId): ?array
     {
         self::cargar();
-        return \venta_detalle(Database::pdo(), $negocioId, $ventaId);
+        $pdo = Database::pdo();
+        $v = \venta_detalle($pdo, $negocioId, $ventaId);
+        if ($v === null) return null;
+
+        // Solo lectura, para mostrar a quién se le fió ("Fiado (Juan Pérez)").
+        // ventas.cliente_id solo se guarda cuando hubo parte a crédito.
+        $v['cliente_nombre'] = null;
+        if (!empty($v['cliente_id'])) {
+            $st = $pdo->prepare(
+                "SELECT TRIM(CONCAT(nombre, ' ', COALESCE(apellido, ''))) AS nombre
+                   FROM clientes WHERE id = ? AND negocio_id = ?"
+            );
+            $st->execute([(int)$v['cliente_id'], $negocioId]);
+            $nombre = $st->fetchColumn();
+            $v['cliente_nombre'] = $nombre !== false && $nombre !== '' ? (string)$nombre : null;
+        }
+        return $v;
     }
 
     // ---------- Corte 2b: lo que necesita pos_api.php ----------
@@ -91,10 +107,10 @@ final class Venta
         return \devolver_articulo_venta(Database::pdo(), $usuario, $itemId);
     }
 
-    public static function guardarEspera(array $usuario, array $sesion, array $items, string $etiqueta, float $total): array
+    public static function guardarEspera(array $usuario, array $sesion, array $items, string $etiqueta, float $total, ?string $uuid = null, ?int $orden = null): array
     {
         self::cargar();
-        return \guardar_espera(Database::pdo(), $usuario, $sesion, $items, $etiqueta, $total);
+        return \guardar_espera(Database::pdo(), $usuario, $sesion, $items, $etiqueta, $total, $uuid, $orden);
     }
 
     public static function tomarEspera(int $sesionId, int $esperaId): array

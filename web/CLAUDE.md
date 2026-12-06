@@ -1979,7 +1979,11 @@ incluido el modo kiosco) y `docs/MIGRACION_POS.md` (el cambio desde Eleventa).
   dashboard, pensada para operarse **solo con el teclado** (el flujo real del
   usuario en Eleventa era `escanear → F12 → F2`). Atajos: `Ctrl+P` producto común,
   `F10` buscar, `F7`/`F8` efectivo, `F9` pago de cuenta, `Supr` borrar línea,
-  `F6` pendiente, `F12` (o `+` del numérico) cobrar. `F12` y `F1` los reserva el
+  `F6` pendiente, `F12` cobrar, `↑`/`↓` mueven la selección (la tabla se
+  desplaza sola, `mostrarFilaSel()`), `+`/`-` (principal y numérico) suman/restan
+  1 a la cantidad de la línea seleccionada (`cambiarCantidad()`, mínimo 1, solo
+  si no hay modal/PIN/campo con foco; el campo de código cuenta solo si está
+  vacío; el `+` del numérico YA NO cobra). `F12` y `F1` los reserva el
   navegador: por eso la caja se abre en **modo kiosco**.
 - **`ventas` / `venta_items` / `venta_pagos`** — una venta con sus líneas y sus
   pagos. Varias filas en `venta_pagos` = **pago mixto**. `uuid` es la clave de
@@ -2018,7 +2022,16 @@ incluido el modo kiosco) y `docs/MIGRACION_POS.md` (el cambio desde Eleventa).
   pago, el detalle de artículos y, abajo, **Devolver artículo seleccionado** y
   **Cancelar venta** (este último reutiliza el `anular_venta()` de siempre, sin
   cambios). Ambos botones respetan la misma regla que anular: si la caja de esa
-  venta ya está cerrada, quedan deshabilitados con una explicación. **Devolver
+  venta ya está cerrada (o la venta está anulada), **no se muestran** (antes
+  quedaban deshabilitados — cambio solo de presentación, 2026-12-05; la regla
+  real sigue en el servidor) y en su lugar aparece un aviso "Caja cerrada" con
+  la explicación. El panel derecho tiene cabecera/total/acciones fijos y solo
+  la tabla de artículos scrollea (`.vd-items`); el modal mide `min(1130px, 96vw)`
+  y el selector de día vive en su cabecera. La forma de pago lleva color por
+  medio (`.vd-chip-medio.medio-*`): tarjeta amarillo tipo Mercado Pago, fiado
+  morado `#8e44ad` (el de Fiados) y mixto gris pizarra; en fiado el chip dice
+  "Fiado (Nombre)" con el cliente de `ventas.cliente_id`, que `Venta::detalle()`
+  consulta aparte (solo lectura) y `venta_detalle` entrega como `cliente`. **Devolver
   artículo** (`devolver_articulo_venta()`) es nuevo: resta ese producto del
   total/stock y deja la venta parcial, pero **solo si la venta tuvo un único
   medio de pago** (si fue mixta o repartida, no hay forma no ambigua de decidir

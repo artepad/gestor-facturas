@@ -102,8 +102,12 @@ final class CajaController extends BaseController
                 . ($tipo === 'express' ? ' (Express, sin efectivo)' : ' con fondo ' . \clp($fondo)));
         } catch (\Throwable $e) {
             Session::flash('error', $e->getMessage());
+            \redirigir('caja.php');
         }
-        \redirigir('caja.php');
+        // Apertura exitosa: directo a vender, en vez de volver a esta pantalla
+        // (antes rebotaba a caja.php, que mostraba de entrada el panel de
+        // cierre — confuso justo después de abrir).
+        \redirigir('pos.php');
     }
 
     public function movimiento(array $parametros = []): void

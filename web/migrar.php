@@ -438,6 +438,7 @@ $tablasPos = [
         caja_sesion_id INT NULL,
         usuario_id INT NULL,
         numero INT NULL,
+        orden INT NOT NULL DEFAULT 0,
         etiqueta VARCHAR(80) NULL,
         items TEXT NOT NULL,
         total_estimado DECIMAL(14,2) NULL,
@@ -1109,5 +1110,54 @@ agregar_columna($pdo, 'producto_unificacion_items', 'proveedores_nuevos',  "VARC
 agregar_columna($pdo, 'producto_unificacion_items', 'activo_a',            "TINYINT(1) NULL");
 agregar_columna($pdo, 'producto_unificacion_items', 'activo_b',            "TINYINT(1) NULL");
 agregar_columna($pdo, 'producto_unificacion_items', 'activo_final',        "TINYINT(1) NULL");
+
+echo "\n[Ventas pendientes: posicion fija de pestaña (como un navegador)]\n";
+// Antes el ticket activo siempre se dibujaba primero y al retomar uno
+// pendiente este pasaba al frente -- las demas pestañas parecian
+// reordenarse. Ahora cada pestaña (activa o pendiente) guarda su propio
+// lugar fijo, igual que un navegador: cambiar de pestaña activa solo
+// cambia el estilo, nunca la posicion.
+agregar_columna($pdo, 'ventas_espera', 'orden', "INT NOT NULL DEFAULT 0 AFTER numero");
+
+echo "\n[Recordatorios y avisos]\n";
+// Franja que aparece sola en el POS para avisos de administracion: inmediatos,
+// programados a una fecha/hora o recurrentes por dia de semana (con varios
+// horarios por aviso). Ver web/CLAUDE.md, modulo Avisos.
+$pdo->exec("CREATE TABLE IF NOT EXISTS avisos (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    titulo VARCHAR(120) NOT NULL,
+    mensaje VARCHAR(500) NOT NULL,
+    color VARCHAR(10) NOT NULL DEFAULT 'amarillo',
+    tipo_envio VARCHAR(12) NOT NULL,
+    fecha_hora DATETIME NULL,
+    duracion_min INT NOT NULL DEFAULT 5,
+    fecha_desde DATE NULL,
+    fecha_hasta DATE NULL,
+    activo TINYINT(1) NOT NULL DEFAULT 1,
+    creado_por INT NULL,
+    creado_en TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    actualizado_por INT NULL,
+    actualizado_en TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    FOREIGN KEY (creado_por) REFERENCES usuarios(id) ON DELETE SET NULL,
+    FOREIGN KEY (actualizado_por) REFERENCES usuarios(id) ON DELETE SET NULL
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+echo "  ~ tabla avisos lista\n";
+$pdo->exec("CREATE TABLE IF NOT EXISTS aviso_horarios (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    aviso_id INT NOT NULL,
+    dia_semana TINYINT NOT NULL,
+    hora_inicio TIME NOT NULL,
+    FOREIGN KEY (aviso_id) REFERENCES avisos(id) ON DELETE CASCADE,
+    INDEX idx_horario_dia (dia_semana, hora_inicio)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+echo "  ~ tabla aviso_horarios lista\n";
+$pdo->exec("CREATE TABLE IF NOT EXISTS aviso_negocio (
+    aviso_id INT NOT NULL,
+    negocio_id INT NOT NULL,
+    PRIMARY KEY (aviso_id, negocio_id),
+    FOREIGN KEY (aviso_id) REFERENCES avisos(id) ON DELETE CASCADE,
+    FOREIGN KEY (negocio_id) REFERENCES negocios(id) ON DELETE CASCADE
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+echo "  ~ tabla aviso_negocio lista\n";
 
 echo "\nListo. Migraciones aplicadas.\n";

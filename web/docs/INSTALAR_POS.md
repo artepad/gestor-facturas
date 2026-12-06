@@ -15,8 +15,8 @@ En un navegador normal, **F12 abre las herramientas de programador** y **F1 la
 ayuda**. Son atajos que Chrome se reserva y una página web no puede
 desactivar — justo las dos teclas más usadas al cobrar.
 
-El **modo kiosco** las libera. Sin esto, hay que cobrar con el botón verde o con
-el **`+` del teclado numérico** (que siempre funciona, como respaldo).
+El **modo kiosco** las libera. Sin esto, hay que cobrar con el botón verde (el
+`+` del teclado numérico ya no cobra: ahora suma cantidad).
 
 ---
 
@@ -85,7 +85,8 @@ del navegador**. Para liberarla hace falta el modo kiosco del Paso 1.
 | `F9` | Pago de cuenta (convenio: Mercado Pago u otro) |
 | `Supr` | Borrar la línea seleccionada (`↑` `↓` para moverse) |
 | `F6` | Dejar la venta en espera |
-| `F12` *o* `+` del numérico | Cobrar |
+| `+` / `-` *(principal o numérico)* | Sumar / restar 1 a la cantidad de la línea seleccionada (mínimo 1) |
+| `F12` | Cobrar |
 | `F2` *(en el cobro)* | Cobrar sin imprimir |
 | `Esc` | Cancelar |
 

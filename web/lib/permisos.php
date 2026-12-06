@@ -40,8 +40,11 @@
 // esa lista alimenta el selector de usuarios.php (personal de la casa), y un
 // representante no se crea ahi sino desde Compras -> Proveedores
 // (ComprasController), que es quien conoce a que proveedor pertenece.
+// 'avisos' (2026-12-06) = modulo "Recordatorios y avisos" del POS: enviar
+// avisos inmediatos/programados/recurrentes a uno o varios negocios. Solo
+// admin -- una vendedora nunca administra lo que ve en su propio POS.
 const PERMISOS = [
-    'admin'          => ['ventas', 'facturas', 'fiados', 'ingresos', 'gastos', 'productos', 'herramientas', 'negocios', 'usuarios'],
+    'admin'          => ['ventas', 'facturas', 'fiados', 'ingresos', 'gastos', 'productos', 'herramientas', 'negocios', 'usuarios', 'avisos'],
     'vendedor'       => ['ventas', 'facturas', 'fiados', 'productos', 'herramientas', 'gastos_registrar'],
     'representante'  => ['portal_proveedor'],
 ];

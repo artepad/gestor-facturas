@@ -311,6 +311,12 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh;
    comparte el espacio con él. */
 .panel-filtros-cab-fila { display: flex; align-items: center; gap: 10px; }
 .panel-filtros-cab-fila .panel-filtros-cab { width: auto; flex: 1; }
+/* Título + resumen juntos a la izquierda del encabezado plegable (Caja,
+   2026-12-04: "Entradas y salidas de efectivo" muestra cantidad y totales
+   incluso plegado) — el chevron sigue solo a la derecha gracias al
+   space-between que ya tiene .panel-filtros-cab. */
+.panel-filtros-cab-izq { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.panel-filtros-resumen { font-size: 13px; color: var(--texto-sec); font-weight: 500; }
 
 /* Compras → "Registrar mercadería recibida": separación entre los campos
    que quedan apilados debajo de la fila .filtros (Lo que llegó / Nota) —
@@ -1427,6 +1433,10 @@ th.col-num { text-align: right; }
 .dif.dif-ok    { color: var(--verde-ok); }
 .dif.dif-falta { color: var(--rojo); }
 .dif.dif-sobra { color: #e67e22; }
+/* Previsualización en vivo de la diferencia dentro del modal de cierre de
+   caja (2026-12-04) — mismas clases .dif-ok/.dif-falta/.dif-sobra de arriba,
+   calculadas en JS mientras se escribe el efectivo contado. */
+.dif-preview-linea { margin: 6px 0 0; font-size: 14px; color: var(--texto-sec); }
 
 /* Tablas de Caja: mismo patrón que el resto del sistema (acento de color del
    módulo + columna "identidad" en negrita). Turquesa, color de Ventas/POS. */
@@ -1463,6 +1473,13 @@ th.col-num { text-align: right; }
   display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 6px; }
 .stat-destacado-solo .stat-label { font-size: 13px; color: #1b7a4b; font-weight: 600; }
 .stat-destacado-solo .stat-valor { font-size: 30px; font-weight: 800; color: #1b7a4b; }
+/* Dentro del modal de cierre de caja (2026-12-04) el efectivo esperado es
+   el dato que más importa antes de contar, por eso lleva su propia caja
+   destacada — pero compacta (ver el ajuste de distribución vertical de
+   2026-12-04 más abajo, junto a .modal-confirmar-xl): el tamaño de letra
+   queda igual al de la página, no hacía falta agrandarlo más para que
+   siga siendo lo primero que se lee. */
+.stat-destacado-solo-xl { padding: 9px 16px; margin: 0 0 8px; }
 
 /* Resumen del turno: siempre 2 filas de 3 tarjetas parejas (el auto-fit
    genérico de .ingresos-stats las acomodaba en filas desiguales según el
@@ -1477,24 +1494,33 @@ th.col-num { text-align: right; }
   .panel-turno .ingresos-stats { grid-template-columns: 1fr; }
 }
 
-/* Cerrar caja: la prioridad de la pantalla — borde de color y más aire */
-.panel-cerrar { border: 1px solid var(--borde); border-left: 5px solid var(--rojo);
-  padding: 22px 24px; }
-.cerrar-cab { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
-.cerrar-cab-ic { display: inline-flex; color: var(--rojo); }
-.cerrar-cab-ic .ic { width: 22px; height: 22px; }
-.panel-cerrar h2 { margin: 0; font-size: 17px; text-transform: none;
-  letter-spacing: 0; color: var(--texto); font-weight: 700; }
+/* Cerrar caja: desde el rediseño de 2026-12-04 ya no es un panel en la
+   página (el botón de cabecera abre el modal de cierre) — .btn-grande
+   sigue en uso dentro de ese modal. */
 .btn-grande { padding: 12px 22px; font-size: 15px; }
-.cerrar-form { margin-top: 14px; }
+.cerrar-form { margin-top: 8px; }
 .mov-form { margin-top: 14px; }
 
-/* El contador embebido ocupa su propio desplegable (abierto por defecto)
-   dentro de Cerrar caja. Los paneles de billetes/monedas que trae el
-   partial quedan "planos" acá (sin borde propio) para no anidar tarjeta
-   dentro de tarjeta — en Herramientas, su pantalla propia, se ven con su
-   borde normal. */
-.contador-en-cierre { margin: 4px 0 18px; }
+/* El contador embebido vive dentro del modal de cierre de caja (física).
+   Los paneles de billetes/monedas que trae el partial quedan "planos" acá
+   (sin borde propio) para no anidar tarjeta dentro de tarjeta — en
+   Herramientas, su pantalla propia, se ven con su borde normal. Todo lo
+   de acá abajo es la misma distribución vertical compacta de
+   2026-12-04 (ver .modal-confirmar-xl): se achican paddings/márgenes y la
+   tipografía de apoyo (títulos, filas de tabla, total general) para que
+   el contador entero quepa sin scroll en una pantalla de computador,
+   dejando intactos los valores y el ancho. */
+.contador-en-cierre { margin: 4px 0 8px; }
+.contador-en-cierre .panel { padding: 8px 12px; }
+.contador-en-cierre .panel-titulo { margin: 0 0 4px; font-size: 13px; }
+.contador-en-cierre .tabla-caja th { padding: 3px 8px; }
+.contador-en-cierre .tabla-caja td { padding: 3px 8px; font-size: 13px; }
+.contador-en-cierre .tabla-caja input { padding: 4px 8px; }
+.contador-en-cierre .tabla-caja .fila-total td { padding-top: 5px; }
+.contador-en-cierre .bloque-sep { margin-top: 10px; }
+.contador-en-cierre .caja-total { padding: 8px 16px; }
+.contador-en-cierre .caja-total-valor { font-size: 26px; margin-top: 2px; }
+.contador-en-cierre .acciones-rapidas .btn { padding: 7px 14px; font-size: 13px; }
 .contador-en-cierre .panel { border: none; background: #f8f9fa; padding: 14px 16px; }
 .contador-en-cierre .caja-total { background: #fff; border: 1px solid var(--borde); }
 /* El mínimo de 330px de .caja-cols (pensado para la pantalla ancha de
@@ -1503,6 +1529,31 @@ th.col-num { text-align: right; }
    celular. Un mínimo más chico sigue permitiendo 2 columnas en desktop y
    se adapta sin desbordar en mobile. */
 .contador-en-cierre .caja-cols { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
+
+/* Cerrar caja — dos métodos de ingreso de efectivo (2026-12-05): el
+   contador de billetes/monedas (por defecto) o un monto escrito a mano,
+   para cuando no hubo ventas y no hace falta contar nada. Solo uno de los
+   dos bloques se ve a la vez; el campo real "efectivo_contado" que viaja
+   al servidor es el mismo en ambos casos — nunca dos campos pidiendo lo
+   mismo (ver activarMetodo() en caja/index.php). */
+.metodo-cierre { display: flex; gap: 8px; margin: 2px 0 10px; }
+.metodo-cierre .btn-metodo {
+  flex: 1; text-align: center; padding: 8px 10px; font-size: 13.5px;
+  font-weight: 600; border: 1px solid var(--borde); background: #f8f9fa;
+  color: var(--texto-sec); border-radius: 8px; cursor: pointer;
+}
+.metodo-cierre .btn-metodo.activo { background: var(--azul); border-color: var(--azul); color: #fff; }
+.cierre-manual { margin: 4px 0 10px; }
+
+/* "Efectivo esperado" se mantiene en verde (se probó en azul — el dueño
+   prefirió el verde de siempre, se entiende mejor) — ya no vive arriba de
+   todo el modal, se muestra junto al total (del contador, o solo cuando
+   se ingresa el monto a mano). .t-azul queda como variante disponible
+   (mismo criterio que .stat-card.t-azul) por si se necesita en otro lado. */
+.stat-destacado-solo.t-azul { background: #eaf3fb; border-color: #cfe3f7; }
+.stat-destacado-solo.t-azul .stat-label,
+.stat-destacado-solo.t-azul .stat-valor { color: var(--azul); }
+.stat-destacado-solo-xl.tras-total { margin-top: 8px; }
 
 /* ===== Historial de turnos: contraído por defecto (details.bloque) ===== */
 .chip-cuenta { background: var(--borde); color: var(--texto-sec); font-size: 11.5px;
@@ -1525,10 +1576,33 @@ th.col-num { text-align: right; }
 .pos-top { display: flex; justify-content: space-between; align-items: center;
   gap: 12px; padding: 8px 14px; background: #22313f; color: #fff; flex-wrap: wrap; }
 .pos-top-izq, .pos-top-der { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.pos-marca { display: inline-flex; align-items: center; gap: 7px; font-weight: 700; }
-.pos-marca .ic { width: 19px; height: 19px; }
-.pos-negocio { font-size: 13px; opacity: .8; }
-.pos-cajero { font-size: 13px; opacity: .8; }
+
+/* Marca del sistema, mismo peso tipográfico que el "Minimark" del dashboard
+   (lib/ui.php: .topbar h1) pero más chico para no ocupar espacio de más en
+   una barra pensada para operarse solo con teclado. */
+.pos-sistema { font-size: 16px; font-weight: 700; white-space: nowrap; }
+
+/* Nombre del módulo ("Venta"): ahora es secundario frente a la marca, con el
+   mismo patrón de separador que .topbar-sub en el resto de la plataforma. */
+.pos-marca { display: inline-flex; align-items: center; gap: 6px; font-weight: 600;
+  font-size: 13px; opacity: .75; padding-left: 10px;
+  border-left: 1px solid rgba(255,255,255,.25); white-space: nowrap; }
+.pos-marca .ic { width: 15px; height: 15px; }
+
+/* Negocio + caja: lo que la vendedora necesita identificar de un vistazo,
+   destacado como pastillas de color sobre el fondo oscuro de la barra. */
+.pos-identidad { display: inline-flex; align-items: center; gap: 7px;
+  padding-left: 10px; border-left: 1px solid rgba(255,255,255,.25); flex-wrap: wrap; }
+.pos-id-negocio, .pos-id-caja { display: inline-flex; align-items: center; gap: 5px;
+  background: rgba(13,148,136,.3); color: #a9ebdf; font-size: 12.5px; font-weight: 700;
+  padding: 4px 10px; border-radius: 20px; white-space: nowrap; }
+.pos-id-negocio .ic, .pos-id-caja .ic { width: 13px; height: 13px; }
+
+.pos-cajero { font-size: 13px; opacity: .85; display: inline-flex; align-items: center;
+  gap: 6px; white-space: nowrap; padding-left: 10px;
+  border-left: 1px solid rgba(255,255,255,.25); }
+.pos-cajero .ic { width: 15px; height: 15px; opacity: .7; }
+.pos-cajero b { color: #fff; }
 .pos-btn-top { background: rgba(255,255,255,.12); color: #fff; border: 0;
   border-radius: 7px; padding: 7px 12px; font-size: 13px; cursor: pointer;
   text-decoration: none; display: inline-flex; align-items: center; gap: 7px;
@@ -1551,8 +1625,10 @@ th.col-num { text-align: right; }
 .pos-cod:focus { outline: none; box-shadow: 0 0 0 3px rgba(21,101,192,.18); }
 
 /* --- Barra de atajos --- */
-.pos-acciones { display: flex; gap: 6px; padding: 8px 14px; background: #fff;
+.pos-acciones { display: flex; justify-content: space-between; gap: 10px;
+  padding: 8px 14px; background: #fff;
   border-bottom: 1px solid var(--borde); overflow-x: auto; }
+.pos-acciones-grupo { display: flex; gap: 6px; }
 .pos-tecla { background: #f1f4f7; border: 1px solid var(--borde); border-radius: 7px;
   padding: 7px 11px; font-size: 12.5px; cursor: pointer; white-space: nowrap; }
 .pos-tecla b { color: var(--azul); margin-right: 4px; }
@@ -1587,7 +1663,7 @@ th.col-num { text-align: right; }
 .pos-ultima-datos b { color: var(--texto); }
 .pos-cuenta { flex: 1; font-size: 13px; color: var(--texto-sec); min-width: 140px; }
 .pos-total-caja { text-align: right; }
-.pos-total-lbl { display: block; font-size: 12px; color: var(--texto-sec); }
+.pos-total-lbl { display: block; font-size: 12px; color: var(--texto-sec); text-align: left; }
 .pos-total { font-size: 38px; font-weight: 800; line-height: 1; color: var(--azul); }
 .pos-cobrar { background: var(--verde-ok); color: #fff; border: 0; border-radius: 10px;
   padding: 16px 26px; font-size: 19px; font-weight: 700; cursor: pointer;
@@ -1691,20 +1767,18 @@ th.col-num { text-align: right; }
   /* Mismo problema en la barra superior: con todo lo que lleva (negocio,
      cajero, botones), a 375px de ancho se salía por poco. */
   .pos-top-der { flex-wrap: wrap; row-gap: 6px; }
-  .pos-negocio { display: none; }        /* ya se repite abajo, en pos-estado */
+  .pos-identidad { display: none; }      /* ya se repite abajo, en pos-estado */
 }
 
 /* --- Distribucion tipo Eleventa (mismos colores de la web) --------------
-   Franja de titulo del ticket, pestanas de tickets y pie en dos filas.
+   Pestanas de tickets y pie en dos filas.
    Sobrescribe reglas de la seccion anterior; va despues a proposito.       */
-
-/* Franja azul con el ticket en curso ("VENTA - Ticket 1" de Eleventa) */
-.pos-titulo { background: var(--azul); color: #fff; padding: 7px 14px;
-  font-size: 14px; font-weight: 700; letter-spacing: .2px; }
 
 /* Pestanas de tickets: el activo primero, luego los que estan en espera */
 .pos-tabs { display: flex; gap: 4px; padding: 8px 14px 0; background: #fff;
   overflow-x: auto; border-bottom: 1px solid var(--borde); }
+/* Mientras se aparca el carrito activo para abrir otro ticket (cambiandoTicket) */
+.pos-tabs.bloqueadas { pointer-events: none; opacity: .55; }
 .pos-tab { display: flex; align-items: center; gap: 9px; cursor: pointer;
   background: #eef1f4; border: 1px solid var(--borde); border-bottom: 0;
   border-radius: 8px 8px 0 0; padding: 8px 13px; font-size: 13px;
@@ -1733,6 +1807,15 @@ th.col-num { text-align: right; }
 .pos-btn-pie { background: #fff; border: 1px solid var(--borde); border-radius: 7px;
   padding: 8px 13px; font-size: 12.5px; cursor: pointer; white-space: nowrap; }
 .pos-btn-pie:hover { background: #eef1f4; }
+/* Historial de ventas: botón azul sólido con ícono, a la derecha de la barra */
+.pos-btn-pie.pos-btn-historial { display: inline-flex; align-items: center; gap: 8px;
+  margin-left: auto; min-height: 36px; padding: 8px 18px; border-radius: 8px;
+  background: var(--azul); border-color: var(--azul); color: #fff;
+  font-size: 13.5px; font-weight: 700; box-shadow: 0 2px 6px rgba(21,101,192,.3);
+  transition: background .15s, box-shadow .15s; }
+.pos-btn-pie.pos-btn-historial .ic { width: 18px; height: 18px; }
+.pos-btn-pie.pos-btn-historial:hover { background: var(--azul-osc); border-color: var(--azul-osc);
+  box-shadow: 0 3px 9px rgba(13,71,161,.35); }
 
 /* La ultima venta queda en una sola linea, como la barra inferior de Eleventa */
 .pos-ultima { display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
@@ -1745,7 +1828,6 @@ th.col-num { text-align: right; }
   padding: 2px 8px; font-size: 13px; }
 
 @media (max-width: 700px) {
-  .pos-titulo { font-size: 13px; }
   .pos-pie-fila2 { display: none; }   /* en el celular prima vender */
   .pos-tab .pt-nom { max-width: 110px; }
 }
@@ -1753,10 +1835,6 @@ th.col-num { text-align: right; }
 /* --- Afinado visual tipo Eleventa (paleta y tipografia de la web) -------
    Columnas de color en el carrito, botonera pareja y barra de estado.
    Va al final a proposito: ajusta reglas de los bloques anteriores.       */
-
-/* Franja de titulo con el degradado suave del original */
-.pos-titulo { background: linear-gradient(to bottom, var(--azul), #1b74d8);
-  border-bottom: 1px solid rgba(0,0,0,.12); }
 
 /* Fila del codigo: el boton no se estira, queda junto al campo */
 .pos-barra { padding: 9px 14px; }
@@ -1784,16 +1862,33 @@ th.col-num { text-align: right; }
 /* Codigo de barras -> azul claro | Importe -> verde claro */
 .pos-tabla .c-cod { width: 168px; background: #eaf3fb; }
 .pos-tabla .c-imp { width: 132px; background: #eafaf1; font-weight: 700; }
-.pos-tabla thead .c-cod { background: #34495e; }
+.pos-tabla thead .c-cod { background: #34495e; color: #fff; }
 .pos-tabla thead .c-imp { background: #2f6b52; }
 .pos-tabla .c-num { width: 108px; }
 /* La celda de importe lleva las dos clases: gana la mas especifica para que
    su ancho calce con la banda verde de fondo (ver .pos-main). */
 .pos-tabla .c-num.c-imp { width: 132px; }
+/* Subtotal centrado (cabecera y valores) */
+.pos-tabla .c-num.c-imp { text-align: center; }
+/* Filas del carrito ~20% mas bajas: solo se reduce el espacio vertical
+   (11px -> 6px arriba y abajo); el tamano del texto no cambia. */
+#tablaCarrito tbody td { padding-top: 6px; padding-bottom: 6px; }
+/* Cantidad (4ª columna) en negrita: es el dato que se ajusta con + y - */
+#tablaCarrito tbody td:nth-child(4) { font-weight: 700; }
+#tablaCarrito th:nth-child(4), #tablaCarrito td:nth-child(4) { text-align: center; }
 .pos-tabla td:nth-child(2) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* La fila seleccionada manda sobre el color de la columna */
 .pos-tabla tbody tr.sel td { background: #2c6fb5; color: #fff; }
-.pos-tabla tbody tr.sel .pos-x { color: #ffd9d4; }
+/* Papelera de quitar línea: icono rojo discreto centrado. En la fila azul va
+   sobre una pastilla clara para que el rojo se siga viendo. */
+.pos-x { display: inline-flex; align-items: center; justify-content: center;
+  width: 26px; height: 22px; padding: 0; vertical-align: middle; }
+.pos-x .ic { width: 15px; height: 15px; stroke-width: 2; }
+/* sin padding lateral en la celda: el botón (26px) no cabe en los 20px que
+   deja el padding de 10px dentro de los 40px de la columna y se corría a la derecha */
+#tablaCarrito td.c-x { padding-left: 0; padding-right: 0; }
+.pos-tabla tbody tr.sel .pos-x { color: var(--rojo); background: rgba(255,255,255,.92); }
+.pos-tabla tbody tr.sel .pos-x:hover { background: #fff; }
 .pos-tabla tbody tr:hover td { background: #eef5fb; }
 .pos-tabla tbody tr.sel:hover td { background: #2c6fb5; }
 
@@ -1810,8 +1905,18 @@ th.col-num { text-align: right; }
 
 /* --- Pie --- */
 .pos-pie-fila1 { background: #fff; gap: 18px; }
-.pos-cuenta { display: inline-flex; align-items: baseline; gap: 9px; flex: 1; }
-.pos-cuenta-n { font-size: 24px; font-weight: 800; color: var(--azul); }
+/* Contador de productos: ícono en cuadro azul claro + número grande + texto
+   en dos líneas, todo centrado en vertical */
+.pos-cuenta { display: inline-flex; align-items: center; gap: 12px; flex: 1; min-width: 0; }
+.pos-cuenta-ic { flex: none; width: 44px; height: 44px; border-radius: 12px; background: #eaf3fb;
+  border: 1px solid #cfe0f0; color: var(--azul); display: inline-flex; align-items: center;
+  justify-content: center; }
+.pos-cuenta-ic .ic { width: 22px; height: 22px; }
+.pos-cuenta-n { font-size: 34px; font-weight: 800; line-height: 1; color: var(--azul);
+  min-width: 1ch; font-variant-numeric: tabular-nums; }
+.pos-cuenta-txt { display: flex; flex-direction: column; line-height: 1.2; }
+.pos-cuenta-txt b { font-size: 14px; font-weight: 700; color: var(--texto); }
+.pos-cuenta-txt small { font-size: 12px; color: var(--texto-sec); }
 .pos-total-caja { background: #eaf3fb; border: 1px solid #cfe0f0; border-radius: 9px;
   padding: 8px 20px; min-width: 190px; }
 .pos-total { color: var(--azul); }
@@ -1824,18 +1929,39 @@ th.col-num { text-align: right; }
 .pu-dato b { font-size: 13.5px; }
 
 /* --- Barra de estado inferior --- */
-.pos-estado { display: flex; align-items: center; gap: 8px;
-  background: #fdfbe8; border-top: 1px solid #e6e2c4; color: #6b6547;
+.pos-estado { display: flex; align-items: center; gap: 10px;
+  background: #f3f4f6; border-top: 1px solid #e2e4e8; color: #5b6069;
   padding: 5px 14px; font-size: 12px; }
-.pos-estado .ic { width: 14px; height: 14px; }
-.pos-estado-der { margin-left: auto; color: #9a927a; }
+.pos-estado .ic { width: 13px; height: 13px; color: #8b93a1; flex-shrink: 0; }
+
+.pos-estado-msg { display: flex; align-items: center; gap: 7px; min-width: 0; overflow: hidden; }
+.pem-punto { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; background: #5b7fa6; }
+.pem-txt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pos-estado-msg.pem-ok    .pem-punto { background: #1e8449; }
+.pos-estado-msg.pem-ok    .pem-txt   { color: #1e8449; }
+.pos-estado-msg.pem-warn  .pem-punto { background: #c0780c; }
+.pos-estado-msg.pem-warn  .pem-txt   { color: #a9650c; }
+.pos-estado-msg.pem-error .pem-punto { background: #c0392b; }
+.pos-estado-msg.pem-error .pem-txt   { color: #c0392b; }
+
+.pos-estado-der { margin-left: auto; display: flex; align-items: center; gap: 16px; flex-shrink: 0; }
+.pos-estado-sync { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.pes-punto { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; background: #9aa1ab; }
+.pos-estado-sync.pes-ok   .pes-punto { background: #1e8449; }
+.pos-estado-sync.pes-off  .pes-punto { background: #c0392b; }
+.pos-estado-sync.pes-pend .pes-punto { background: #c0780c; }
+.pos-estado-sync.pes-sync .pes-punto { background: #1565c0; }
+.pos-estado-reloj { display: flex; align-items: center; gap: 5px;
+  font-variant-numeric: tabular-nums; white-space: nowrap; }
 
 @media (max-width: 700px) {
+  .pos-estado-reloj { display: none; }
   .pos-tabla { table-layout: auto; }
   .pos-tabla .c-cod, .pos-tabla .c-imp, .pos-tabla .c-num { width: auto; }
   .pos-main { background: #fff; }   /* sin anchos fijos, las bandas no calzan */
-  .pos-estado-der { display: none; }
-  .pos-cuenta-n { font-size: 20px; }
+  .pos-cuenta-n { font-size: 26px; }
+  .pos-cuenta-ic { width: 38px; height: 38px; }
+  .pos-cuenta-txt small { display: none; }
   .pos-total-caja { min-width: 0; padding: 6px 12px; }
 }
 
@@ -1969,56 +2095,84 @@ th.col-num { text-align: right; }
 
 /* ===== Ventas del día: listado + detalle con devolución parcial =====
    Tamaño FIJO (ni la cantidad de ventas ni la de artículos lo cambian): el
-   modal es una columna flex de alto fijo (h2 / layout / botón "Cerrar"), y
-   el contenido que se desborda scrollea ADENTRO de cada panel, nunca estira
-   el modal. Referencia visual: la ventana de historial de Eleventa (tabla
-   oscura arriba, fila seleccionada en azul, panel de detalle a la derecha),
-   adaptada a los colores y componentes que ya usa el resto de este POS. */
+   modal es una columna flex de alto fijo (cabecera / layout / botón "Cerrar"),
+   y el contenido que se desborda scrollea ADENTRO de cada panel, nunca estira
+   el modal. En el panel derecho solo la tabla de artículos scrollea: el folio,
+   vendedor/forma de pago, total, acciones y avisos quedan siempre a la vista.
+   Referencia visual: la ventana de historial de Eleventa (tabla oscura arriba,
+   fila seleccionada en azul, panel de detalle a la derecha), adaptada a los
+   colores y componentes que ya usa el resto de este POS. */
 .pos-modal-ventasdia {
-  width: min(980px, 96vw); height: min(640px, 86vh);
-  display: flex; flex-direction: column; overflow: hidden;
+  width: min(1130px, 96vw); height: min(660px, 90vh);
+  display: flex; flex-direction: column; overflow: hidden; padding: 20px 24px 18px;
 }
-.pos-modal-ventasdia h2 { flex: none; }
-.ventasdia-layout {
-  display: flex; gap: 22px; margin-top: 6px; flex: 1; min-height: 0;
-}
-.ventasdia-izq { flex: 1 1 52%; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 12px; }
-.ventasdia-tabla-wrap { flex: 1; min-height: 0; overflow: auto; border-radius: 8px; }
-.ventasdia-izq .pos-tabla { table-layout: fixed; }
-.ventasdia-izq .pos-tabla th:first-child,
-.ventasdia-izq .pos-tabla td:first-child { width: 30%; }
-.ventasdia-izq .pos-tabla th:last-child,
-.ventasdia-izq .pos-tabla td:last-child,
-.ventasdia-izq .pos-tabla th:nth-child(3),
-.ventasdia-izq .pos-tabla td:nth-child(3) { width: 15%; }
-.ventasdia-izq .pos-tabla td { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ventasdia-izq .pos-tabla tbody tr { cursor: pointer; }
-.ventasdia-fecha { flex: none; display: flex; align-items: center; gap: 9px; }
-.ventasdia-fecha label { font-size: 13px; font-weight: 600; color: var(--texto-sec); }
-.ventasdia-fecha input[type=date] { font: inherit; padding: 7px 9px;
-  border: 1px solid var(--borde); border-radius: 6px; }
 
-.ventasdia-der-wrap {
-  flex: 1 1 48%; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden;
-  border-left: 1px solid var(--borde); padding-left: 22px;
+/* Cabecera: título + cantidad de ventas a la izquierda, selector de día a la derecha */
+.ventasdia-cabecera {
+  flex: none; display: flex; align-items: center; justify-content: space-between;
+  gap: 14px; flex-wrap: wrap; padding-bottom: 14px; margin-bottom: 16px;
+  border-bottom: 1px solid var(--borde);
 }
-.ventasdia-der { flex: 1; min-height: 0; overflow: auto; padding-right: 2px; }
-.ventasdia-der .pos-vacio { padding: 40px 10px; }
+.ventasdia-titulo { display: flex; align-items: center; gap: 12px; }
+.pos-modal-ventasdia .ventasdia-titulo h2 { margin: 0; font-size: 21px; }
+.ventasdia-cuenta { font-size: 12px; font-weight: 600; color: var(--azul);
+  background: #eaf2fd; border-radius: 999px; padding: 3px 11px; }
+.ventasdia-cuenta:empty { display: none; }
+.ventasdia-fecha { display: flex; align-items: center; gap: 9px; background: #f4f6f8;
+  border: 1px solid var(--borde); border-radius: 9px; padding: 5px 6px 5px 13px; }
+.ventasdia-fecha label { margin: 0; font-size: 12px; font-weight: 700; color: var(--texto-sec);
+  text-transform: uppercase; letter-spacing: .4px; }
+.ventasdia-fecha input[type=date] { font: inherit; font-size: 14px; padding: 6px 9px;
+  border: 1px solid var(--borde); border-radius: 6px; background: #fff; color: var(--texto); }
+.ventasdia-fecha input[type=date]:focus { outline: none; border-color: var(--azul);
+  box-shadow: 0 0 0 3px rgba(21,101,192,.12); }
+
+.ventasdia-layout {
+  display: flex; gap: 24px; flex: 1; min-height: 0;
+}
+
+/* Panel izquierdo: listado de ventas del día */
+.ventasdia-izq { flex: 1 1 53%; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.ventasdia-tabla-wrap { flex: 1; min-height: 0; overflow: auto; border-radius: 10px; }
+.ventasdia-izq .pos-tabla { table-layout: fixed; }
+/* Anchos en px para las columnas numéricas: así "Total" nunca se corta,
+   y el resto del ancho se reparte entre Folio y Vendedor. */
+.ventasdia-izq .pos-tabla .vd-c-folio { width: 23%; min-width: 118px; }
+.ventasdia-izq .pos-tabla .vd-c-art   { width: 62px; text-align: center; }
+.ventasdia-izq .pos-tabla .vd-c-tot   { width: 128px; padding-right: 16px; }
+.ventasdia-izq .pos-tabla td.vd-c-tot { font-weight: 700; color: var(--texto); }
+.ventasdia-izq .pos-tabla td.vd-c-folio { white-space: normal; font-weight: 600; }
+.ventasdia-izq .pos-tabla td.vd-c-vend { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ventasdia-izq .pos-tabla td.vd-c-art { color: var(--texto-sec); }
+.ventasdia-izq .pos-tabla tbody tr { cursor: pointer; }
+.ventasdia-izq .pos-tabla tbody tr.sel td.vd-c-art,
+.ventasdia-izq .pos-tabla tbody tr.sel td.vd-c-tot { color: #fff; }
+
+/* Panel derecho: detalle de la venta elegida */
+.ventasdia-der-wrap {
+  flex: 1 1 47%; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden;
+  border-left: 1px solid var(--borde); padding-left: 24px;
+}
+.ventasdia-der { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: auto; }
+.ventasdia-der .pos-vacio { padding: 40px 10px; margin: auto 0; }
+.vd-fijo-arriba, .vd-fijo-abajo { flex: none; }
+.vd-fijo-abajo { margin-top: 14px; }
 
 /* Cabecera del ticket: folio grande + estado a la derecha */
 .ventasdia-cab { display: flex; align-items: center; justify-content: space-between;
-  margin-bottom: 14px; }
-.ventasdia-cab h3 { margin: 0; font-size: 19px; }
+  margin-bottom: 12px; }
+.ventasdia-cab h3 { margin: 0; font-size: 20px; }
 .ventasdia-estado-anulada { background: #fdecea; color: var(--rojo); font-weight: 700;
   font-size: 11.5px; letter-spacing: .3px; padding: 4px 10px; border-radius: 20px; }
 
 /* Vendedor y forma de pago: los dos datos que hay que ver de un vistazo */
-.ventasdia-chips { display: flex; gap: 10px; margin-bottom: 16px; flex-wrap: wrap; }
-.vd-chip { flex: 1 1 140px; background: #f4f6f8; border-radius: 10px;
+.ventasdia-chips { display: flex; gap: 10px; margin-bottom: 14px; flex-wrap: wrap; }
+.vd-chip { flex: 1 1 140px; min-width: 0; background: #f4f6f8; border-radius: 10px;
   padding: 9px 12px; }
 .vd-chip-lbl { display: block; font-size: 11px; font-weight: 600; color: var(--texto-sec);
   text-transform: uppercase; letter-spacing: .3px; margin-bottom: 2px; }
-.vd-chip-val { display: block; font-size: 15px; font-weight: 700; color: var(--texto); }
+.vd-chip-val { display: block; font-size: 15px; font-weight: 700; color: var(--texto);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* La forma de pago lleva su propio color: el dato más importante del panel. */
 .vd-chip-medio { background: #eaf3fb; }
 .vd-chip-medio .vd-chip-val { color: var(--azul); }
@@ -2026,44 +2180,100 @@ th.col-num { text-align: right; }
 .vd-chip-medio.medio-efectivo  .vd-chip-val { color: var(--verde-ok); }
 .vd-chip-medio.medio-transferencia { background: #e7f6f5; }
 .vd-chip-medio.medio-transferencia .vd-chip-val { color: #0d9488; }
-.vd-chip-medio.medio-credito { background: #fdf3e3; }
-.vd-chip-medio.medio-credito .vd-chip-val { color: #b5700a; }
-.vd-chip-medio.medio-mixto { background: #f2eafb; }
-.vd-chip-medio.medio-mixto .vd-chip-val { color: #7a3fc4; }
+/* Tarjeta: amarillo tipo Mercado Pago (las máquinas de pago de los negocios) */
+.vd-chip-medio.medio-tarjeta { background: #fff8c9; box-shadow: inset 0 0 0 1px #f6e05e; }
+.vd-chip-medio.medio-tarjeta .vd-chip-val { color: #c79100; }
+/* Fiado: el morado del módulo Fiados (#8e44ad) */
+.vd-chip-medio.medio-credito { background: #f4eaf9; }
+.vd-chip-medio.medio-credito .vd-chip-val { color: #8e44ad; }
+/* Mixto: gris pizarra neutro, para no confundirlo con el morado de Fiado */
+.vd-chip-medio.medio-mixto { background: #eceff3; }
+.vd-chip-medio.medio-mixto .vd-chip-val { color: #3d5166; }
+/* "Fiado (Nombre del cliente)" puede ser largo: se deja pasar a 2 líneas */
+.vd-chip-medio .vd-chip-val { white-space: normal; overflow-wrap: anywhere; line-height: 1.25; }
 
-.ventasdia-motivo { margin: -8px 0 14px; font-size: 12.5px; color: var(--texto-sec); }
+.ventasdia-motivo { margin: -4px 0 12px; font-size: 12.5px; color: var(--texto-sec); }
 
+/* Tabla de artículos: ÚNICA zona con scroll propio; la cabecera queda fija
+   arriba (sticky de .pos-tabla thead th dentro de este contenedor). */
+.ventasdia-der .vd-items { flex: 1 1 0; min-height: 120px; overflow: auto; border-radius: 10px; }
 .ventasdia-der .pos-tabla { table-layout: fixed; }
 .ventasdia-der .pos-tabla td:first-child,
 .ventasdia-der .pos-tabla th:first-child { width: auto; }
-.ventasdia-der .pos-tabla th:not(:first-child),
-.ventasdia-der .pos-tabla td:not(:first-child) { width: 72px; }
+.ventasdia-der .pos-tabla td:first-child { white-space: normal; overflow-wrap: anywhere; }
+.ventasdia-der .pos-tabla th:nth-child(2),
+.ventasdia-der .pos-tabla td:nth-child(2) { width: 70px; text-align: center; }
+.ventasdia-der .pos-tabla th:nth-child(3),
+.ventasdia-der .pos-tabla td:nth-child(3) { width: 116px; padding-right: 14px; }
+.ventasdia-der .pos-tabla td:nth-child(3) { font-weight: 700; }
 .ventasdia-der .pos-tabla tbody tr { cursor: pointer; }
+.ventasdia-der .pos-tabla tbody tr.sel td:nth-child(3) { color: #fff; }
 
-.ventasdia-btn-devolver { display: block; width: 100%; margin-top: 12px; }
+/* Total de la venta: bloque destacado, mismo estilo que el total del pie del POS */
+.ventasdia-pago .ventasdia-total { display: flex; justify-content: space-between; align-items: center;
+  gap: 12px; background: #eaf3fb; border: 1px solid #cfe0f0; border-radius: 10px; padding: 9px 18px; }
+.ventasdia-total-izq { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ventasdia-total-izq span { font-size: 12px; font-weight: 700; color: var(--texto-sec);
+  text-transform: uppercase; letter-spacing: .4px; }
+.ventasdia-total-izq small { font-size: 12.5px; color: var(--texto-sec); }
+.ventasdia-total b { font-size: 30px; font-weight: 800; line-height: 1.1; color: var(--azul); white-space: nowrap; }
+
+/* Acciones: solo aparecen si la venta las permite (si no, ni se muestran) */
+.ventasdia-acciones { display: flex; gap: 10px; margin-top: 12px; }
+.ventasdia-acciones .btn { flex: 1 1 0; padding: 11px 12px; font-size: 14px; text-align: center; white-space: nowrap; }
+.ventasdia-acciones .ventasdia-btn-devolver { flex-grow: 1.45; }
 .ventasdia-btn-devolver:disabled { opacity: .5; cursor: not-allowed; }
-.ventasdia-pago { margin-top: 16px; border-top: 1px solid var(--borde); padding-top: 12px; }
-.ventasdia-pago > div { display: flex; justify-content: space-between;
-  font-size: 14px; padding: 4px 0; }
-.ventasdia-pago .ventasdia-total { font-size: 19px; font-weight: 800; }
-.ventasdia-btn-cancelar { display: block; width: 100%; margin-top: 16px; }
-.ventasdia-btn-cancelar:disabled { opacity: .5; cursor: not-allowed; }
-.ventasdia-aviso-cerrada { margin-top: 12px; background: #fff6e5; color: #8a5a00;
-  border: 1px solid #f0c674; border-left-width: 4px; border-radius: 8px;
-  padding: 9px 11px; font-size: 12.5px; line-height: 1.4; }
+
+/* Aviso informativo: ícono + título + explicación */
+.ventasdia-aviso-cerrada { display: flex; align-items: flex-start; gap: 11px; margin-top: 12px;
+  background: #fff6e5; color: #8a5a00; border: 1px solid #f0c674; border-left-width: 4px;
+  border-radius: 10px; padding: 10px 13px; }
+.ventasdia-aviso-cerrada svg { width: 20px; height: 20px; flex: none; margin-top: 1px; }
+.ventasdia-aviso-cerrada b { display: block; font-size: 13.5px; margin-bottom: 2px; }
+.ventasdia-aviso-cerrada span { font-size: 12.5px; line-height: 1.45; }
+
+.ventasdia-pie { flex: none; margin-top: 14px; justify-content: flex-end; }
+
+/* Pantallas bajas (laptops chicas): se compacta todo para que, aun así, solo
+   scrollee la tabla de artículos y el pie con acciones/avisos siga a la vista. */
+@media (max-height: 720px) {
+  .pos-modal-ventasdia { padding: 14px 22px 12px; }
+  .ventasdia-cabecera { padding-bottom: 10px; margin-bottom: 12px; }
+  .ventasdia-cab { margin-bottom: 8px; }
+  .ventasdia-cab h3 { font-size: 18px; }
+  .ventasdia-chips { margin-bottom: 10px; }
+  .vd-chip { padding: 6px 11px; }
+  .vd-fijo-abajo { margin-top: 10px; }
+  .ventasdia-pago .ventasdia-total { padding: 6px 16px; }
+  .ventasdia-total b { font-size: 26px; }
+  .ventasdia-acciones { margin-top: 10px; }
+  .ventasdia-acciones .btn { padding: 9px 12px; }
+  .ventasdia-aviso-cerrada { margin-top: 10px; padding: 8px 12px; }
+  .ventasdia-pie { margin-top: 10px; }
+  .ventasdia-der .vd-items { min-height: 90px; }
+}
 
 @media (max-width: 700px) {
-  .pos-modal-ventasdia { height: min(640px, 92vh); }
+  .pos-modal-ventasdia { height: min(700px, 94vh); padding: 16px 14px 14px; }
+  .ventasdia-cabecera { margin-bottom: 12px; padding-bottom: 10px; }
   .ventasdia-layout { flex-direction: column; gap: 14px; }
-  .ventasdia-izq { flex: 1 1 42%; }
-  .ventasdia-der-wrap { flex: 1 1 58%; border-left: none; border-top: 1px solid var(--borde);
+  .ventasdia-izq { flex: 0 0 26%; }
+  .ventasdia-der-wrap { flex: 1 1 0; border-left: none; border-top: 1px solid var(--borde);
     padding-left: 0; padding-top: 14px; }
   .ventasdia-tabla-wrap { max-height: none; }
-  /* Con poco ancho, los porcentajes fijos cortaban la columna Total */
-  .ventasdia-izq .pos-tabla,
-  .ventasdia-der .pos-tabla { table-layout: auto; }
-  .ventasdia-izq .pos-tabla td { white-space: normal; }
+  /* Con poco ancho se mantienen las columnas numéricas en px y se deja
+     que el resto (Folio/Vendedor) se reparta lo que sobra */
+  .ventasdia-izq .pos-tabla .vd-c-folio { width: 28%; min-width: 0; }
+  .ventasdia-izq .pos-tabla .vd-c-tot { width: 104px; }
+  .ventasdia-izq .pos-tabla .vd-c-art { width: 46px; }
   .ventasdia-chips { gap: 8px; }
+  .ventasdia-total b { font-size: 26px; }
+  .ventasdia-cuenta { display: none; }
+  .ventasdia-cabecera { flex-wrap: nowrap; }
+  .ventasdia-fecha { padding-left: 9px; gap: 6px; }
+  .ventasdia-fecha input[type=date] { padding: 5px 6px; font-size: 13px; }
+  .ventasdia-der .vd-items { min-height: 96px; }
+  .ventasdia-acciones .btn { white-space: normal; font-size: 13px; padding: 8px 8px; }
 }
 
 /* ===== App instalable / estado de conexion (Etapa 3A) ===== */
@@ -2071,12 +2281,25 @@ th.col-num { text-align: right; }
 .pos-conexion { background: #a93226; color: #fff; border-radius: 7px;
   padding: 5px 11px; font-size: 12.5px; font-weight: 700; }
 
-/* ===== Aviso de catalogo local (Etapa 3B) ===== */
-/* Franja bajo el titulo que dice de cuando es la lista de precios */
-.pos-catalogo-aviso { background: #eaf3fb; color: #1b4f7f; border-bottom: 1px solid #cfe0f0;
-  padding: 6px 14px; font-size: 12.5px; font-weight: 600; }
-.pos-catalogo-aviso.medio { background: #fdf3e3; color: #8a5a10; border-bottom-color: #f0dcb8; }
-.pos-catalogo-aviso.grave { background: #fdecea; color: #a93226; border-bottom-color: #f3c6c0; }
+/* ===== Indicador de catálogo (Etapa 3) ===== */
+/* Indicador compacto y permanente en la barra de estado inferior de si la
+   lista de precios está al día -- antes era una franja arriba del título;
+   esa franja pasó a mostrar la cola de Avisos (Etapa 2 de Recordatorios y
+   avisos, ver ".pos-aviso-top" más abajo), así que esto se movió abajo
+   junto a ".pos-estado-sync", mismo lenguaje visual (punto de color +
+   texto). Representa la última COMPROBACIÓN real con el servidor, no solo
+   la conexión ni la antigüedad de la descarga (esas dos fechas quedan en
+   el tooltip). */
+.pos-estado-catalogo { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.pos-estado-catalogo .pec-punto { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; background: #9aa1ab; }
+.pos-estado-catalogo.pec-ok    { color: #1e8449; }
+.pos-estado-catalogo.pec-ok    .pec-punto { background: #1e8449; }
+.pos-estado-catalogo.pec-sync  { color: #1565c0; }
+.pos-estado-catalogo.pec-sync  .pec-punto { background: #1565c0; }
+.pos-estado-catalogo.pec-stale { color: #a9650c; }
+.pos-estado-catalogo.pec-stale .pec-punto { background: #c0780c; }
+.pos-estado-catalogo.pec-error { color: #a93226; }
+.pos-estado-catalogo.pec-error .pec-punto { background: #c0392b; }
 
 /* ===== Ventas pendientes de subir (Etapa 3C) ===== */
 /* Contador en la barra superior: se puede tocar para forzar la subida */
@@ -2204,6 +2427,9 @@ a.stat-card:hover { box-shadow: 0 4px 14px rgba(0,0,0,.09); transform: translate
   display: flex; align-items: center; justify-content: center;
 }
 .modal-confirmar-icono svg { width: 26px; height: 26px; }
+/* Variante roja: confirmaciones de una acción que termina algo (cerrar
+   caja), a diferencia del verde por defecto (acciones que inician algo). */
+.modal-confirmar-icono.rojo { background: #fdecea; color: var(--rojo); }
 .modal-confirmar h2 { margin: 0 0 8px; font-size: 18px; }
 .modal-confirmar-ayuda {
   margin: 0 0 18px; font-size: 13.5px; color: var(--texto-sec); line-height: 1.45;
@@ -2261,6 +2487,7 @@ a.stat-card:hover { box-shadow: 0 4px 14px rgba(0,0,0,.09); transform: translate
   padding: 10px 16px; border-radius: 22px; transition: background .15s, transform .1s;
 }
 .btn-pastilla:active { transform: scale(.97); }
+.btn-pastilla:disabled { opacity: .5; cursor: not-allowed; }
 .btn-pastilla .ic { width: 17px; height: 17px; }
 .btn-pastilla-morado { background: #8e44ad; box-shadow: 0 2px 6px rgba(142,68,173,.35); }
 .btn-pastilla-morado:hover { background: #763892; }
@@ -2270,11 +2497,17 @@ a.stat-card:hover { box-shadow: 0 4px 14px rgba(0,0,0,.09); transform: translate
 .btn-pastilla-azul:hover { background: #0e4a95; }
 .btn-pastilla-turquesa { background: #0d9488; box-shadow: 0 2px 6px rgba(13,148,136,.35); }
 .btn-pastilla-turquesa:hover { background: #0b7d72; }
+.btn-pastilla-verde { background: var(--verde-ok); box-shadow: 0 2px 6px rgba(39,174,96,.35); }
+.btn-pastilla-verde:hover { background: #1f9950; }
 /* Variante neutra: mismo color que .btn.gris, para una acción secundaria
    (ej. "Inventario" en la cabecera de Compras) que necesita ícono + texto
    sin el peso visual de un color de acento. */
 .btn-pastilla-gris { background: var(--texto-sec); }
 .btn-pastilla-gris:hover { background: #5a6268; }
+/* Variante de tamaño (Caja, 2026-12-04): mismo criterio que .btn.sm sobre
+   .btn — para una acción secundaria de cabecera (ej. "Cerrar caja" al lado
+   de "Ir a vender") que no debe competir en peso visual con la principal. */
+.btn-pastilla-sm { padding: 7px 13px; font-size: 12.5px; }
 
 /* Selector de negocio dentro de una cabecera .cab-modulo-der (Compras):
    a diferencia del filtro de Negocio de Gastos/Fiados (un <select> más
@@ -2339,6 +2572,35 @@ a.stat-card:hover { box-shadow: 0 4px 14px rgba(0,0,0,.09); transform: translate
 .modal-confirmar-ancho .modal-confirmar-icono,
 .modal-confirmar-ancho h2,
 .modal-confirmar-ancho .modal-confirmar-ayuda { text-align: center; }
+
+/* Variante aún más ancha (Caja, 2026-12-04): el cierre de caja física mete
+   el contador de billetes/monedas (dos tablas lado a lado) dentro del
+   mismo modal — .modal-confirmar-ancho (640px) les quedaba apretado. En
+   celular vuelve a columna única igual que las otras variantes. */
+.modal-confirmar-xl {
+  width: min(1040px, 95vw); text-align: left; padding: 18px 28px 16px;
+}
+.modal-confirmar-xl .modal-confirmar-icono,
+.modal-confirmar-xl h2,
+.modal-confirmar-xl .modal-confirmar-ayuda { text-align: center; }
+/* Distribución vertical compacta (2026-12-04): con el contador de
+   billetes/monedas adentro, la versión "normal" de cada pieza (pensada
+   para un modal corto, de una sola columna de datos) sumaba más alto de
+   lo que entra en una pantalla de computador sin hacer scroll. Achica
+   solo el alto de cada elemento (ícono, títulos, tabla, total, botones) —
+   nunca el ancho ni el texto en sí — y queda acotado a este modal, sin
+   tocar el resto de .modal-confirmar/.modal-confirmar-ancho. */
+.modal-confirmar-xl .modal-confirmar-icono {
+  width: 38px; height: 38px; margin: 0 auto 6px;
+}
+.modal-confirmar-xl .modal-confirmar-icono svg { width: 19px; height: 19px; }
+.modal-confirmar-xl h2 { margin: 0 0 4px; font-size: 17px; }
+.modal-confirmar-xl .modal-confirmar-ayuda { margin: 0 0 10px; line-height: 1.3; }
+.modal-confirmar-xl .modal-confirmar-btns { margin-top: 12px; }
+.modal-confirmar-xl .btn-grande { padding: 9px 20px; font-size: 14px; }
+@media (max-width: 768px) {
+  .modal-confirmar-xl { padding: 18px 16px 16px; }
+}
 .factura-campos {
   display: grid; grid-template-columns: 1fr 1fr; gap: 16px 18px; margin-top: 4px;
 }
@@ -2359,3 +2621,50 @@ a.stat-card:hover { box-shadow: 0 4px 14px rgba(0,0,0,.09); transform: translate
   .factura-campos { grid-template-columns: 1fr; }
   .factura-campos .campo { grid-column: 1 / -1; }
 }
+
+/* ===== Recordatorios y avisos (módulo de Administración) ===== */
+/* 8 columnas con texto largo ("Días y horarios programados") no entran en
+   escritorio sin achicar el resto -- igual criterio que .tabla-productos:
+   esta tabla desliza horizontal en vez de recortar la columna Acciones. */
+.tabla-wrap.tabla-avisos { overflow-x: auto; }
+.tabla-avisos thead tr { border-bottom: 3px solid var(--verde-ok); }
+.tabla-avisos td:first-child { font-weight: 600; }
+.color-chip.seleccionado { box-shadow: 0 0 0 3px var(--azul); }
+
+/* Punto de color en la columna "Título" del listado */
+.chip-color-aviso { display: inline-block; width: 10px; height: 10px; border-radius: 50%;
+  margin-right: 6px; vertical-align: middle; }
+.chip-color-aviso.pat-amarillo { background: var(--amarillo); }
+.chip-color-aviso.pat-azul     { background: var(--azul); }
+.chip-color-aviso.pat-verde    { background: var(--verde-ok); }
+.chip-color-aviso.pat-naranjo  { background: #e67e22; }
+.chip-color-aviso.pat-rojo     { background: var(--rojo); }
+.chip-color-aviso.pat-morado   { background: #8e44ad; }
+
+/* Franja de avisos: en el formulario de Administración es la vista previa
+   en vivo (recuadro); en el POS (#avisoFranja) es la franja real, de punta
+   a punta bajo la barra de acciones -- mismas clases de color, sin radio
+   ni bordes laterales para que quede a ras de pantalla. */
+.pos-aviso-top { display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 10px 16px; border-radius: 8px; font-size: 14px; }
+.pos-aviso-top strong { margin-right: 6px; }
+.pos-aviso-top .pat-contador { font-size: 12px; opacity: .75; white-space: nowrap; margin-left: 10px; }
+.pos-aviso-top .pat-cerrar { background: none; border: none; cursor: pointer; font-size: 18px;
+  line-height: 1; opacity: .7; color: inherit; }
+.pos-aviso-top .pat-cerrar:hover { opacity: 1; }
+#avisoFranja { border-radius: 0; border-left-width: 0; border-right-width: 0; border-top-width: 0; }
+.pat-amarillo { background: #fdf3cf; color: #7a5c00; border: 1px solid #f1dd8a; }
+.pat-azul     { background: #dbe9fb; color: #0d3d73; border: 1px solid #a9cdf0; }
+.pat-verde    { background: #d9f2e3; color: #185c34; border: 1px solid #a3ddbb; }
+.pat-naranjo  { background: #fde3cf; color: #8a4a0a; border: 1px solid #f3c396; }
+.pat-rojo     { background: #fbdcdc; color: #8a1c1c; border: 1px solid #f0abab; }
+.pat-morado   { background: #ecdcf5; color: #5a2a7a; border: 1px solid #d3abe8; }
+
+/* Formulario: días de la semana + lista de horarios (tipo "recurrente") */
+.dias-semana { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.dias-semana label { display: inline-flex; align-items: center; gap: 5px;
+  border: 1px solid var(--borde); border-radius: 20px; padding: 6px 12px; cursor: pointer; font-size: 13px; }
+.dias-semana label.marcado { background: var(--verde-ok); color: #fff; border-color: var(--verde-ok); }
+.horarios-lista { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.horario-fila { display: flex; align-items: center; gap: 8px; }
+.horario-fila input[type="time"] { width: auto; }

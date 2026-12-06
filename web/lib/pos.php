@@ -1526,37 +1526,84 @@ function ultima_venta_del_turno(PDO $pdo, int $sesionId): ?array
 
 // ===================== Ventas en espera (tickets aparcados) =====================
 
-/** Tickets en espera del turno. */
+/** Tickets en espera del turno, en su posición fija de pestaña (no por id). */
 function listar_espera(PDO $pdo, int $sesionId): array
 {
     $st = $pdo->prepare(
-        "SELECT * FROM ventas_espera WHERE caja_sesion_id = ? ORDER BY id"
+        "SELECT * FROM ventas_espera WHERE caja_sesion_id = ? ORDER BY orden, id"
     );
     $st->execute([$sesionId]);
     return $st->fetchAll();
 }
 
-/** Aparca un carrito y devuelve el ticket guardado. */
-function guardar_espera(PDO $pdo, array $usuario, array $sesion,
-                        array $items, string $etiqueta, float $total): array
+/** Ticket en espera ya guardado con ese uuid, o null. Base de la idempotencia. */
+function espera_por_uuid(PDO $pdo, string $uuid): ?array
 {
+    $st = $pdo->prepare("SELECT * FROM ventas_espera WHERE uuid = ?");
+    $st->execute([$uuid]);
+    return $st->fetch() ?: null;
+}
+
+/**
+ * Aparca un carrito y devuelve el ticket guardado.
+ *
+ * IDEMPOTENTE si se pasa $uuid (mismo patrón que registrar_venta): un
+ * reintento con el mismo uuid —por ejemplo, la conexión se cae justo
+ * después de que el servidor ya alcanzó a guardar— devuelve el ticket ya
+ * existente en vez de duplicarlo. Así, cambiar de pestaña (que aparca el
+ * carrito activo antes de abrir el siguiente) nunca puede dejar dos
+ * tickets con la misma venta.
+ *
+ * $orden es la posición de pestaña que el navegador ya le tenía asignada a
+ * este ticket (se mantiene fija aunque pase de activo a pendiente, como una
+ * pestaña de navegador). Si no llega ninguna -- caso de respaldo -- se
+ * calcula el siguiente lugar libre del turno, para que el ticket quede al
+ * final en vez de pisar la posición de otro.
+ */
+function guardar_espera(PDO $pdo, array $usuario, array $sesion, array $items,
+                        string $etiqueta, float $total, ?string $uuid = null, ?int $orden = null): array
+{
+    if ($uuid !== null && ($previa = espera_por_uuid($pdo, $uuid))) {
+        return ['id' => (int)$previa['id'], 'numero' => (int)$previa['numero'],
+                'etiqueta' => $previa['etiqueta'], 'total_estimado' => (float)$previa['total_estimado'],
+                'orden' => (int)$previa['orden'], 'duplicada' => true];
+    }
     if (!$items) throw new RuntimeException('No hay nada que dejar en espera.');
-    $st = $pdo->prepare("SELECT COALESCE(MAX(numero),0)+1 FROM ventas_espera WHERE caja_sesion_id = ?");
-    $st->execute([(int)$sesion['id']]);
-    $numero = (int)$st->fetchColumn();
+    $uuid = $uuid ?? uuid4();
+    try {
+        $st = $pdo->prepare("SELECT COALESCE(MAX(numero),0)+1 FROM ventas_espera WHERE caja_sesion_id = ?");
+        $st->execute([(int)$sesion['id']]);
+        $numero = (int)$st->fetchColumn();
 
-    $uuid = uuid4();
-    $st = $pdo->prepare(
-        "INSERT INTO ventas_espera (uuid, negocio_id, caja_sesion_id, usuario_id,
-                                    numero, etiqueta, items, total_estimado)
-         VALUES (?,?,?,?,?,?,?,?)"
-    );
-    $st->execute([$uuid, (int)$sesion['negocio_id'], (int)$sesion['id'], $usuario['id'] ?? null,
-                  $numero, ($etiqueta !== '' ? substr($etiqueta, 0, 80) : null),
-                  json_encode($items, JSON_UNESCAPED_UNICODE), $total]);
+        if ($orden === null) {
+            // La posición 0 está reservada para el ticket en blanco (nunca
+            // tiene fila en esta tabla, vive solo en el navegador): un
+            // ticket que recién se vuelve pendiente de verdad siempre
+            // arranca como mínimo en la 1, acumulándose hacia la derecha.
+            $st = $pdo->prepare("SELECT GREATEST(1, COALESCE(MAX(orden),0)+1) FROM ventas_espera WHERE caja_sesion_id = ?");
+            $st->execute([(int)$sesion['id']]);
+            $orden = (int)$st->fetchColumn();
+        }
 
-    return ['id' => (int)$pdo->lastInsertId(), 'numero' => $numero,
-            'etiqueta' => $etiqueta, 'total_estimado' => $total];
+        $st = $pdo->prepare(
+            "INSERT INTO ventas_espera (uuid, negocio_id, caja_sesion_id, usuario_id,
+                                        numero, orden, etiqueta, items, total_estimado)
+             VALUES (?,?,?,?,?,?,?,?,?)"
+        );
+        $st->execute([$uuid, (int)$sesion['negocio_id'], (int)$sesion['id'], $usuario['id'] ?? null,
+                      $numero, $orden, ($etiqueta !== '' ? substr($etiqueta, 0, 80) : null),
+                      json_encode($items, JSON_UNESCAPED_UNICODE), $total]);
+
+        return ['id' => (int)$pdo->lastInsertId(), 'numero' => $numero,
+                'etiqueta' => $etiqueta, 'total_estimado' => $total, 'orden' => $orden, 'duplicada' => false];
+    } catch (PDOException $e) {
+        // 23000 = clave duplicada: un reintento casi simultáneo con el mismo
+        // uuid ya alcanzó a guardar el ticket. Idempotencia, no un error.
+        if ($e->getCode() !== '23000' || ($previa = espera_por_uuid($pdo, $uuid)) === null) throw $e;
+        return ['id' => (int)$previa['id'], 'numero' => (int)$previa['numero'],
+                'etiqueta' => $previa['etiqueta'], 'total_estimado' => (float)$previa['total_estimado'],
+                'orden' => (int)$previa['orden'], 'duplicada' => true];
+    }
 }
 
 /** Recupera un ticket en espera y lo borra (pasa a ser el carrito activo). */
@@ -1568,7 +1615,7 @@ function tomar_espera(PDO $pdo, int $sesionId, int $esperaId): array
     if (!$t) throw new RuntimeException('Ese ticket en espera ya no existe.');
     $pdo->prepare("DELETE FROM ventas_espera WHERE id = ?")->execute([$esperaId]);
     return ['items' => json_decode((string)$t['items'], true) ?: [],
-            'etiqueta' => $t['etiqueta'], 'numero' => (int)$t['numero']];
+            'etiqueta' => $t['etiqueta'], 'numero' => (int)$t['numero'], 'orden' => (int)$t['orden']];
 }
 
 /** Descarta un ticket en espera sin cobrarlo. Devuelve su descripción. */

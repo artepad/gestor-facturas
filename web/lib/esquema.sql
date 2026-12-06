@@ -668,6 +668,7 @@ CREATE TABLE IF NOT EXISTS ventas_espera (
   caja_sesion_id INT NULL,
   usuario_id     INT NULL,
   numero         INT NULL,                            -- correlativo visible del ticket
+  orden          INT NOT NULL DEFAULT 0,              -- posicion fija de la pestaña (como un navegador)
   etiqueta       VARCHAR(80) NULL,                    -- "Sra. Maria", "el del pan"...
   items          TEXT NOT NULL,                       -- carrito serializado (JSON)
   total_estimado DECIMAL(14,2) NULL,
@@ -802,4 +803,49 @@ CREATE TABLE IF NOT EXISTS categorias_producto (
   activo    TINYINT(1)  NOT NULL DEFAULT 1,           -- desactivar sin borrar
   creado_en TIMESTAMP   DEFAULT CURRENT_TIMESTAMP,
   UNIQUE KEY uq_categoria_producto (nombre)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Modulo "Recordatorios y avisos" (solo admin): franja que aparece sola en
+-- el POS para avisos inmediatos, programados a una fecha/hora o recurrentes
+-- por dia de semana. tipo_envio decide que campos aplican: 'inmediato' usa
+-- creado_en como inicio de vigencia, 'programado' usa fecha_hora, y
+-- 'recurrente' usa las filas de aviso_horarios (fecha_desde/hasta acotan
+-- opcionalmente el rango de fechas en que el recurrente aplica).
+CREATE TABLE IF NOT EXISTS avisos (
+  id              INT AUTO_INCREMENT PRIMARY KEY,
+  titulo          VARCHAR(120) NOT NULL,
+  mensaje         VARCHAR(500) NOT NULL,
+  color           VARCHAR(10)  NOT NULL DEFAULT 'amarillo', -- amarillo|azul|verde|naranjo|rojo|morado
+  tipo_envio      VARCHAR(12)  NOT NULL,                    -- inmediato|programado|recurrente
+  fecha_hora      DATETIME NULL,       -- solo 'programado'
+  duracion_min    INT NOT NULL DEFAULT 5,
+  fecha_desde     DATE NULL,           -- vigencia general opcional (recurrente)
+  fecha_hasta     DATE NULL,
+  activo          TINYINT(1) NOT NULL DEFAULT 1,
+  creado_por      INT NULL,
+  creado_en       TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  actualizado_por INT NULL,
+  actualizado_en  TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  FOREIGN KEY (creado_por) REFERENCES usuarios(id) ON DELETE SET NULL,
+  FOREIGN KEY (actualizado_por) REFERENCES usuarios(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Horarios de un aviso recurrente: una fila por dia+hora, asi "varios
+-- horarios para el mismo recordatorio" son simplemente varias filas.
+CREATE TABLE IF NOT EXISTS aviso_horarios (
+  id          INT AUTO_INCREMENT PRIMARY KEY,
+  aviso_id    INT NOT NULL,
+  dia_semana  TINYINT NOT NULL,         -- 1=lunes .. 7=domingo
+  hora_inicio TIME NOT NULL,
+  FOREIGN KEY (aviso_id) REFERENCES avisos(id) ON DELETE CASCADE,
+  INDEX idx_horario_dia (dia_semana, hora_inicio)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Destinatarios de un aviso (N:N, mismo patron que usuario_negocio).
+CREATE TABLE IF NOT EXISTS aviso_negocio (
+  aviso_id   INT NOT NULL,
+  negocio_id INT NOT NULL,
+  PRIMARY KEY (aviso_id, negocio_id),
+  FOREIGN KEY (aviso_id)   REFERENCES avisos(id)   ON DELETE CASCADE,
+  FOREIGN KEY (negocio_id) REFERENCES negocios(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
