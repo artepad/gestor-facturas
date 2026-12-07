@@ -1184,4 +1184,69 @@ echo "\n[Temas visuales del POS: preferencia por usuario]\n";
 agregar_columna($pdo, 'usuarios', 'tema_pos', "VARCHAR(20) NOT NULL DEFAULT 'clasico'");
 agregar_columna($pdo, 'usuarios', 'tema_pos_actualizado_en', "DATETIME(3) NULL");
 
+echo "\n[Reposicion de productos entre sucursales — Fase 1: solo estructura]\n";
+// Reemplaza el uso de WhatsApp para pedir mercaderia entre negocios. Nada
+// aqui depende de nombres de negocio especificos ni toca
+// producto_stock/inventario_movimientos/control_stock -- ver el comentario
+// largo en lib/esquema.sql. Idempotente, mismas definiciones que ese archivo.
+$pdo->exec("CREATE TABLE IF NOT EXISTS reposicion_solicitudes (
+    id                     INT AUTO_INCREMENT PRIMARY KEY,
+    negocio_solicitante_id INT NOT NULL,
+    negocio_entrega_id     INT NOT NULL,
+    usuario_solicitante_id INT NULL,
+    estado                 VARCHAR(20) NOT NULL DEFAULT 'borrador',
+    observacion_general    VARCHAR(255) NULL,
+    creado_en              TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    actualizado_en         TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    borrador_unico TINYINT GENERATED ALWAYS AS (IF(estado = 'borrador', 1, NULL)) VIRTUAL,
+    FOREIGN KEY (negocio_solicitante_id) REFERENCES negocios(id) ON DELETE RESTRICT,
+    FOREIGN KEY (negocio_entrega_id)     REFERENCES negocios(id) ON DELETE RESTRICT,
+    FOREIGN KEY (usuario_solicitante_id) REFERENCES usuarios(id) ON DELETE SET NULL,
+    UNIQUE KEY uq_reposicion_borrador (negocio_solicitante_id, negocio_entrega_id, borrador_unico),
+    INDEX idx_reposicion_estado (estado),
+    INDEX idx_reposicion_negocios (negocio_solicitante_id, negocio_entrega_id)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+echo "  ~ tabla reposicion_solicitudes lista\n";
+
+$pdo->exec("CREATE TABLE IF NOT EXISTS reposicion_items (
+    id                  INT AUTO_INCREMENT PRIMARY KEY,
+    solicitud_id        INT NOT NULL,
+    producto_id         INT NULL,
+    codigo              VARCHAR(40) NULL,
+    nombre              VARCHAR(255) NOT NULL,
+    cantidad_solicitada DECIMAL(14,3) NOT NULL,
+    cantidad_enviada    DECIMAL(14,3) NULL,
+    cantidad_recibida   DECIMAL(14,3) NULL,
+    preparado           TINYINT(1) NOT NULL DEFAULT 0,
+    creado_por          INT NULL,
+    actualizado_por     INT NULL,
+    creado_en           TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    actualizado_en      TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    FOREIGN KEY (solicitud_id)    REFERENCES reposicion_solicitudes(id) ON DELETE CASCADE,
+    FOREIGN KEY (producto_id)     REFERENCES productos(id) ON DELETE SET NULL,
+    FOREIGN KEY (creado_por)      REFERENCES usuarios(id) ON DELETE SET NULL,
+    FOREIGN KEY (actualizado_por) REFERENCES usuarios(id) ON DELETE SET NULL,
+    UNIQUE KEY uq_reposicion_item_producto (solicitud_id, producto_id),
+    INDEX idx_reposicion_item_solicitud (solicitud_id)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+echo "  ~ tabla reposicion_items lista\n";
+
+$pdo->exec("CREATE TABLE IF NOT EXISTS reposicion_eventos (
+    id               INT AUTO_INCREMENT PRIMARY KEY,
+    solicitud_id     INT NOT NULL,
+    estado_anterior  VARCHAR(20) NULL,
+    estado_nuevo     VARCHAR(20) NOT NULL,
+    usuario_id       INT NULL,
+    usuario_nombre   VARCHAR(120) NULL,
+    negocio_id       INT NULL,
+    es_correccion    TINYINT(1) NOT NULL DEFAULT 0,
+    nota             VARCHAR(255) NULL,
+    creado_en        TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (solicitud_id) REFERENCES reposicion_solicitudes(id) ON DELETE CASCADE,
+    FOREIGN KEY (usuario_id)   REFERENCES usuarios(id) ON DELETE SET NULL,
+    FOREIGN KEY (negocio_id)   REFERENCES negocios(id) ON DELETE SET NULL,
+    INDEX idx_reposicion_evento_solicitud (solicitud_id, creado_en)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+echo "  ~ tabla reposicion_eventos lista\n";
+
 echo "\nListo. Migraciones aplicadas.\n";

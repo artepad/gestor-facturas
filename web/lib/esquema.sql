@@ -862,3 +862,99 @@ CREATE TABLE IF NOT EXISTS aviso_negocio (
   FOREIGN KEY (aviso_id)   REFERENCES avisos(id)   ON DELETE CASCADE,
   FOREIGN KEY (negocio_id) REFERENCES negocios(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- ===== Modulo Reposicion de productos entre sucursales (2026-12-07) =====
+-- Reemplaza el uso de WhatsApp para pedir mercaderia entre negocios (hoy
+-- "La Rinconada" y "Altos del Maiten", pero nada aqui depende de esos
+-- nombres: sirve igual para cualquier par de negocios de la tabla
+-- "negocios", y para mas de dos en el futuro). Independiente a proposito
+-- de producto_stock/inventario_movimientos/control_stock: ninguna columna
+-- ni trigger de este modulo los toca, funciona igual con el inventario
+-- prendido o apagado en cualquiera de los dos negocios. Fase 1: solo
+-- estructura, sin pantallas ni controladores todavia (ver CLAUDE.md/web).
+
+-- Cabecera de una solicitud. El "folio" que ve la vendedora es el propio
+-- id autoincremental (no se agrega un campo folio aparte, a diferencia de
+-- ventas.folio: ahi existe porque el folio es correlativo POR NEGOCIO con
+-- fines de boleta; aca es solo un numero de referencia interno).
+CREATE TABLE IF NOT EXISTS reposicion_solicitudes (
+  id                     INT AUTO_INCREMENT PRIMARY KEY,
+  negocio_solicitante_id INT NOT NULL,            -- local que pide
+  negocio_entrega_id     INT NOT NULL,            -- local que despacha
+  -- Quien ENVIO la solicitud (transicion borrador -> pendiente), no quien
+  -- creo el borrador: el borrador es compartido por todo el local, asi que
+  -- "quien la realizo" es quien finalmente decidio mandarla. Mientras esta
+  -- en borrador este campo queda NULL.
+  usuario_solicitante_id INT NULL,
+  -- borrador | pendiente | en_preparacion | enviado | recibido | cancelada
+  estado                 VARCHAR(20) NOT NULL DEFAULT 'borrador',
+  observacion_general    VARCHAR(255) NULL,
+  creado_en              TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  actualizado_en         TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  -- Columna generada + indice UNIQUE: la traba real (a nivel de base de
+  -- datos, no solo de pantalla) para que nunca existan dos borradores
+  -- abiertos a la vez para el mismo par de negocios -- mismo patron ya
+  -- probado en caja_sesiones.uq_caja_sesion_abierta (ver migrar.php). Toda
+  -- fila que NO este en 'borrador' vale NULL aqui, y MySQL permite
+  -- cualquier cantidad de NULL en un indice UNIQUE, asi que el historial
+  -- no se ve afectado -- solo se compite por el cupo mientras es borrador.
+  borrador_unico TINYINT GENERATED ALWAYS AS (IF(estado = 'borrador', 1, NULL)) VIRTUAL,
+  FOREIGN KEY (negocio_solicitante_id) REFERENCES negocios(id) ON DELETE RESTRICT,
+  FOREIGN KEY (negocio_entrega_id)     REFERENCES negocios(id) ON DELETE RESTRICT,
+  FOREIGN KEY (usuario_solicitante_id) REFERENCES usuarios(id) ON DELETE SET NULL,
+  UNIQUE KEY uq_reposicion_borrador (negocio_solicitante_id, negocio_entrega_id, borrador_unico),
+  INDEX idx_reposicion_estado (estado),
+  INDEX idx_reposicion_negocios (negocio_solicitante_id, negocio_entrega_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Lineas de producto de una solicitud (mismo patron que compra_items:
+-- codigo/nombre quedan copiados al agregar la linea, asi sobrevive aunque
+-- el producto cambie o se borre del catalogo compartido).
+CREATE TABLE IF NOT EXISTS reposicion_items (
+  id                  INT AUTO_INCREMENT PRIMARY KEY,
+  solicitud_id        INT NOT NULL,
+  producto_id         INT NULL,
+  codigo              VARCHAR(40) NULL,
+  nombre              VARCHAR(255) NOT NULL,
+  cantidad_solicitada DECIMAL(14,3) NOT NULL,
+  cantidad_enviada    DECIMAL(14,3) NULL,   -- se llena en "En preparacion"; nace vacia
+  cantidad_recibida   DECIMAL(14,3) NULL,   -- se llena al "Confirmar recepcion"; nace = enviada
+  preparado           TINYINT(1) NOT NULL DEFAULT 0,  -- casillero ✓ de la Fase 4
+  -- Quien agrego/edito esta linea -- necesario porque el borrador es
+  -- compartido por todo el local, no de un solo usuario.
+  creado_por          INT NULL,
+  actualizado_por     INT NULL,
+  creado_en           TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  actualizado_en      TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  FOREIGN KEY (solicitud_id)    REFERENCES reposicion_solicitudes(id) ON DELETE CASCADE,
+  FOREIGN KEY (producto_id)     REFERENCES productos(id) ON DELETE SET NULL,
+  FOREIGN KEY (creado_por)      REFERENCES usuarios(id) ON DELETE SET NULL,
+  FOREIGN KEY (actualizado_por) REFERENCES usuarios(id) ON DELETE SET NULL,
+  -- Evita agregar el mismo producto dos veces en la misma solicitud (una
+  -- repeticion de codigo debe sumar cantidad a la linea existente, nunca
+  -- crear una fila nueva). Solo aplica cuando producto_id no es NULL.
+  UNIQUE KEY uq_reposicion_item_producto (solicitud_id, producto_id),
+  INDEX idx_reposicion_item_solicitud (solicitud_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Historial de movimientos: una fila por cada cambio de estado (incluidas
+-- las correcciones excepcionales de un admin). Es ademas la base de datos
+-- que va a alimentar las notificaciones automaticas de la Fase 6 -- no
+-- hace falta ninguna columna extra para eso, con estado_nuevo + creado_en
+-- ya alcanza para saber que notificar y cuando.
+CREATE TABLE IF NOT EXISTS reposicion_eventos (
+  id               INT AUTO_INCREMENT PRIMARY KEY,
+  solicitud_id     INT NOT NULL,
+  estado_anterior  VARCHAR(20) NULL,
+  estado_nuevo     VARCHAR(20) NOT NULL,
+  usuario_id       INT NULL,
+  usuario_nombre   VARCHAR(120) NULL,  -- copia, igual que auditoria.usuario_nombre
+  negocio_id       INT NULL,           -- que local hizo la accion
+  es_correccion    TINYINT(1) NOT NULL DEFAULT 0,  -- correccion excepcional de un admin
+  nota             VARCHAR(255) NULL,  -- obligatoria en la app cuando es_correccion=1
+  creado_en        TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (solicitud_id) REFERENCES reposicion_solicitudes(id) ON DELETE CASCADE,
+  FOREIGN KEY (usuario_id)   REFERENCES usuarios(id) ON DELETE SET NULL,
+  FOREIGN KEY (negocio_id)   REFERENCES negocios(id) ON DELETE SET NULL,
+  INDEX idx_reposicion_evento_solicitud (solicitud_id, creado_en)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

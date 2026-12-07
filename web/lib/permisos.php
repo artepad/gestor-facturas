@@ -43,9 +43,20 @@
 // 'avisos' (2026-12-06) = modulo "Recordatorios y avisos" del POS: enviar
 // avisos inmediatos/programados/recurrentes a uno o varios negocios. Solo
 // admin -- una vendedora nunca administra lo que ve en su propio POS.
+// 'reposicion' (2026-12-07) = modulo "Reposicion de productos entre
+// sucursales" (reemplaza el uso de WhatsApp para pedir mercaderia entre
+// La Rinconada y Altos del Maiten). Compartido admin+vendedor a proposito
+// (decision del dueño): el permiso de MODULO es el mismo para todos, lo que
+// varia por usuario es sobre QUE NEGOCIO puede operar, y eso NO se resuelve
+// acá sino con negocios_visibles($usuario) (lib/auth.php) en el Controlador/
+// Modelo de la Fase 2/3 -- un vendedor sin ese negocio asignado no podra
+// elegirlo como solicitante ni como el que prepara/envia/recibe, pero SI
+// podra consultar el historial de solicitudes entre ambos negocios (la
+// consulta es universal, solo las acciones que cambian algo estan acotadas
+// por negocio). Ver tambien web/CLAUDE.md.
 const PERMISOS = [
-    'admin'          => ['ventas', 'facturas', 'fiados', 'ingresos', 'gastos', 'productos', 'herramientas', 'negocios', 'usuarios', 'avisos'],
-    'vendedor'       => ['ventas', 'facturas', 'fiados', 'productos', 'herramientas', 'gastos_registrar'],
+    'admin'          => ['ventas', 'facturas', 'fiados', 'ingresos', 'gastos', 'productos', 'herramientas', 'negocios', 'usuarios', 'avisos', 'reposicion'],
+    'vendedor'       => ['ventas', 'facturas', 'fiados', 'productos', 'herramientas', 'gastos_registrar', 'reposicion'],
     'representante'  => ['portal_proveedor'],
 ];
 
