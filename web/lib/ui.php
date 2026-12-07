@@ -68,6 +68,12 @@ function icono(string $nombre, string $extra = ''): string
             . '<circle cx="7.5" cy="10.5" r="1.1" fill="currentColor" stroke="none"/>'
             . '<circle cx="11" cy="7.3" r="1.1" fill="currentColor" stroke="none"/>'
             . '<circle cx="15.2" cy="8.5" r="1.1" fill="currentColor" stroke="none"/>',
+        // Reposición de productos entre sucursales: dos cajas enlazadas por
+        // flechas en sentido contrario (va y vuelve entre los dos negocios).
+        'reposicion' => '<rect x="2" y="2.5" width="4" height="4" rx="0.8" fill="currentColor" stroke="none"/>'
+            . '<rect x="18" y="17.5" width="4" height="4" rx="0.8" fill="currentColor" stroke="none"/>'
+            . '<path d="M6 7h12"/><path d="M14 4l4 3-4 3"/>'
+            . '<path d="M18 17H6"/><path d="M10 20l-4-3 4-3"/>',
     ];
     $d = $svg[$nombre] ?? '';
     $clase = 'ic' . ($extra !== '' ? ' ' . $extra : '');
@@ -118,7 +124,7 @@ function cabecera_dashboard(array $usuario, string $activo = 'facturas', string 
         return "<a class=\"$cls\" href=\"$href\">$ic<span class=\"txt\">$txt</span></a>";
     };
     $adminAbierto = in_array($activo, ['negocios', 'usuarios', 'avisos'], true);
-    $productosAbierto = in_array($activo, ['productos', 'proveedores', 'compras', 'inventario'], true);
+    $productosAbierto = in_array($activo, ['productos', 'proveedores', 'compras', 'inventario', 'reposicion'], true);
     ?>
     <!-- Barras superiores (franja verde + header oscuro), como en el escritorio -->
     <div class="franja"></div>
@@ -152,7 +158,7 @@ function cabecera_dashboard(array $usuario, string $activo = 'facturas', string 
         <nav class="nav">
           <?= $item('home', 'Home', 'home.php') ?>
           <?php if (puede($usuario, 'ventas')): ?><?= $item('ventas', 'Ventas', 'pos.php') ?><?php endif; ?>
-          <?php if (puede($usuario, 'productos') || puede($usuario, 'usuarios')): ?>
+          <?php if (puede($usuario, 'productos') || puede($usuario, 'usuarios') || puede($usuario, 'reposicion')): ?>
             <div class="nav-grupo <?= $productosAbierto ? 'abierto' : '' ?>" id="grupoProductos">
               <button class="nav-item grupo-toggle" id="btnProductos" type="button" title="Productos">
                 <?= icono('productos') ?>
@@ -164,6 +170,7 @@ function cabecera_dashboard(array $usuario, string $activo = 'facturas', string 
                 <?php if (puede($usuario, 'usuarios')): ?><?= $sub('proveedores', 'Proveedores', 'proveedores.php', 'proveedores') ?><?php endif; ?>
                 <?php if (puede($usuario, 'productos')): ?><?= $sub('compras', 'Compras', 'compras.php', 'compras') ?><?php endif; ?>
                 <?php if (puede($usuario, 'productos')): ?><?= $sub('inventario', 'Inventario', 'inventario.php', 'inventario') ?><?php endif; ?>
+                <?php if (puede($usuario, 'reposicion')): ?><?= $sub('reposicion', 'Reposición de productos', 'reposicion.php', 'reposicion') ?><?php endif; ?>
               </div>
             </div>
           <?php endif; ?>

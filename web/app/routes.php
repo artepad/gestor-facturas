@@ -43,6 +43,7 @@ use App\Controllers\PreciosFvController;
 use App\Controllers\PromocionesController;
 use App\Controllers\ProductosController;
 use App\Controllers\ProveedoresController;
+use App\Controllers\ReposicionController;
 use App\Controllers\UsuariosController;
 use App\Controllers\VerPdfController;
 use App\Core\Request;
@@ -141,6 +142,8 @@ $ambos('/caja.php', function (): void {
 });
 $ambos('/inventario.php', [InventarioController::class, 'index']);
 $ambos('/compras.php', [ComprasController::class, 'index']);
+$ambos('/reposicion.php', [ReposicionController::class, 'index']);
+$ambos('/reposicion_solicitud.php', [ReposicionController::class, 'detalle']);
 $ambos('/proveedores.php', [ProveedoresController::class, 'index']);
 $ambos('/proveedor.php', [ProveedoresController::class, 'ficha']);
 $ambos('/proveedores_producto_buscar.php', [ProveedoresController::class, 'buscarProductoJson']);
