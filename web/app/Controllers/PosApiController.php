@@ -8,6 +8,7 @@ use App\Core\Session;
 use App\Models\Aviso;
 use App\Models\CajaSesion;
 use App\Models\Promocion;
+use App\Models\Usuario;
 use App\Models\Venta;
 
 /**
@@ -104,6 +105,14 @@ final class PosApiController
                 if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $fecha)) {
                     $fecha = date('Y-m-d');
                 }
+                // "YYYY-MM-DD HH:MM:SS" (DATETIME) -> "DD/MM HH:MM", para la
+                // columna "Fecha y hora" de la tabla (incluye anuladas). Sin
+                // año: el selector "Día" de arriba ya muestra la fecha completa.
+                $fechaHora = function (string $f): string {
+                    $p = explode('-', substr($f, 0, 10));
+                    $d = count($p) === 3 ? "$p[2]/$p[1]" : substr($f, 0, 10);
+                    return $d . ' ' . substr($f, 11, 5);
+                };
                 $out = array_map(fn($v) => [
                     'id'           => (int)$v['id'],
                     'folio'        => (int)$v['folio'],
@@ -111,6 +120,7 @@ final class PosApiController
                     'n_items'      => (int)$v['n_items'],
                     'total'        => (float)$v['total'],
                     'hora'         => substr((string)$v['fecha'], 11, 5),
+                    'fecha_hora'   => $fechaHora((string)$v['fecha']),
                     'estado'       => $v['estado'],
                     'motivo'       => $v['motivo_anulacion'],
                     'caja_abierta' => ($v['estado_caja'] ?? '') === 'abierta',
@@ -178,6 +188,29 @@ final class PosApiController
             // Las lecturas de arriba son GET y no necesitan token.
             if (!Session::csrfValido($datos['_token'] ?? null)) {
                 \responder_json(['error' => 'La sesión del navegador se venció. Recarga la página.'], 403);
+            }
+
+            // ---------- Tema visual (preferencia personal, sin auditoría) ----------
+            if ($accion === 'tema') {
+                $tema = (string)($datos['tema'] ?? '');
+                if (!in_array($tema, ['clasico', 'oscuro', 'alta_visibilidad'], true)) {
+                    \responder_json(['error' => 'Tema inválido.'], 400);
+                }
+                $marcaMs = $datos['marca'] ?? null;
+                if (!is_numeric($marcaMs) || (int)$marcaMs <= 0) {
+                    \responder_json(['error' => 'Falta la marca de tiempo del cambio.'], 400);
+                }
+                $marcaMs = (int)$marcaMs;
+                // DATETIME(3) como texto ("AAAA-MM-DD HH:MM:SS.mmm"), el mismo
+                // formato que devuelve MySQL — así Usuario::actualizarTema()
+                // puede comparar la marca entrante contra la ya guardada como
+                // simples strings. La marca la manda el POS ya corregida
+                // contra el reloj del servidor (ver pos/index.php, api()),
+                // nunca la hora cruda del equipo.
+                $marca = date('Y-m-d H:i:s', intdiv($marcaMs, 1000))
+                    . '.' . str_pad((string)($marcaMs % 1000), 3, '0', STR_PAD_LEFT);
+                $resultado = Usuario::actualizarTema((int)$usuario['id'], $tema, $marca);
+                \responder_json(['ok' => true] + $resultado);
             }
 
             // ---------- Cobrar ----------

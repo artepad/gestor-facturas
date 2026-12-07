@@ -1160,4 +1160,28 @@ $pdo->exec("CREATE TABLE IF NOT EXISTS aviso_negocio (
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
 echo "  ~ tabla aviso_negocio lista\n";
 
+echo "\n[Consultar precios: Frutas y Verduras se amplia a 3 categorias]\n";
+// Antes esta tabla era solo "Frutas y Verduras"; ahora el mismo popup del POS
+// (renombrado "Consultar precios") suma Cecinas y quesos + Productos sin
+// codigo como pestanas, filtrando por esta columna en vez de duplicar la
+// tabla/modulo. Los productos ya cargados quedan en "frutas_verduras" (el
+// default), que es exactamente lo que eran hasta ahora.
+agregar_columna($pdo, 'precios_fv', 'categoria', "VARCHAR(20) NOT NULL DEFAULT 'frutas_verduras' AFTER unidad");
+if (!tiene_indice($pdo, 'precios_fv', 'idx_precio_categoria')) {
+    $pdo->exec("ALTER TABLE precios_fv ADD INDEX idx_precio_categoria (categoria)");
+    echo "  + indice idx_precio_categoria agregado\n";
+} else {
+    echo "  - indice idx_precio_categoria ya existe\n";
+}
+
+echo "\n[Temas visuales del POS: preferencia por usuario]\n";
+// tema_pos: Clasico/Oscuro/Alta visibilidad, elegido desde el POS (menu
+// Opciones -> Temas). tema_pos_actualizado_en guarda la marca de tiempo
+// (DATETIME(3), ya corregida contra el reloj del servidor por el propio
+// POS) con la que Usuario::actualizarTema() decide si un guardado nuevo
+// es mas reciente que el ya persistido, para que un reintento atrasado de
+// un dispositivo nunca pise la eleccion mas reciente hecha desde otro.
+agregar_columna($pdo, 'usuarios', 'tema_pos', "VARCHAR(20) NOT NULL DEFAULT 'clasico'");
+agregar_columna($pdo, 'usuarios', 'tema_pos_actualizado_en', "DATETIME(3) NULL");
+
 echo "\nListo. Migraciones aplicadas.\n";

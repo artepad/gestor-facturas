@@ -39,6 +39,14 @@ CREATE TABLE IF NOT EXISTS usuarios (
   -- Se llena SOLO al iniciar sesion correctamente (lib/auth.php::login()),
   -- nunca al navegar. Hoy solo se muestra para representantes (Proveedores).
   ultimo_ingreso DATETIME NULL,
+  -- Preferencia de tema visual del POS (Clasico/Oscuro/Alta visibilidad),
+  -- por usuario. tema_pos_actualizado_en guarda la marca de tiempo (ya
+  -- corregida contra el reloj del servidor, ver pos/index.php) con la que
+  -- se decide si un guardado nuevo es mas reciente que el ya persistido,
+  -- para no perder una eleccion mas nueva ante un reintento atrasado de
+  -- otro dispositivo. Ver lib/pos.php/PosApiController, accion "tema".
+  tema_pos VARCHAR(20) NOT NULL DEFAULT 'clasico',
+  tema_pos_actualizado_en DATETIME(3) NULL,
   creado_en     TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
@@ -515,6 +523,10 @@ CREATE TABLE IF NOT EXISTS precios_fv (
   nombre          VARCHAR(120) NOT NULL,
   precio          DECIMAL(14,2) NOT NULL,
   unidad          VARCHAR(20) NOT NULL DEFAULT 'kilo',   -- kilo, unidad, bandeja...
+  -- Categoria de la consulta rapida de precios (ya no es solo "Frutas y
+  -- Verduras"): frutas_verduras | cecinas_quesos | sin_codigo. Mismo modulo,
+  -- misma tabla, solo se filtra por esta columna en vez de duplicar nada.
+  categoria       VARCHAR(20) NOT NULL DEFAULT 'frutas_verduras',
   imagen          VARCHAR(255) NULL,                     -- ruta relativa en uploads/precios_fv/
   observacion     VARCHAR(255) NULL,
   activo          TINYINT(1) NOT NULL DEFAULT 1,
@@ -522,7 +534,8 @@ CREATE TABLE IF NOT EXISTS precios_fv (
   actualizado_en  TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   creado_en       TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   FOREIGN KEY (actualizado_por) REFERENCES usuarios(id) ON DELETE SET NULL,
-  INDEX idx_precio_nombre (nombre)
+  INDEX idx_precio_nombre (nombre),
+  INDEX idx_precio_categoria (categoria)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- ===== Modulo Ventas / POS (reemplazo de Eleventa) =====

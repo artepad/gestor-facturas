@@ -36,6 +36,8 @@ final class PosController extends BaseController
 
         // Cerrojo local de la caja: misma huella que el PC valida sin internet.
         $pinHash = (string)(Database::valor('SELECT pin_hash FROM usuarios WHERE id = ?', [$usuario['id']]) ?: '');
+        // Tema visual elegido (menú Opciones -> Temas). Ver lib/ui.php::cabecera_dashboard().
+        $temaPos = (string)(Database::valor('SELECT tema_pos FROM usuarios WHERE id = ?', [$usuario['id']]) ?: 'clasico');
 
         $espera   = Venta::listarEspera((int)$sesion['id']);
         $ultima   = Venta::ultimaDelTurno((int)$sesion['id']);
@@ -49,7 +51,7 @@ final class PosController extends BaseController
         $esExpress = ($sesion['tipo'] ?? 'fisica') === 'express';
 
         View::render('pos/index', compact(
-            'usuario', 'sesion', 'pinHash', 'espera', 'ultima', 'resumen',
+            'usuario', 'sesion', 'pinHash', 'temaPos', 'espera', 'ultima', 'resumen',
             'avisoLarga', 'promos', 'csrfToken', 'esExpress'
         ));
     }

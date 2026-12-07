@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace App\Controllers;
 
+use App\Core\Database;
 use App\Core\Request;
 use App\Core\Session;
 use App\Core\View;
@@ -62,11 +63,15 @@ final class CajaController extends BaseController
         // Caja Express: celular/tablet sin efectivo (ver CLAUDE.md, módulo
         // Ventas/POS). La vista oculta entradas/salidas y simplifica el cierre.
         $esExpress     = $sesion && ($sesion['tipo'] ?? 'fisica') === 'express';
+        // Tema visual elegido en el POS (menú Opciones -> Temas): caja.php lo
+        // hereda tal cual, solo para que se vea igual que la pantalla de
+        // venta — el selector en sí vive únicamente en pos.php.
+        $temaPos       = (string)(Database::valor('SELECT tema_pos FROM usuarios WHERE id = ?', [$usuario['id']]) ?: 'clasico');
 
         View::render('caja/index', compact(
             'usuario', 'negocios', 'esAdmin', 'sesion', 'error', 'aviso', 'corteNuevo',
             'resumen', 'movimientos', 'enEspera', 'otrasAbiertas', 'historial',
-            'avisoLarga', 'sesionesAbiertas', 'esExpress'
+            'avisoLarga', 'sesionesAbiertas', 'esExpress', 'temaPos'
         ));
     }
 

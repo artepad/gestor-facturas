@@ -14,7 +14,7 @@
  */
 require_once dirname(__DIR__, 3) . '/lib/ui.php';
 ?>
-<?php cabecera_dashboard($usuario, 'ventas', 'Caja'); ?>
+<?php cabecera_dashboard($usuario, 'ventas', 'Caja', $temaPos); ?>
 
     <div class="contenido">
         <div class="cab-modulo modulo-turquesa">

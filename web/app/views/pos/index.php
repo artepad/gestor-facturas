@@ -8,7 +8,8 @@
  * "caja.php", "pos_api.php"), igual que el archivo original.
  *
  * Variables disponibles (ver PosController): $usuario, $sesion, $pinHash,
- * $espera, $ultima, $resumen, $avisoLarga, $promos, $csrfToken, $esExpress.
+ * $temaPos, $espera, $ultima, $resumen, $avisoLarga, $promos, $csrfToken,
+ * $esExpress.
  *
  * Se usa h() en vez de e() a proposito, para que el resto del archivo quede
  * IDENTICO al original y minimizar el riesgo de un copy-paste de 1700 lineas.
@@ -23,13 +24,16 @@ $rutaWeb = dirname(__DIR__, 3);
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Venta · <?= h($sesion['negocio_nombre']) ?></title>
 <link rel="stylesheet" href="assets/estilo.css?v=<?= @filemtime($rutaWeb . '/assets/estilo.css') ?>">
+<!-- Temas visuales del POS (menú Opciones -> Temas). Hoja aparte para no
+     mezclar colores por tema con la estructura base de estilo.css. -->
+<link rel="stylesheet" href="assets/pos-temas.css?v=<?= @filemtime($rutaWeb . '/assets/pos-temas.css') ?>">
 <!-- La caja se puede "instalar" como aplicación: abre en su propia ventana,
      sin barra de direcciones. Ver docs/INSTALAR_POS.md -->
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#0d9488">
 <link rel="icon" type="image/svg+xml" href="assets/pos-icono.svg">
 </head>
-<body class="pos-body">
+<body class="pos-body" data-tema="<?= h($temaPos) ?>">
 
 <!-- Franja verde superior, identidad visual de Minimark (igual que en el dashboard) -->
 <div class="franja"></div>
@@ -72,21 +76,28 @@ $rutaWeb = dirname(__DIR__, 3);
         <?php endif; ?>
         <span class="pos-conexion" id="posConexion" hidden>Sin conexión</span>
         <button type="button" class="pos-pendientes" id="posPendientes" hidden></button>
-        <?php if ($pinHash !== ''): ?>
-            <button type="button" class="pos-btn-top" id="btnBloquear">Bloquear</button>
-        <?php endif; ?>
-        <button type="button" class="pos-btn-top" id="btnFV"><?= icono('precios') ?> Frutas y verduras</button>
-        <a class="pos-btn-top" id="btnIrCaja" href="caja.php"><?= icono('caja') ?> Caja</a>
-        <a class="pos-btn-top" href="home.php"><?= icono('salir') ?> Salir</a>
+        <details class="menu-acciones pos-opciones">
+            <summary class="pos-btn-top">
+                <?= icono('herramientas') ?> Opciones <?= icono('chevron', 'chevron-opciones') ?>
+            </summary>
+            <div class="menu-pop">
+                <?php if ($pinHash !== ''): ?>
+                    <button type="button" class="menu-item" id="btnBloquear"><?= icono('candado') ?> Bloquear</button>
+                <?php endif; ?>
+                <button type="button" class="menu-item" id="btnTemas"><?= icono('tema') ?> Temas</button>
+                <a class="menu-item" id="btnIrCaja" href="caja.php"><?= icono('caja') ?> Caja</a>
+                <a class="menu-item" href="home.php"><?= icono('salir') ?> Salir</a>
+            </div>
+        </details>
     </div>
 </header>
 
 <!-- ===================== Entrada de código + acciones ===================== -->
 <div class="pos-barra">
-    <label class="pos-cod-lbl" for="codigo"><?= icono('codigo-barras') ?> Código del producto:</label>
+    <label class="pos-cod-lbl" for="codigo" id="posCodLbl"><?= icono('codigo-barras') ?> <span id="posCodLblTxt"><?= $temaPos === 'alta_visibilidad' ? 'Código producto:' : 'Código del producto:' ?></span></label>
     <input type="text" id="codigo" class="pos-cod" autocomplete="off" autofocus
-           placeholder="Escanea o escribe el código y presiona Enter">
-    <button type="button" class="btn" id="btnAgregar">Enter · Agregar producto</button>
+           placeholder="<?= $temaPos === 'alta_visibilidad' ? 'Escanea o ingresa el código' : 'Escanea o escribe el código y presiona Enter' ?>">
+    <button type="button" class="btn" id="btnAgregar"><?= $temaPos === 'alta_visibilidad' ? 'Enter · Agregar' : 'Enter · Agregar producto' ?></button>
 </div>
 
 <div class="pos-acciones">
@@ -94,6 +105,7 @@ $rutaWeb = dirname(__DIR__, 3);
         <button type="button" class="pos-tecla" data-accion="comun"><b>Ctrl+P</b> Producto común</button>
         <button type="button" class="pos-tecla" data-accion="buscar"><b>F10</b> Buscar</button>
         <button type="button" class="pos-tecla" data-accion="borrar"><b>Supr</b> Borrar art.</button>
+        <button type="button" class="pos-tecla" id="btnFV"><?= icono('etiqueta') ?> Consultar precios</button>
     </div>
     <?php if (!$esExpress): ?>
     <div class="pos-acciones-grupo">
@@ -203,77 +215,85 @@ $rutaWeb = dirname(__DIR__, 3);
 <div class="pos-modal-fondo" id="modalFondo" hidden></div>
 
 <!-- Cobrar -->
-<section class="pos-modal" id="modalCobrar" hidden aria-label="Cobrar">
+<section class="pos-modal pos-modal-cobrar" id="modalCobrar" hidden aria-label="Cobrar">
     <h2>Cobrar</h2>
     <div class="cobrar-total" id="cobrarTotal">$0</div>
+    <!-- Forma de pago: ícono arriba + nombre debajo, las 5 en una sola fila
+         (en Caja Express solo se ofrecen las permitidas — ver $esExpress). -->
     <div class="cobrar-medios">
         <?php if (!$esExpress): ?>
-        <button type="button" class="medio activo" data-medio="efectivo">Efectivo</button>
-        <button type="button" class="medio" data-medio="tarjeta">Tarjeta</button>
-        <?php else: ?>
-        <button type="button" class="medio activo" data-medio="tarjeta">Tarjeta</button>
+        <button type="button" class="medio medio-efectivo activo" data-medio="efectivo">
+            <?= icono('efectivo') ?><span>Efectivo</span>
+        </button>
         <?php endif; ?>
-        <button type="button" class="medio" data-medio="transferencia">Transferencia</button>
-        <button type="button" class="medio" data-medio="credito">Fiado</button>
+        <button type="button" class="medio medio-tarjeta<?= $esExpress ? ' activo' : '' ?>" data-medio="tarjeta">
+            <?= icono('tarjeta') ?><span>Tarjeta</span>
+        </button>
+        <button type="button" class="medio medio-transferencia" data-medio="transferencia">
+            <?= icono('transferencia') ?><span>Transferencia</span>
+        </button>
+        <button type="button" class="medio medio-credito" data-medio="credito">
+            <?= icono('fiados') ?><span>Fiado</span>
+        </button>
         <?php if (!$esExpress): ?>
-        <button type="button" class="medio medio-mixto" data-medio="mixto">Mixto</button>
+        <button type="button" class="medio medio-mixto" data-medio="mixto">
+            <?= icono('mixto') ?><span>Mixto</span>
+        </button>
         <?php endif; ?>
     </div>
 
-    <!-- Pago mixto: un monto por medio; el sistema avisa cuánto falta -->
-    <div class="cobrar-mixto" id="bloqueMixto" hidden>
-        <p class="pos-modal-ayuda">Reparte el total entre los medios que use el cliente.</p>
-        <div class="mixto-fila">
-            <label for="mxEfectivo">Efectivo</label>
-            <input type="text" id="mxEfectivo" class="mx" data-medio="efectivo" inputmode="numeric" placeholder="0">
+    <!-- Contenido que cambia según la forma de pago elegida: el bloque ocupa
+         siempre el mismo alto (ver .cobrar-dinamico en estilo.css), así el
+         total, las formas de pago y los botones de abajo no se mueven. -->
+    <div class="cobrar-dinamico" id="cobrarDinamico">
+        <div class="cobrar-efectivo" id="bloqueEfectivo" <?= $esExpress ? 'hidden' : '' ?>>
+            <label for="pagoCon">Pagó con</label>
+            <input type="text" id="pagoCon" inputmode="numeric" autocomplete="off" placeholder="0">
+            <div class="cobrar-vuelto">Su cambio: <b id="vuelto">$0</b></div>
         </div>
-        <div class="mixto-fila">
-            <label for="mxTarjeta">Tarjeta</label>
-            <input type="text" id="mxTarjeta" class="mx" data-medio="tarjeta" inputmode="numeric" placeholder="0">
+
+        <!-- Pago mixto: solo efectivo + tarjeta; cada campo completa el otro solo -->
+        <div class="cobrar-mixto" id="bloqueMixto" hidden>
+            <p class="pos-modal-ayuda">Reparte el total entre efectivo y tarjeta.</p>
+            <div class="mixto-fila">
+                <label for="mxEfectivo"><?= icono('efectivo') ?> Efectivo</label>
+                <input type="text" id="mxEfectivo" class="mx" data-medio="efectivo" inputmode="numeric" placeholder="0">
+            </div>
+            <div class="mixto-fila">
+                <label for="mxTarjeta"><?= icono('tarjeta') ?> Tarjeta</label>
+                <input type="text" id="mxTarjeta" class="mx" data-medio="tarjeta" inputmode="numeric" placeholder="0">
+            </div>
+            <div class="mixto-resto" id="mixtoResto"></div>
         </div>
-        <div class="mixto-fila">
-            <label for="mxTransferencia">Transferencia</label>
-            <input type="text" id="mxTransferencia" class="mx" data-medio="transferencia" inputmode="numeric" placeholder="0">
+
+        <!-- A quién se le fía (fiado completo, no en mixto) -->
+        <div class="cobrar-cliente" id="bloqueCliente" hidden>
+            <label for="clienteFiado">¿A quién se le fía?</label>
+            <select id="clienteFiado"><option value="">— Elige un cliente —</option></select>
+            <div class="cliente-saldo" id="clienteSaldo"></div>
         </div>
-        <div class="mixto-fila">
-            <label for="mxCredito">Fiado</label>
-            <input type="text" id="mxCredito" class="mx" data-medio="credito" inputmode="numeric" placeholder="0">
-        </div>
-        <div class="mixto-resto" id="mixtoResto"></div>
+
+        <!-- Tarjeta / Transferencia: se cobra el total completo, sin pasos extra -->
+        <p class="cobrar-vacio" id="cobrarVacio" hidden>Confirma el pago con el cliente y presiona Cobrar.</p>
     </div>
 
-    <!-- A quién se le fía (obligatorio si hay parte a crédito) -->
-    <div class="cobrar-cliente" id="bloqueCliente" hidden>
-        <label for="clienteFiado">¿A quién se le fía?</label>
-        <select id="clienteFiado"><option value="">— Elige un cliente —</option></select>
-        <div class="cliente-saldo" id="clienteSaldo"></div>
-    </div>
-
-    <div class="cobrar-efectivo" id="bloqueEfectivo" <?= $esExpress ? 'hidden' : '' ?>>
-        <label for="pagoCon">Pagó con</label>
-        <input type="text" id="pagoCon" inputmode="numeric" autocomplete="off" placeholder="0">
-        <div class="cobrar-vuelto">Su cambio: <b id="vuelto">$0</b></div>
-        <div class="cobrar-rapidos" id="rapidos"></div>
-    </div>
     <div class="pos-modal-err" id="cobrarErr" hidden></div>
-    <div class="pos-modal-btns">
+    <div class="pos-modal-btns cobrar-btns">
         <button type="button" class="btn verde grande" id="btnCobrarOk">Cobrar <span>F2</span></button>
         <button type="button" class="btn gris" data-cerrar>Cancelar (Esc)</button>
     </div>
 </section>
 
 <!-- Producto común -->
-<section class="pos-modal" id="modalComun" hidden aria-label="Producto común">
+<section class="pos-modal pos-modal-comun" id="modalComun" hidden aria-label="Producto común">
     <h2>Producto común</h2>
     <p class="pos-modal-ayuda">Para lo que no tiene código: pan, verduras, granel…</p>
     <label for="comunNombre">Descripción</label>
-    <input type="text" id="comunNombre" autocomplete="off" placeholder="Pan">
+    <input type="text" id="comunNombre" autocomplete="off">
     <label for="comunPrecio">Precio</label>
-    <input type="text" id="comunPrecio" inputmode="numeric" autocomplete="off" placeholder="1.850">
-    <label for="comunCant">Cantidad</label>
-    <input type="text" id="comunCant" inputmode="decimal" autocomplete="off" value="1">
+    <input type="text" id="comunPrecio" inputmode="numeric" autocomplete="off">
     <div class="pos-modal-err" id="comunErr" hidden></div>
-    <div class="pos-modal-btns">
+    <div class="pos-modal-btns pos-modal-btns-centrado">
         <button type="button" class="btn verde" id="btnComunOk">Agregar</button>
         <button type="button" class="btn gris" data-cerrar>Cancelar (Esc)</button>
     </div>
@@ -315,18 +335,22 @@ $rutaWeb = dirname(__DIR__, 3);
 </section>
 
 <!-- Entrada / salida de efectivo -->
-<section class="pos-modal" id="modalMov" hidden aria-label="Movimiento de efectivo">
-    <h2 id="movTitulo">Salida de efectivo</h2>
+<section class="pos-modal pos-modal-mov" id="modalMov" hidden aria-label="Movimiento de efectivo">
+    <h2>
+        <span class="mov-icono mov-icono-entrada"><?= icono('bajar') ?></span>
+        <span class="mov-icono mov-icono-salida"><?= icono('subir') ?></span>
+        <span id="movTitulo">Salida de efectivo</span>
+    </h2>
     <label for="movMonto">Monto</label>
-    <div class="campo-peso">
+    <div class="campo-peso campo-peso-mov">
         <span class="campo-peso-signo">$</span>
         <input type="text" id="movMonto" inputmode="numeric" autocomplete="off">
     </div>
     <label for="movMotivo" id="movMotivoLbl">Motivo *</label>
     <input type="text" id="movMotivo" autocomplete="off">
     <div class="pos-modal-err" id="movErr" hidden></div>
-    <div class="pos-modal-btns">
-        <button type="button" class="btn verde" id="btnMovOk">Registrar</button>
+    <div class="pos-modal-btns pos-modal-btns-centrado">
+        <button type="button" class="btn rojo" id="btnMovOk">Registrar</button>
         <button type="button" class="btn gris" data-cerrar>Cancelar (Esc)</button>
     </div>
 </section>
@@ -366,7 +390,7 @@ $rutaWeb = dirname(__DIR__, 3);
             <div class="tabla-wrap ventasdia-tabla-wrap">
                 <table class="pos-tabla">
                     <thead><tr>
-                        <th class="vd-c-folio">Folio</th><th class="vd-c-vend">Vendedor</th><th class="c-num vd-c-art">Art.</th><th class="c-num vd-c-tot">Total</th>
+                        <th class="vd-c-folio">Folio</th><th class="vd-c-fecha">Fecha y hora</th><th class="vd-c-vend">Vendedor</th><th class="c-num vd-c-art">Art.</th><th class="c-num vd-c-tot">Total</th>
                     </tr></thead>
                     <tbody id="ventasDiaTbody"></tbody>
                 </table>
@@ -383,14 +407,22 @@ $rutaWeb = dirname(__DIR__, 3);
     </div>
 </section>
 
-<!-- Frutas y Verduras: listado con foto -->
-<section class="pos-modal pos-modal-ancho" id="modalFV" hidden aria-label="Frutas y verduras">
+<!-- Consultar precios: Frutas y verduras / Cecinas y quesos / Productos sin código -->
+<section class="pos-modal pos-modal-ancho" id="modalFV" hidden aria-label="Consultar precios">
     <div class="fv-cab">
-        <h2>Frutas y verduras</h2>
+        <h2>Consultar precios</h2>
         <div class="pos-modal-btns" style="margin:0">
             <button type="button" class="btn sm verde" id="btnFVNuevo">+ Nuevo producto</button>
-            <a class="btn sm gris" href="precios_fv_imprimir.php" target="_blank" rel="noopener">Imprimir lista</a>
+            <a class="btn sm gris" href="precios_fv_imprimir.php" target="_blank" rel="noopener" id="fvImprimir">Imprimir lista</a>
         </div>
+    </div>
+    <div class="fv-tabs" id="fvTabs">
+        <?php foreach (\App\Models\PrecioFV::CATEGORIAS as $cat => $etiqueta): ?>
+            <button type="button" class="fv-tab" data-cat="<?= h($cat) ?>">
+                <?= icono($cat === 'frutas_verduras' ? 'precios' : ($cat === 'cecinas_quesos' ? 'quesos' : 'etiqueta')) ?>
+                <?= h($etiqueta) ?>
+            </button>
+        <?php endforeach; ?>
     </div>
     <input type="text" id="fvBuscar" autocomplete="off" placeholder="Buscar por nombre…" style="margin-top:10px">
     <div class="fv-grid" id="fvGrid"></div>
@@ -399,8 +431,8 @@ $rutaWeb = dirname(__DIR__, 3);
     </div>
 </section>
 
-<!-- Frutas y Verduras: crear / editar -->
-<section class="pos-modal" id="modalFVForm" hidden aria-label="Producto de frutas y verduras">
+<!-- Consultar precios: crear / editar producto -->
+<section class="pos-modal" id="modalFVForm" hidden aria-label="Producto de consulta de precios">
     <h2 id="fvFormTitulo">Nuevo producto</h2>
     <form id="fvForm">
         <input type="hidden" id="fvId" value="">
@@ -408,6 +440,12 @@ $rutaWeb = dirname(__DIR__, 3);
         <input type="text" id="fvNombre" autocomplete="off" placeholder="Ej: Tomate" required>
         <label for="fvPrecio">Precio *</label>
         <input type="text" id="fvPrecio" inputmode="numeric" placeholder="Ej: 1.200" required>
+        <label for="fvCategoria">Categoría</label>
+        <select id="fvCategoria">
+            <?php foreach (\App\Models\PrecioFV::CATEGORIAS as $cat => $etiqueta): ?>
+                <option value="<?= h($cat) ?>"><?= h($etiqueta) ?></option>
+            <?php endforeach; ?>
+        </select>
         <label for="fvUnidad">Unidad</label>
         <select id="fvUnidad">
             <?php foreach (['kilo', '½ kilo', 'unidad', 'bandeja', 'malla', 'atado', 'docena', 'caja', 'paquete'] as $u): ?>
@@ -434,6 +472,35 @@ $rutaWeb = dirname(__DIR__, 3);
         <button type="button" class="btn verde" id="btnFVGuardar">Guardar</button>
         <button type="button" class="btn gris" id="btnFVCancelar">Cancelar (Esc)</button>
         <button type="button" class="btn rojo" id="btnFVEliminar" style="margin-left:auto" hidden>Eliminar</button>
+    </div>
+</section>
+
+<!-- Temas visuales del POS -->
+<section class="pos-modal pos-modal-ancho" id="modalTemas" hidden aria-label="Personalizar apariencia">
+    <h2>Personalizar apariencia</h2>
+    <div class="tema-grid" id="temaGrid" role="radiogroup" aria-label="Tema visual">
+        <?php foreach ([
+            ['id' => 'clasico', 'nombre' => 'Clásico', 'desc' => 'El diseño de siempre, sin cambios.'],
+            ['id' => 'oscuro', 'nombre' => 'Oscuro', 'desc' => 'Fondo oscuro para ambientes con poca luz.'],
+            ['id' => 'alta_visibilidad', 'nombre' => 'Alta visibilidad', 'desc' => 'Textos más grandes y mayor contraste.'],
+        ] as $t): ?>
+            <button type="button" class="tema-card" data-tema="<?= h($t['id']) ?>"
+                    role="radio" aria-checked="false" tabindex="-1">
+                <span class="tema-mini" data-tema-preview="<?= h($t['id']) ?>" aria-hidden="true">
+                    <span class="tm-barra"></span>
+                    <span class="tm-fila tm-fila-sel"></span>
+                    <span class="tm-fila"></span>
+                    <span class="tm-boton"></span>
+                </span>
+                <span class="tema-card-ic"><?= icono('tema') ?></span>
+                <span class="tema-card-nombre"><?= h($t['nombre']) ?></span>
+                <span class="tema-card-desc"><?= h($t['desc']) ?></span>
+            </button>
+        <?php endforeach; ?>
+    </div>
+    <div class="pos-modal-btns pos-modal-btns-centrado">
+        <button type="button" class="btn verde" id="btnTemaGuardar">Guardar</button>
+        <button type="button" class="btn gris" data-cerrar>Cancelar (Esc)</button>
     </div>
 </section>
 
@@ -475,6 +542,22 @@ var blanco = null;
 // el precio correcto mientras arma la venta.
 var promos = <?= json_encode($promos, JSON_UNESCAPED_UNICODE) ?>;
 
+// ---------- Temas visuales (menú Opciones -> Temas) ----------
+var TEMAS_VALIDOS = ['clasico', 'oscuro', 'alta_visibilidad'];
+var temaActual = document.body.getAttribute('data-tema') || 'clasico';  // lo que se ve ahora
+var temaElegido = temaActual;          // tarjeta marcada dentro del selector (antes de Guardar)
+var temaAlAbrirSelector = temaActual;  // para revertir si el selector se cierra sin guardar
+var temaGuardadoEnModal = true;        // false mientras el selector está abierto y aún no se guardó
+var temaFocoIdx = 0;                   // índice de tarjeta con foco (navegación por flechas)
+var temaIntentoId = 0;                 // descarta la respuesta de un guardado ya superado por uno más nuevo
+var sincronizandoTema = false;         // candado: nunca dos guardados de tema en vuelo a la vez
+// Desfase (servidor - local), para no confiar en el reloj de cada equipo al
+// ordenar guardados entre dispositivos (ver guardarTema()/api()). Arranca en
+// 0 (reloj local tal cual) y se corrige con cada respuesta REAL de red -
+// nunca con un valor embebido en el HTML, que si la página se sirvió desde
+// la caché del Service Worker sin conexión podría estar desactualizado.
+var desfaseReloj = 0;
+
 var $ = function (id) { return document.getElementById(id); };
 
 // ---------- Formato chileno ----------
@@ -512,6 +595,18 @@ function num(txt) {
     var s = String(txt == null ? '' : txt).replace(/[$\s.]/g, '').replace(',', '.');
     var v = parseFloat(s);
     return isNaN(v) ? null : v;
+}
+// Separador de miles en vivo para los montos de la ventana de Cobrar (mismo
+// patrón que formatoMiles() en facturas/panel.php y producto_form.php).
+function formatoMiles(v) {
+    v = String(v || '').replace(/[^0-9]/g, '');
+    return v === '' ? '' : v.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+}
+function formatearCampoMonto(el) {
+    var pos = el.selectionStart, antes = el.value.length;
+    el.value = formatoMiles(el.value);
+    var delta = el.value.length - antes;
+    try { el.selectionStart = el.selectionEnd = pos + delta; } catch (_) {}
 }
 function uuid4() {
     if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
@@ -1424,6 +1519,12 @@ function api(accion, datos, metodo) {
         op.body = JSON.stringify(cuerpo);
     }
     return fetch(url, op).then(function (r) {
+        // Corrige el desfase de reloj contra el servidor con CADA respuesta
+        // real de red (ver "Temas visuales" arriba): nunca con un valor
+        // embebido en el HTML, que podría venir de una página servida sin
+        // conexión desde la caché del Service Worker.
+        var fechaServidor = r.headers.get('Date');
+        if (fechaServidor) desfaseReloj = new Date(fechaServidor).getTime() - Date.now();
         return r.json().catch(function () { return { error: 'Respuesta inesperada del servidor.' }; })
             .then(function (j) {
                 if (!r.ok || j.error) throw new Error(j.error || ('Error ' + r.status));
@@ -1493,6 +1594,12 @@ function abrirModal(id, foco) {
 }
 function cerrarModal() {
     if (!modalActivo) return;
+    // Temas: cerrar sin guardar (Esc, clic en el fondo, [data-cerrar] o el
+    // propio botón Cancelar, que también pasa por acá) revierte la vista
+    // previa en vivo al tema que había antes de abrir el selector.
+    if (modalActivo === 'modalTemas' && !temaGuardadoEnModal) {
+        aplicarTema(temaAlAbrirSelector);
+    }
     $(modalActivo).hidden = true;
     $('modalFondo').hidden = true;
     modalActivo = null;
@@ -1503,18 +1610,170 @@ Array.prototype.forEach.call(document.querySelectorAll('[data-cerrar]'), functio
 });
 $('modalFondo').addEventListener('click', cerrarModal);
 
+// ---------- Temas visuales ----------
+// Textos del campo de código: Alta visibilidad los usa más cortos (pistola
+// lectora, no tipeo manual) — ver CLAUDE.md. El servidor ya precarga el
+// texto correcto en el primer render (vía $temaPos); esto solo los
+// mantiene en sincro cuando el tema cambia en vivo (vista previa del
+// selector) o se restaura un tema guardado localmente sin conexión.
+var POS_COD_TEXTOS = {
+    alta_visibilidad: { lbl: 'Código producto:', placeholder: 'Escanea o ingresa el código', btn: 'Enter · Agregar' },
+    normal: { lbl: 'Código del producto:', placeholder: 'Escanea o escribe el código y presiona Enter', btn: 'Enter · Agregar producto' }
+};
+
+// Aplica un tema a la pantalla (vista previa en vivo o definitiva): nunca
+// recarga la página ni toca el DOM del carrito/ticket, es solo un atributo.
+function aplicarTema(id) {
+    document.body.setAttribute('data-tema', id);
+    var t = POS_COD_TEXTOS[id === 'alta_visibilidad' ? 'alta_visibilidad' : 'normal'];
+    $('posCodLblTxt').textContent = t.lbl;
+    $('codigo').placeholder = t.placeholder;
+    $('btnAgregar').textContent = t.btn;
+}
+
+function pintarSelectorTemas() {
+    Array.prototype.forEach.call(document.querySelectorAll('#temaGrid .tema-card'), function (b, idx) {
+        var elegida = b.dataset.tema === temaElegido;
+        b.classList.toggle('elegida', elegida);
+        b.setAttribute('aria-checked', elegida ? 'true' : 'false');
+        b.tabIndex = idx === temaFocoIdx ? 0 : -1;
+    });
+}
+
+function elegirTemaEnSelector(id, idx) {
+    temaElegido = id;
+    temaFocoIdx = idx;
+    temaGuardadoEnModal = false;
+    aplicarTema(id);   // vista previa en vivo
+    pintarSelectorTemas();
+}
+
+function abrirSelectorTemas() {
+    temaAlAbrirSelector = temaActual;
+    temaElegido = temaActual;
+    temaGuardadoEnModal = true;    // nada que revertir mientras no se toque una tarjeta
+    temaFocoIdx = Math.max(0, TEMAS_VALIDOS.indexOf(temaActual));
+    pintarSelectorTemas();
+    abrirModal('modalTemas', null);
+    setTimeout(function () {
+        var cards = document.querySelectorAll('#temaGrid .tema-card');
+        if (cards[temaFocoIdx]) cards[temaFocoIdx].focus();
+    }, 30);
+}
+
+Array.prototype.forEach.call(document.querySelectorAll('#temaGrid .tema-card'), function (b, idx) {
+    b.addEventListener('click', function () { elegirTemaEnSelector(b.dataset.tema, idx); });
+});
+$('temaGrid').addEventListener('keydown', function (e) {
+    var cards = document.querySelectorAll('#temaGrid .tema-card');
+    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
+        e.preventDefault();
+        var i = Math.min(cards.length - 1, temaFocoIdx + 1);
+        elegirTemaEnSelector(cards[i].dataset.tema, i);
+        cards[i].focus();
+    } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        var j = Math.max(0, temaFocoIdx - 1);
+        elegirTemaEnSelector(cards[j].dataset.tema, j);
+        cards[j].focus();
+    } else if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        elegirTemaEnSelector(cards[temaFocoIdx].dataset.tema, temaFocoIdx);
+    }
+});
+$('btnTemas').addEventListener('click', abrirSelectorTemas);
+$('btnTemaGuardar').addEventListener('click', function () {
+    temaGuardadoEnModal = true;   // ya no hay que revertir al cerrar
+    guardarTema(temaElegido);
+    cerrarModal();
+});
+
+function claveTemaLocal() { return 'tema_usuario_' + USUARIO_ID; }
+
+/**
+ * Persiste el tema elegido: se aplicó al toque en la vista previa, acá se
+ * guarda un espejo local por usuario (sobrevive sin conexión, ver
+ * iniciarTema()) y se avisa al servidor. La marca de tiempo se calcula UNA
+ * sola vez acá y se reutiliza íntegra en todos los reintentos de este mismo
+ * cambio (ver enviarTema()) — nunca se genera una marca nueva al reintentar.
+ */
+function guardarTema(tema) {
+    temaActual = tema;
+    var marca = Date.now() + desfaseReloj;
+    guardarMeta(claveTemaLocal(), { tema: tema, marca: marca });
+    guardarMeta(claveTemaLocal() + '_pendiente', true);
+    enviarTema(tema, marca);
+}
+
+/** Manda (o reenvía) un cambio de tema ya decidido, con su marca de tiempo. */
+function enviarTema(tema, marca) {
+    var miIntento = ++temaIntentoId;
+    sincronizandoTema = true;
+    api('tema', { tema: tema, marca: marca }).then(function (j) {
+        sincronizandoTema = false;
+        if (miIntento !== temaIntentoId) return;   // ya hay un cambio más nuevo en curso
+        if (j.vigente) {
+            guardarMeta(claveTemaLocal() + '_pendiente', false);
+        } else if (j.actual) {
+            // Alguien más (otro dispositivo con la misma cuenta) guardó algo
+            // más nuevo mientras este guardado estaba en camino: se adopta
+            // ese valor y se deja de insistir con el propio.
+            temaActual = j.actual;
+            aplicarTema(j.actual);
+            guardarMeta(claveTemaLocal(), { tema: j.actual, marca: marca });
+            guardarMeta(claveTemaLocal() + '_pendiente', false);
+        }
+    }).catch(function () {
+        sincronizandoTema = false;
+        // Sin conexión o error de red: el valor ya quedó aplicado en pantalla
+        // y marcado pendiente; lo retoma solo el reintento periódico de abajo.
+    });
+}
+
+/** Reintenta un cambio de tema que haya quedado pendiente de este usuario. */
+function reintentarTemaPendiente() {
+    if (sincronizandoTema) return;
+    leerMeta(claveTemaLocal() + '_pendiente').then(function (pendiente) {
+        if (!pendiente) return;
+        return leerMeta(claveTemaLocal()).then(function (v) {
+            if (v && v.tema) enviarTema(v.tema, v.marca);
+        });
+    });
+}
+
+// Al cargar: con conexión y sin cambio pendiente, manda el valor del
+// servidor (ya en data-tema, fresco en ese caso) — no se toca. Sin conexión
+// (la página pudo venir de la caché del Service Worker con un data-tema
+// desactualizado) o con un cambio pendiente de este equipo, se aplica el
+// último valor local por encima, y de paso se reintenta sincronizarlo si ya
+// hay conexión.
+function iniciarTema() {
+    leerMeta(claveTemaLocal() + '_pendiente').then(function (pendiente) {
+        if (!navigator.onLine || pendiente) {
+            return leerMeta(claveTemaLocal()).then(function (v) {
+                if (v && v.tema) { temaActual = v.tema; aplicarTema(v.tema); }
+            });
+        }
+    }).then(function () {
+        if (navigator.onLine) reintentarTemaPendiente();
+    }).catch(function () { /* el POS sigue con lo que ya haya en el body */ });
+}
+
 // ---------- Cobrar ----------
 function abrirCobrar() {
     if (!carrito.length) { toast('No hay productos en la venta.', true); return; }
+    var t = totalCarrito();
+    $('cobrarTotal').textContent = clp(t);
+    // "Pagó con" parte con el monto exacto (lo de siempre es que el cliente
+    // pague justo) y queda seleccionado para reemplazarlo sin borrar primero
+    // — elegirMedio() lo deja así cada vez que el medio activo es Efectivo,
+    // sea al abrir la ventana o al cambiar de medio con el mouse/teclado.
     elegirMedio(ES_EXPRESS ? 'tarjeta' : 'efectivo');
-    $('cobrarTotal').textContent = clp(totalCarrito());
-    $('pagoCon').value = '';
     $('clienteFiado').value = '';
     $('clienteSaldo').textContent = '';
     Array.prototype.forEach.call(document.querySelectorAll('.mx'), function (i) { i.value = ''; });
     $('cobrarErr').hidden = true;
     pintarVuelto();
-    pintarRapidos();
     abrirModal('modalCobrar', 'pagoCon');
 }
 
@@ -1526,12 +1785,39 @@ function elegirMedio(m) {
     });
     $('bloqueEfectivo').hidden = (m !== 'efectivo');
     $('bloqueMixto').hidden    = (m !== 'mixto');
-    // El cliente hace falta al fiar todo o al repartir con una parte fiada.
-    var necesitaCliente = (m === 'credito' || m === 'mixto');
+    // El cliente solo hace falta al fiar completo: el mixto ya no incluye Fiado.
+    var necesitaCliente = (m === 'credito');
     $('bloqueCliente').hidden = !necesitaCliente;
     if (necesitaCliente) cargarClientes();
-    if (m === 'mixto') { pintarResto(); setTimeout(function () { $('mxEfectivo').focus(); }, 30); }
+    // Tarjeta/Transferencia no piden ningún dato más: se cobra el total tal cual.
+    $('cobrarVacio').hidden = (m !== 'tarjeta' && m !== 'transferencia');
+    if (m === 'mixto') {
+        pintarResto();
+        setTimeout(function () { $('mxEfectivo').focus(); $('mxEfectivo').select(); }, 30);
+    }
+    if (m === 'efectivo') {
+        // Siempre que Efectivo queda activo (al abrir la ventana o al volver a
+        // elegirlo después de probar otro medio) el campo parte con el monto
+        // exacto y queda seleccionado, listo para reemplazarlo con el teclado.
+        $('pagoCon').value = formatoMiles(String(Math.round(totalCarrito())));
+        pintarVuelto();
+        setTimeout(function () { $('pagoCon').focus(); $('pagoCon').select(); }, 30);
+    }
     $('cobrarErr').hidden = true;
+}
+
+// Flechas izquierda/derecha del teclado, dentro de Cobrar: recorren las
+// formas de pago (igual que hacerlo con el mouse). Mueve el foco al botón
+// elegido para poder seguir navegando sin soltar el teclado.
+function cambiarMedioRelativo(delta) {
+    var botones = document.querySelectorAll('.cobrar-medios .medio');
+    var ids = Array.prototype.map.call(botones, function (b) { return b.dataset.medio; });
+    var i = ids.indexOf(medio);
+    if (i < 0) i = 0;
+    var siguiente = ids[(i + delta + ids.length) % ids.length];
+    elegirMedio(siguiente);
+    var btn = document.querySelector('.cobrar-medios .medio[data-medio="' + siguiente + '"]');
+    if (btn) btn.focus();
 }
 
 // ---------- Clientes para fiar ----------
@@ -1582,39 +1868,33 @@ function pintarResto() {
         el.textContent = suma > 0 ? 'Cuadra ✓' : '';
     }
 }
+// Al escribir en un campo del mixto, el otro se completa solo con el resto
+// del total (y viceversa) — así la vendedora casi nunca necesita calcular a
+// mano. Se escribe el valor directo (sin disparar 'input' en el otro campo),
+// para no entrar en un ciclo entre los dos listeners.
+function autocompletarMixto(origen, destino) {
+    return function () {
+        formatearCampoMonto(origen);
+        var t = totalCarrito(), v = num(origen.value);
+        if (v === null) {
+            destino.value = '';
+        } else {
+            var resto = Math.round(t - v);
+            destino.value = resto > 0 ? formatoMiles(String(resto)) : '0';
+        }
+        pintarResto();
+    };
+}
+$('mxEfectivo').addEventListener('input', autocompletarMixto($('mxEfectivo'), $('mxTarjeta')));
+$('mxTarjeta').addEventListener('input', autocompletarMixto($('mxTarjeta'), $('mxEfectivo')));
 Array.prototype.forEach.call(document.querySelectorAll('.mx'), function (i) {
-    i.addEventListener('input', pintarResto);
     i.addEventListener('keydown', function (e) {
         if (e.key === 'Enter') { e.preventDefault(); cobrar(); }
     });
 });
 
-// Botones de billetes: el exacto y los billetes chilenos que alcanzan.
-function pintarRapidos() {
-    var t = totalCarrito(), cont = $('rapidos');
-    cont.innerHTML = '';
-    var vals = [t];
-    [1000, 2000, 5000, 10000, 20000].forEach(function (b) {
-        if (b >= t) vals.push(b);
-        var techo = Math.ceil(t / b) * b;      // el siguiente múltiplo del billete
-        if (techo > t) vals.push(techo);
-    });
-    vals.filter(function (v, i, a) { return v > 0 && a.indexOf(v) === i; })
-        .sort(function (a, b) { return a - b; }).slice(0, 5)
-        .forEach(function (v) {
-            var b = document.createElement('button');
-            b.type = 'button'; b.className = 'rapido';
-            b.textContent = (v === t ? 'Justo ' : '') + clp(v);
-            b.addEventListener('click', function () {
-                $('pagoCon').value = String(Math.round(v));
-                pintarVuelto();
-                $('pagoCon').focus();
-            });
-            cont.appendChild(b);
-        });
-}
-
 function pintarVuelto() {
+    formatearCampoMonto($('pagoCon'));
     var t = totalCarrito(), p = num($('pagoCon').value);
     var v = (p === null) ? 0 : p - t;
     $('vuelto').textContent = clp(v > 0 ? v : 0);
@@ -1739,21 +2019,20 @@ $('pagoCon').addEventListener('keydown', function (e) {
 
 // ---------- Producto común ----------
 function abrirComun() {
-    $('comunNombre').value = ''; $('comunPrecio').value = ''; $('comunCant').value = '1';
+    $('comunNombre').value = ''; $('comunPrecio').value = '';
     $('comunErr').hidden = true;
     abrirModal('modalComun', 'comunNombre');
 }
 function agregarComun() {
-    var n = $('comunNombre').value.trim(), p = num($('comunPrecio').value),
-        c = num($('comunCant').value);
+    var n = $('comunNombre').value.trim(), p = num($('comunPrecio').value);
     if (!n) { $('comunErr').textContent = 'Escribe una descripción.'; $('comunErr').hidden = false; return; }
     if (p === null || p < 0) { $('comunErr').textContent = 'Escribe un precio válido.'; $('comunErr').hidden = false; return; }
-    if (c === null || c <= 0) c = 1;
-    agregarLinea({ nombre: n, precio_unitario: p, cantidad: c });
+    agregarLinea({ nombre: n, precio_unitario: p, cantidad: 1 });
     cerrarModal();
 }
 $('btnComunOk').addEventListener('click', agregarComun);
-['comunNombre', 'comunPrecio', 'comunCant'].forEach(function (id) {
+$('comunPrecio').addEventListener('input', function () { formatearCampoMonto($('comunPrecio')); });
+['comunNombre', 'comunPrecio'].forEach(function (id) {
     $(id).addEventListener('keydown', function (e) {
         if (e.key === 'Enter') { e.preventDefault(); agregarComun(); }
     });
@@ -1761,6 +2040,7 @@ $('btnComunOk').addEventListener('click', agregarComun);
 
 // ---------- Buscar ----------
 var tBuscar = null;
+var buscarSel = 0;   // índice resaltado de .buscar-item, para navegar con ↑/↓
 function abrirBuscar(q) {
     $('buscarQ').value = q || '';
     $('buscarRes').innerHTML = '';
@@ -1771,7 +2051,7 @@ function pintarResultados(lista) {
     var c = $('buscarRes');
     c.innerHTML = '';
     if (!lista.length) { c.innerHTML = '<p class="pos-vacio">Sin resultados.</p>'; return; }
-    lista.forEach(function (p) {
+    lista.forEach(function (p, i) {
         var b = document.createElement('button');
         b.type = 'button'; b.className = 'buscar-item';
         b.innerHTML = '<span class="bi-nom"></span><span class="bi-cod"></span><span class="bi-pre"></span>';
@@ -1779,8 +2059,23 @@ function pintarResultados(lista) {
         b.querySelector('.bi-cod').textContent = p.codigo || '';
         b.querySelector('.bi-pre').textContent = clp(p.precio_unitario);
         b.addEventListener('click', function () { agregarLinea(p); cerrarModal(); });
+        // El mouse también puede resaltar una fila (sin agregarla todavía),
+        // así ↑/↓ y Enter siguen funcionando después de pasar el cursor por ahí.
+        b.addEventListener('mouseenter', function () { marcarBuscarSel(i); });
         c.appendChild(b);
     });
+    marcarBuscarSel(0);   // el primer resultado queda seleccionado de entrada
+}
+// Resalta la fila `i` de los resultados actuales y la deja visible si la
+// lista se desplazó (lista larga + selección cerca del borde).
+function marcarBuscarSel(i) {
+    var items = $('buscarRes').querySelectorAll('.buscar-item');
+    if (!items.length) return;
+    buscarSel = Math.max(0, Math.min(items.length - 1, i));
+    Array.prototype.forEach.call(items, function (b, idx) {
+        b.classList.toggle('sel', idx === buscarSel);
+    });
+    items[buscarSel].scrollIntoView({ block: 'nearest' });
 }
 
 function buscar() {
@@ -1790,28 +2085,20 @@ function buscar() {
     pintarResultados(buscarLocal(q));
     if (!navigator.onLine) return;
     api('buscar&q=' + encodeURIComponent(q), null, 'GET').then(function (j) {
-        var c = $('buscarRes');
-        c.innerHTML = '';
-        if (!j.resultados.length) { c.innerHTML = '<p class="pos-vacio">Sin resultados.</p>'; return; }
-        j.resultados.forEach(function (p) {
-            var b = document.createElement('button');
-            b.type = 'button'; b.className = 'buscar-item';
-            b.innerHTML = '<span class="bi-nom"></span><span class="bi-cod"></span><span class="bi-pre"></span>';
-            b.querySelector('.bi-nom').textContent = p.nombre;
-            b.querySelector('.bi-cod').textContent = p.codigo || '';
-            b.querySelector('.bi-pre').textContent = clp(p.precio_unitario);
-            b.addEventListener('click', function () { agregarLinea(p); cerrarModal(); });
-            c.appendChild(b);
-        });
+        pintarResultados(j.resultados);
     }).catch(function (e) { toast(e.message, true); });
 }
 $('buscarQ').addEventListener('input', function () {
     clearTimeout(tBuscar); tBuscar = setTimeout(buscar, 220);
 });
 $('buscarQ').addEventListener('keydown', function (e) {
+    var hayItems = $('buscarRes').querySelectorAll('.buscar-item').length > 0;
+    if (e.key === 'ArrowDown') { if (hayItems) { e.preventDefault(); marcarBuscarSel(buscarSel + 1); } return; }
+    if (e.key === 'ArrowUp') { if (hayItems) { e.preventDefault(); marcarBuscarSel(buscarSel - 1); } return; }
     if (e.key === 'Enter') {
         e.preventDefault();
-        var p = $('buscarRes').querySelector('.buscar-item');
+        var items = $('buscarRes').querySelectorAll('.buscar-item');
+        var p = items[buscarSel] || items[0];
         if (p) p.click();
     }
 });
@@ -1847,6 +2134,10 @@ function abrirMov(tipo) {
     movTipo = tipo;
     $('movTitulo').textContent = (tipo === 'entrada' ? 'Entrada de efectivo' : 'Salida de efectivo');
     $('movMotivoLbl').textContent = (tipo === 'salida' ? 'Motivo *' : 'Motivo (opcional)');
+    $('modalMov').classList.toggle('mov-entrada', tipo === 'entrada');
+    $('modalMov').classList.toggle('mov-salida', tipo !== 'entrada');
+    $('btnMovOk').classList.toggle('verde', tipo === 'entrada');
+    $('btnMovOk').classList.toggle('rojo', tipo !== 'entrada');
     $('movMonto').value = ''; $('movMotivo').value = ''; $('movErr').hidden = true;
     abrirModal('modalMov', 'movMonto');
 }
@@ -1856,6 +2147,7 @@ function guardarMov() {
         .catch(function (e) { $('movErr').textContent = e.message; $('movErr').hidden = false; });
 }
 $('btnMovOk').addEventListener('click', guardarMov);
+$('movMonto').addEventListener('input', function () { formatearCampoMonto($('movMonto')); });
 ['movMonto', 'movMotivo'].forEach(function (id) {
     $(id).addEventListener('keydown', function (e) {
         if (e.key === 'Enter') { e.preventDefault(); guardarMov(); }
@@ -1889,7 +2181,7 @@ function pintarVentasDia() {
         ? ventasDiaLista.length + (ventasDiaLista.length === 1 ? ' venta' : ' ventas') : '';
     if (!ventasDiaLista.length) {
         var tr0 = document.createElement('tr'), td0 = document.createElement('td');
-        td0.colSpan = 4; td0.className = 'pos-vacio'; td0.textContent = 'No hay ventas ese día.';
+        td0.colSpan = 5; td0.className = 'pos-vacio'; td0.textContent = 'No hay ventas ese día.';
         tr0.appendChild(td0); tbody.appendChild(tr0);
         return;
     }
@@ -1900,6 +2192,9 @@ function pintarVentasDia() {
         var tdFolio = document.createElement('td');
         tdFolio.className = 'vd-c-folio';
         tdFolio.textContent = 'N° ' + v.folio + (anulada ? ' (anulada)' : '');
+        var tdFecha = document.createElement('td');
+        tdFecha.className = 'vd-c-fecha';
+        tdFecha.textContent = v.fecha_hora || '';
         var tdVendedor = document.createElement('td');
         tdVendedor.className = 'vd-c-vend';
         tdVendedor.textContent = v.vendedor;
@@ -1908,7 +2203,7 @@ function pintarVentasDia() {
         tdArts.className = 'c-num vd-c-art'; tdArts.textContent = v.n_items;
         var tdTotal = document.createElement('td');
         tdTotal.className = 'c-num vd-c-tot'; tdTotal.textContent = clp(v.total);
-        tr.appendChild(tdFolio); tr.appendChild(tdVendedor); tr.appendChild(tdArts); tr.appendChild(tdTotal);
+        tr.appendChild(tdFolio); tr.appendChild(tdFecha); tr.appendChild(tdVendedor); tr.appendChild(tdArts); tr.appendChild(tdTotal);
         tr.addEventListener('click', function () { seleccionarVentaDia(v.id); });
         tbody.appendChild(tr);
     });
@@ -1969,14 +2264,33 @@ function pintarDetalleVentaDia(v) {
     var chipMedio = document.createElement('div');
     chipMedio.className = 'vd-chip vd-chip-medio ' + claseMedio;
     chipMedio.innerHTML = '<span class="vd-chip-lbl">Forma de pago</span><span class="vd-chip-val"></span>';
-    var textoPago = v.pagos.map(function (p) {
+    var valMedio = chipMedio.querySelector('.vd-chip-val');
+    var textosPago = v.pagos.map(function (p) {
         var t = textoMedio(p.medio);
         // Fiado: junto al medio, a quién se le registró la deuda
         if (p.medio === 'credito' && v.cliente) t += ' (' + v.cliente + ')';
         return t;
-    }).join(' + ') || '—';
-    chipMedio.querySelector('.vd-chip-val').textContent = textoPago;
-    chipMedio.title = textoPago;
+    });
+    if (v.pagos.length) {
+        // Cada medio en su propio <span class="medio-X">: así un pago mixto
+        // ("Efectivo + Tarjeta") puede colorear cada parte por separado
+        // (ver pos-temas.css, tema oscuro).
+        v.pagos.forEach(function (p, i) {
+            if (i > 0) {
+                var sep = document.createElement('span');
+                sep.className = 'vd-chip-medio-sep';
+                sep.textContent = ' + ';
+                valMedio.appendChild(sep);
+            }
+            var parte = document.createElement('span');
+            parte.className = 'vd-chip-medio-parte medio-' + p.medio;
+            parte.textContent = textosPago[i];
+            valMedio.appendChild(parte);
+        });
+    } else {
+        valMedio.textContent = '—';
+    }
+    chipMedio.title = textosPago.join(' + ') || '—';
     chips.appendChild(chipVend); chips.appendChild(chipMedio);
     encabezado.appendChild(chips);
 
@@ -1987,7 +2301,7 @@ function pintarDetalleVentaDia(v) {
     var tabla = document.createElement('table');
     tabla.className = 'pos-tabla';
     var thead = document.createElement('thead');
-    thead.innerHTML = '<tr><th>Descripción</th><th class="c-num">Cant.</th><th class="c-num">Importe</th></tr>';
+    thead.innerHTML = '<tr><th>Descripción</th><th class="c-num">Cant.</th><th class="c-num">Subtotal</th></tr>';
     tabla.appendChild(thead);
     var tbody = document.createElement('tbody');
     v.items.forEach(function (i) {
@@ -2124,9 +2438,11 @@ $('btnVentas').addEventListener('click', function () {
     cargarVentasDia();
 });
 
-// ---------- Frutas y Verduras ----------
+// ---------- Consultar precios (Frutas y verduras / Cecinas y quesos / Productos sin código) ----------
 // Endpoint propio (precios_fv.php), no pos_api.php: no tiene nada que ver con
 // vender, es su propia pantalla metida en un popup. Mismo _token CSRF.
+// Las 3 categorías son la misma tabla/módulo (precios_fv.categoria), filtradas
+// por pestaña — ver App\Models\PrecioFV::CATEGORIAS.
 function apiFV(url, opciones) {
     return fetch(url, opciones).then(function (r) {
         return r.json().then(function (j) {
@@ -2137,6 +2453,7 @@ function apiFV(url, opciones) {
 }
 
 var fvProductos = [];
+var fvCategoria = 'frutas_verduras';   // pestaña activa
 function pintarFV(lista) {
     var g = $('fvGrid');
     g.innerHTML = '';
@@ -2161,14 +2478,28 @@ function pintarFV(lista) {
 
 var tFV = null;
 function cargarFV(q) {
-    apiFV('precios_fv.php?accion=listar&q=' + encodeURIComponent(q || ''), { method: 'GET' })
+    apiFV('precios_fv.php?accion=listar&categoria=' + fvCategoria + '&q=' + encodeURIComponent(q || ''), { method: 'GET' })
         .then(function (j) { fvProductos = j.productos; pintarFV(fvProductos); })
         .catch(function (e) { toast(e.message, true); });
 }
-$('btnFV').addEventListener('click', function () {
+// Cambia de pestaña sin cerrar el popup: resalta la elegida, limpia la
+// búsqueda (cada categoría parte con su lista completa) y actualiza el link
+// de "Imprimir lista" para que imprima justo lo que se está mirando.
+function elegirCategoriaFV(cat) {
+    fvCategoria = cat;
+    Array.prototype.forEach.call(document.querySelectorAll('.fv-tab'), function (b) {
+        b.classList.toggle('activo', b.dataset.cat === cat);
+    });
+    $('fvImprimir').href = 'precios_fv_imprimir.php?categoria=' + cat;
     $('fvBuscar').value = '';
-    abrirModal('modalFV');
     cargarFV('');
+}
+Array.prototype.forEach.call(document.querySelectorAll('.fv-tab'), function (b) {
+    b.addEventListener('click', function () { elegirCategoriaFV(b.dataset.cat); });
+});
+$('btnFV').addEventListener('click', function () {
+    abrirModal('modalFV');
+    elegirCategoriaFV('frutas_verduras');
 });
 $('fvBuscar').addEventListener('input', function () {
     clearTimeout(tFV); tFV = setTimeout(function () { cargarFV($('fvBuscar').value); }, 220);
@@ -2179,6 +2510,7 @@ function abrirFVForm(p) {
     $('fvId').value = p ? p.id : '';
     $('fvNombre').value = p ? p.nombre : '';
     $('fvPrecio').value = p ? String(Math.round(p.precio)) : '';
+    $('fvCategoria').value = p ? p.categoria : fvCategoria;
     $('fvUnidad').value = p ? p.unidad : 'kilo';
     $('fvObservacion').value = p && p.observacion ? p.observacion : '';
     $('fvActivo').checked = !p || p.activo;
@@ -2226,6 +2558,7 @@ $('btnFVGuardar').addEventListener('click', function () {
     fd.append('id', $('fvId').value);
     fd.append('nombre', nombre);
     fd.append('precio', $('fvPrecio').value);
+    fd.append('categoria', $('fvCategoria').value);
     fd.append('unidad', $('fvUnidad').value);
     fd.append('observacion', $('fvObservacion').value.trim());
     fd.append('activo', $('fvActivo').checked ? '1' : '0');
@@ -2325,9 +2658,36 @@ function accion(a) {
 document.addEventListener('keydown', function (e) {
     if (e.key === 'Escape') { if (modalActivo) { e.preventDefault(); cerrarModal(); } return; }
 
-    // Dentro de un modal solo actúan Esc y F2 (cobrar).
+    // Dentro de un modal actúan Esc y F2 (cobrar); en Cobrar, además, las
+    // flechas para elegir la forma de pago y moverse entre campos sin mouse.
     if (modalActivo) {
-        if (e.key === 'F2' && modalActivo === 'modalCobrar') { e.preventDefault(); cobrar(); }
+        if (e.key === 'F2' && modalActivo === 'modalCobrar') { e.preventDefault(); cobrar(); return; }
+        if (modalActivo === 'modalCobrar') {
+            var activo = document.activeElement;
+            var enCampo = activo && /^(INPUT|SELECT|TEXTAREA)$/.test(activo.tagName);
+            // Un campo de texto recién enfocado (todo su contenido
+            // seleccionado, como deja abrirModal()/elegirMedio() con "Pagó
+            // con") todavía no se está "editando" — ahí las flechas siguen
+            // cambiando la forma de pago. Apenas la vendedora escribe algo,
+            // la selección se cierra y las flechas pasan a mover el cursor,
+            // sin pisarle la edición del monto.
+            var campoIntacto = enCampo && activo.selectionStart === 0 &&
+                activo.selectionEnd === activo.value.length;
+            if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && (!enCampo || campoIntacto)) {
+                e.preventDefault();
+                return cambiarMedioRelativo(e.key === 'ArrowRight' ? 1 : -1);
+            }
+            // Arriba/abajo recorren los campos del formulario cuando hay más
+            // de uno (hoy solo el mixto: Efectivo ↔ Tarjeta). En los demás
+            // casos (un solo campo, o el <select> de Fiado) se dejan las
+            // flechas con su comportamiento normal del navegador.
+            if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && medio === 'mixto' &&
+                    (activo === $('mxEfectivo') || activo === $('mxTarjeta'))) {
+                e.preventDefault();
+                var otro = activo === $('mxEfectivo') ? $('mxTarjeta') : $('mxEfectivo');
+                otro.focus(); otro.select();
+            }
+        }
         return;
     }
 
@@ -2369,11 +2729,22 @@ document.addEventListener('keydown', function (e) {
 });
 
 // El foco vuelve siempre al campo de código: el lector "teclea" ahí.
+// (summary/.menu-pop quedan afuera: son el menú "Opciones", ver más abajo)
 document.addEventListener('click', function (e) {
     if (modalActivo) return;
-    if (e.target.closest('button, a, input, .pos-tabla')) return;
+    if (e.target.closest('button, a, input, .pos-tabla, summary, .menu-pop')) return;
     $('codigo').focus();
 });
+
+// Menú "Opciones" (Bloquear/Caja/Salir): se cierra solo al hacer clic afuera,
+// mismo patrón ya usado en productos.php (un <details> no lo hace por su cuenta).
+(function () {
+    var menu = document.querySelector('.pos-opciones');
+    if (!menu) return;
+    document.addEventListener('click', function (e) {
+        if (menu.open && !menu.contains(e.target)) menu.open = false;
+    });
+})();
 
 // Aviso al salir con una venta a medias o tickets sin cobrar.
 window.addEventListener('beforeunload', function (e) {
@@ -2515,12 +2886,14 @@ iniciarCatalogo();
 // nada si el servidor dice que no hubo cambios (ver sincronizarCatalogo).
 setInterval(sincronizarCatalogo, 300000);
 consultarAvisos();
+iniciarTema();
 window.addEventListener('online', function () {
     pintarConexion();
     toast('Conexión restablecida.');
     sincronizarCola();          // sube lo que haya quedado pendiente
     sincronizarCatalogo().then(function (c) { if (c) pintarCarrito(); });
     consultarAvisos();
+    reintentarTemaPendiente();
 });
 window.addEventListener('offline', function () { pintarConexion(); toast('Se cayó internet.', true); });
 pintarConexion();
@@ -2531,6 +2904,8 @@ contarPendientes().then(function (n) { if (n > 0) sincronizarCola(); });
 // Reintento periódico: si internet vuelve sin disparar el evento 'online'
 // (pasa con wifi inestable), igual se sube la cola.
 setInterval(function () { if (pendientes > 0) sincronizarCola(); }, 45000);
+// Mismo criterio para un cambio de tema que haya quedado sin confirmar.
+setInterval(reintentarTemaPendiente, 45000);
 
 pintarCarrito();   // pinta también las pestañas y el título del ticket
 })();

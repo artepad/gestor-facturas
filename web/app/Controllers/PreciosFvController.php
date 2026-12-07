@@ -39,7 +39,11 @@ final class PreciosFvController
 
         try {
             if ($accion === 'listar' || $accion === '') {
-                \responder_json(['ok' => true, 'productos' => $this->paraJson(PrecioFV::activos(Request::get('q')))]);
+                $categoria = Request::get('categoria') ?: null;
+                if ($categoria !== null && !isset(PrecioFV::CATEGORIAS[$categoria])) {
+                    \responder_json(['error' => 'Categoría inválida.'], 400);
+                }
+                \responder_json(['ok' => true, 'productos' => $this->paraJson(PrecioFV::activos(Request::get('q'), $categoria))]);
             }
 
             if (Request::metodo() !== 'POST') {
@@ -58,12 +62,14 @@ final class PreciosFvController
                 $nombre = Request::post('nombre');
                 $precio = \parsear_monto(Request::post('precio'));
                 $unidad = Request::post('unidad') ?: 'kilo';
+                $categoria = Request::post('categoria') ?: 'frutas_verduras';
                 $observacion = Request::post('observacion');
                 $activo = Request::post('activo') === '1' ? 1 : 0;
                 $quitarImagen = Request::post('quitar_imagen') === '1';
 
                 if ($nombre === '') throw new \RuntimeException('Escribe el nombre del producto.');
                 if ($precio === null || $precio <= 0) throw new \RuntimeException('Escribe un precio válido mayor a 0.');
+                if (!isset(PrecioFV::CATEGORIAS[$categoria])) throw new \RuntimeException('Categoría inválida.');
 
                 $existente = $id ? PrecioFV::porId($id) : null;
                 if ($id && !$existente) throw new \RuntimeException('Ese producto ya no existe.');
@@ -77,7 +83,7 @@ final class PreciosFvController
                 }
 
                 $datos = [
-                    'nombre' => $nombre, 'precio' => $precio, 'unidad' => $unidad,
+                    'nombre' => $nombre, 'precio' => $precio, 'unidad' => $unidad, 'categoria' => $categoria,
                     'imagen' => $imagen, 'observacion' => $observacion !== '' ? $observacion : null,
                     'activo' => $activo,
                 ];
@@ -127,8 +133,22 @@ final class PreciosFvController
         if (!$usuario) \redirigir('login.php');
         if (!\puede($usuario, 'ventas')) \redirigir('home.php');
 
-        $productos = PrecioFV::activos();
-        \App\Core\View::render('precios_fv/imprimir', compact('productos'));
+        // Sin ?categoria=: hoja con las 3 secciones. Con una válida: solo esa
+        // (es el link que arma el popup del POS según la pestaña activa).
+        $categoria = Request::get('categoria') ?: null;
+        if ($categoria !== null && !isset(PrecioFV::CATEGORIAS[$categoria])) {
+            $categoria = null;
+        }
+        if ($categoria !== null) {
+            $secciones = [$categoria => PrecioFV::CATEGORIAS[$categoria]];
+        } else {
+            $secciones = PrecioFV::CATEGORIAS;
+        }
+        $porCategoria = [];
+        foreach ($secciones as $clave => $titulo) {
+            $porCategoria[$clave] = ['titulo' => $titulo, 'productos' => PrecioFV::activos('', $clave)];
+        }
+        \App\Core\View::render('precios_fv/imprimir', compact('porCategoria'));
     }
 
     private function paraJson(array $filas): array
@@ -144,6 +164,7 @@ final class PreciosFvController
             'nombre' => $p['nombre'],
             'precio' => (float)$p['precio'],
             'unidad' => $p['unidad'],
+            'categoria' => $p['categoria'],
             'imagen' => $p['imagen'] ?: null,
             'observacion' => $p['observacion'],
             'activo' => (bool)$p['activo'],

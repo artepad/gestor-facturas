@@ -194,4 +194,37 @@ final class Usuario
     {
         Database::consultar("UPDATE usuarios SET activo = 1 - activo WHERE id = ? AND rol = 'representante'", [$id]);
     }
+
+    // ---- Tema visual del POS (Clasico/Oscuro/Alta visibilidad) ----
+
+    /**
+     * Guarda la preferencia de tema de este usuario, con guardia de marca de
+     * tiempo: $marca es un DATETIME(3) (texto "AAAA-MM-DD HH:MM:SS.mmm", ya
+     * corregido contra el reloj del servidor por el propio POS, no la hora
+     * cruda del equipo) que identifica CUÁNDO se tomó esa decisión. El
+     * UPDATE solo se aplica si $marca es igual o más nueva que la ya
+     * guardada, para que un guardado atrasado (reintento de red, u otro
+     * dispositivo con la misma cuenta) nunca pise una elección más reciente.
+     *
+     * Devuelve ['vigente' => bool, 'actual' => string]: $actual es el tema
+     * que de verdad quedó guardado (el propio, si ganó; o el de otro
+     * dispositivo, si este guardado llegó tarde y fue superado). OJO: no se
+     * puede usar las filas afectadas del UPDATE para decidir "vigente" —
+     * MySQL no cuenta como "modificada" una fila cuyo UPDATE no cambia
+     * ningún valor (pasa justo en un reintento idéntico), así que se vuelve
+     * a leer la fila después para comparar contra lo que de verdad quedó
+     * guardado, en vez de confiar en el conteo de filas afectadas.
+     */
+    public static function actualizarTema(int $id, string $tema, string $marca): array
+    {
+        Database::consultar(
+            "UPDATE usuarios SET tema_pos = ?, tema_pos_actualizado_en = ?
+              WHERE id = ? AND (tema_pos_actualizado_en IS NULL OR tema_pos_actualizado_en <= ?)",
+            [$tema, $marca, $id, $marca]
+        );
+        $actual = Database::uno('SELECT tema_pos, tema_pos_actualizado_en FROM usuarios WHERE id = ?', [$id]);
+        $vigente = $actual !== null && $actual['tema_pos_actualizado_en'] !== null
+            && $actual['tema_pos_actualizado_en'] <= $marca;
+        return ['vigente' => $vigente, 'actual' => $actual['tema_pos'] ?? $tema];
+    }
 }

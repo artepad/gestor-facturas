@@ -15,9 +15,10 @@
  */
 
 // Subir esta versión invalida la caché anterior y fuerza la actualización.
-const VERSION = 'pos-v1';
+const VERSION = 'pos-v2';
 const ESTATICOS = [
     'assets/estilo.css',
+    'assets/pos-temas.css',
     'assets/pos-icono.svg',
     'manifest.webmanifest',
 ];
@@ -45,7 +46,7 @@ self.addEventListener('activate', (e) => {
 
 /** ¿Es un archivo estático de los que guardamos? */
 function esEstatico(url) {
-    return /\/assets\/(estilo\.css|pos-icono\.svg|zxing\.min\.js)$/.test(url.pathname)
+    return /\/assets\/(estilo\.css|pos-temas\.css|pos-icono\.svg|zxing\.min\.js)$/.test(url.pathname)
         || /\/manifest\.webmanifest$/.test(url.pathname);
 }
 

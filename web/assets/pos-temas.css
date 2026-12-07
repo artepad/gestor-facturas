@@ -1,0 +1,765 @@
+/*
+ * Temas visuales del POS (Clásico / Oscuro / Alta visibilidad).
+ *
+ * Cargado SOLO desde pos.php y, condicionalmente, caja.php (ver
+ * lib/ui.php::cabecera_dashboard() y app/views/pos/index.php) — nunca desde
+ * ninguna pantalla de administración, así que ni el atributo [data-tema]
+ * ni nada de este archivo puede afectar al panel.
+ *
+ * Etapa 1 (infraestructura y selector): ya queda toda la arquitectura de
+ * variables y el selector completo y funcional. Las paletas de Oscuro y
+ * Alta visibilidad son todavía un borrador — el diseño detallado y
+ * completo de cada una (todas las pantallas/ventanas del POS) llega en
+ * las Etapas 2 y 3, acordadas con el dueño.
+ */
+
+:root {
+  /* Valores por defecto = Clásico, copia exacta de lo que ya usa
+     assets/estilo.css hoy. "Clásico" no activa ningún selector de tema
+     propio: usa siempre estos valores, así que si este archivo faltara
+     por completo, estilo.css sigue viéndose igual gracias a los
+     var(--pos-*, #fallback) agregados ahí. */
+  --pos-bg: #f4f6f8;
+  --pos-surface: #fff;
+  --pos-surface-2: #f7f8fa;
+  --pos-borde: #dde1e6;
+  --pos-texto: #2c3e50;
+  --pos-texto-sec: #6c757d;
+  --pos-texto-tenue: #8a939e;
+
+  --pos-medio-efectivo: #27ae60;
+  --pos-medio-efectivo-bg: #e8f8ef;
+  --pos-medio-efectivo-fg: #1e7e44;
+  --pos-medio-tarjeta: #c79100;
+  --pos-medio-tarjeta-bg: #fff8c9;
+  --pos-medio-tarjeta-fg: #8a5a00;
+  --pos-medio-transferencia: #0d9488;
+  --pos-medio-transferencia-bg: #e7f6f5;
+  --pos-medio-credito: #8e44ad;
+  --pos-medio-credito-bg: #f4eaf9;
+  --pos-medio-mixto: #3d5166;
+  --pos-medio-mixto-bg: #eceff3;
+
+  --pos-pat-amarillo-bg: #fdf3cf; --pos-pat-amarillo-fg: #7a5c00;
+  --pos-pat-azul-bg: #dbe9fb;     --pos-pat-azul-fg: #0d3d73;
+  --pos-pat-verde-bg: #d9f2e3;    --pos-pat-verde-fg: #185c34;
+  --pos-pat-naranjo-bg: #fde3cf;  --pos-pat-naranjo-fg: #8a4a0a;
+  --pos-pat-rojo-bg: #fbdcdc;     --pos-pat-rojo-fg: #8a1c1c;
+  --pos-pat-morado-bg: #ecdcf5;   --pos-pat-morado-fg: #5a2a7a;
+
+  --pos-toast-malo: #a93226;
+  --pos-mov-entrada-bg: #e8f8ef; --pos-mov-entrada-fg: #1e7e44;
+  --pos-mov-salida-bg: #fdecea;  --pos-mov-salida-fg: #a93226;
+  --pos-dif-sobra: #e67e22;
+
+  --pos-fs-base: 15px;
+  --pos-fs-total: 38px;
+  --pos-fw-base: 400;
+  --pos-focus-width: 2px;
+  --pos-focus-color: #1565c0;
+}
+
+/* ===== Tema Oscuro — diseño completo (Etapa 2).
+   No es una inversión mecánica: cada color se pensó a mano para mantener
+   su identidad (verde=efectivo, ámbar=tarjeta, etc.) con buen contraste
+   sobre fondo oscuro, evitando el negro puro como color dominante (grises
+   oscuros con temperatura azulada, superficies diferenciadas por capas). ===== */
+body[data-tema="oscuro"] {
+  /* Reutiliza las variables GLOBALES del sitio (estilo.css :root), pero
+     solo dentro del alcance de este atributo — nunca se tocan sus valores
+     por defecto, así que ninguna otra pantalla del panel se ve afectada.
+     Esto hace que paneles/tablas/campos genéricos que pos.php y caja.php
+     heredan del resto del sitio (.panel, .campo, .tabla-wrap, .stat-card,
+     .modal-confirmar, etc.) se oscurezcan solos, sin reescribir cada
+     selector uno por uno. Los colores de acento (--azul/--rojo/--verde-ok)
+     NO se tocan acá a propósito: siguen sirviendo de fondo de botón con
+     texto blanco en todo el sitio; sus variantes para texto sobre fondo
+     oscuro son --pos-azul/--pos-rojo/--pos-verde, más abajo. */
+  --fondo: #15181c;
+  --texto: #e8eaed;
+  --texto-sec: #a7afba;
+  --texto-tenue: #7c8794;
+  --borde: #3a4250;
+
+  --pos-bg: #15181c;         /* fondo general de la pantalla */
+  --pos-surface: #1f242b;    /* barras, tablas, tarjetas */
+  --pos-surface-2: #262c34;  /* hover / fila alterna / franja secundaria */
+  --pos-surface-3: #2d333d;  /* modales y elementos "elevados" sobre surface */
+  --pos-borde: #3a4250;
+  --pos-texto: #e8eaed;
+  --pos-texto-sec: #a7afba;
+  --pos-texto-tenue: #7c8794;
+
+  /* Variantes "brillantes" de los colores de acento del sitio (--azul,
+     --verde-ok, --rojo), para usarlas como TEXTO sobre fondo oscuro sin
+     tocar esas variables globales (que deben seguir sirviendo de fondo de
+     botón con texto blanco en todo el sitio, claro u oscuro). */
+  --pos-azul: #5b9bf0;
+  --pos-azul-bg: #1c3550;
+  --pos-verde: #3ddc84;
+  --pos-verde-bg: #1d3a2c;
+  --pos-rojo: #f28b82;
+  --pos-rojo-bg: #4a1f1f;
+  --pos-naranjo: #f0a868;
+  --pos-naranjo-bg: #4a2f16;
+  --pos-morado: #d1a8ec;
+  --pos-morado-bg: #3a2548;
+
+  /* Fila seleccionada del carrito/listas: un azul propio, distinto de las
+     superficies, con buen contraste con texto blanco. */
+  --pos-sel-bg: #2c5a8a;
+  --pos-sel-fg: #ffffff;
+
+  --pos-medio-efectivo: #3ddc84;
+  --pos-medio-efectivo-bg: #1d3a2c;
+  --pos-medio-efectivo-fg: #6ee8a6;
+  --pos-medio-tarjeta: #e0b84a;
+  --pos-medio-tarjeta-bg: #3a3320;
+  --pos-medio-tarjeta-fg: #f0cf72;
+  --pos-medio-transferencia: #3ec8bd;
+  --pos-medio-transferencia-bg: #1b3634;
+  --pos-medio-credito: #c590e0;
+  --pos-medio-credito-bg: #33263b;
+  --pos-medio-mixto: #9aa7bb;
+  --pos-medio-mixto-bg: #2a303a;
+
+  --pos-pat-amarillo-bg: #4a3f1a; --pos-pat-amarillo-fg: #f0d978;
+  --pos-pat-azul-bg: #1c3550;     --pos-pat-azul-fg: #9ac4f3;
+  --pos-pat-verde-bg: #1d3a2c;    --pos-pat-verde-fg: #7fe0a8;
+  --pos-pat-naranjo-bg: #4a2f16;  --pos-pat-naranjo-fg: #f0a868;
+  --pos-pat-rojo-bg: #4a1f1f;     --pos-pat-rojo-fg: #f29999;
+  --pos-pat-morado-bg: #3a2548;   --pos-pat-morado-fg: #d1a8ec;
+
+  --pos-toast-malo: #d9534f;
+  --pos-mov-entrada-bg: #1d3a2c; --pos-mov-entrada-fg: #7fe0a8;
+  --pos-mov-salida-bg: #4a1f1f;  --pos-mov-salida-fg: #f29999;
+  --pos-dif-sobra: #e8a862;
+
+  --pos-focus-color: #6cb2f4;
+}
+
+/* ===== Tema Alta visibilidad — rediseño a pedido del dueño.
+   Ya no es un esquema de alto contraste aparte (negro/blanco, bordes
+   gruesos): es una versión MÁS LEGIBLE de Clásico, con su misma
+   identidad visual — casi toda la paleta de color (fondos, superficies,
+   bordes, colores de medios de pago y de avisos) es la de Clásico sin
+   tocar, por eso casi no quedan variables --pos-* de color redefinidas
+   acá abajo. Lo que sí se redefine es un puñado de colores de marca que
+   de verdad no pasan WCAG AA con texto encima (medido con la fórmula de
+   luminancia relativa de WCAG 2.1, par por par) y el indicador de foco,
+   reforzado para la navegación 100% por teclado. Todo lo demás —tamaño y
+   peso de texto, en una lista acotada de elementos clave— vive en las
+   reglas por componente más abajo, sin bordes negros gruesos en ningún
+   lado: los separadores siguen siendo los mismos finos de Clásico. */
+body[data-tema="alta_visibilidad"] {
+  --verde-ok: #1e8449;        /* antes #27ae60 (2.88:1 con texto blanco) → 4.72:1, mismo tono que ya usa estilo.css como hover de "Cobrar" */
+  --rojo: #c82333;            /* antes #dc3545 (4.53:1, al límite) → 5.61:1 */
+  --pos-turquesa: #086159;    /* antes #0d9488 (3.75:1) → 7.33:1 */
+  --pos-naranjo-btn: #8a5a00; /* antes #e67e22 (2.85:1) → 5.93:1 */
+  --pos-dif-sobra: #7a3d00;   /* antes #e67e22 (2.85:1) → 8.41:1 */
+
+  /* Fila seleccionada: el mismo azul sólido con texto blanco que ya usa
+     Clásico (estilo.css, .pos-tabla tbody tr.sel td) — ya es claramente
+     identificable, no hace falta oscurecerlo ni sumarle un borde. */
+  --pos-sel-bg: #2c6fb5;
+  --pos-sel-fg: #ffffff;
+
+  --pos-focus-width: 3px;
+  --pos-focus-color: #0d3d73;
+}
+
+/* Foco visible reforzado: ya aplica en esta etapa a toda la pantalla (no
+   solo al selector), porque la navegación 100% por teclado del POS ya
+   existe hoy y debe seguir siendo clara en los 3 temas. */
+body[data-tema] :focus-visible {
+  outline: var(--pos-focus-width) solid var(--pos-focus-color);
+  outline-offset: 1px;
+}
+
+/* =====================================================================
+   Oscuro — Etapa 2: diseño completo de componentes.
+   Todo bajo body[data-tema="oscuro"], así que nunca alcanza a ninguna
+   pantalla de administración (ni siquiera a caja.php/pos.php en Clásico
+   o Alta visibilidad). Los colores de acento de marca (--azul/--rojo/
+   --verde-ok/--amarillo) NO se tocan: siguen de fondo de botón con texto
+   blanco en todo el sitio. Donde esos mismos colores se usaban como TEXTO
+   sobre una superficie (no como fondo de botón), se reemplazan por su
+   variante clara (--pos-azul/--pos-verde/--pos-rojo/--pos-naranjo/
+   --pos-morado) para cumplir WCAG AA sobre fondo oscuro.
+   ===================================================================== */
+body[data-tema="oscuro"] {
+  color-scheme: dark; /* controles nativos (selector de fecha, checkboxes) en oscuro */
+}
+
+/* ---------- Encabezado y menú Opciones ---------- */
+body[data-tema="oscuro"] .pos-top { background: #11151a; }
+body[data-tema="oscuro"] .menu-pop {
+  background: var(--pos-surface-3); border-color: var(--pos-borde);
+  box-shadow: 0 8px 24px rgba(0,0,0,.5);
+}
+body[data-tema="oscuro"] .menu-pop .menu-item:hover { background: var(--pos-surface-2); }
+
+/* ---------- Campo de código de barras ---------- */
+body[data-tema="oscuro"] .pos-barra { background: var(--pos-surface); }
+body[data-tema="oscuro"] .pos-cod { background: var(--pos-surface-2); color: var(--pos-texto); }
+
+/* ---------- Botones de acciones rápidas ---------- */
+body[data-tema="oscuro"] .pos-acciones { background: var(--pos-surface-2); }
+body[data-tema="oscuro"] .pos-tecla {
+  background: var(--pos-surface); border-color: var(--pos-borde); color: var(--pos-texto);
+}
+body[data-tema="oscuro"] .pos-tecla b { background: var(--pos-azul-bg); color: var(--pos-azul); }
+body[data-tema="oscuro"] .pos-tecla:hover { background: var(--pos-surface-3); border-color: var(--pos-azul); }
+body[data-tema="oscuro"] .pos-tecla-rojo b { background: var(--pos-rojo-bg); color: var(--pos-rojo); }
+body[data-tema="oscuro"] .pos-tecla-rojo:hover { background: var(--pos-surface-3); border-color: var(--pos-rojo); }
+
+/* ---------- Pestañas de tickets ---------- */
+body[data-tema="oscuro"] .pos-tabs { background: var(--pos-bg); }
+body[data-tema="oscuro"] .pos-tab { background: var(--pos-surface-2); border-color: var(--pos-borde); }
+body[data-tema="oscuro"] .pos-tab:hover { background: var(--pos-surface-3); }
+body[data-tema="oscuro"] .pos-tab.activa { background: var(--pos-surface); }
+body[data-tema="oscuro"] .pos-tab.activa:hover { background: var(--pos-surface); }
+body[data-tema="oscuro"] .pos-tab .pt-x:hover { background: var(--pos-rojo-bg); color: var(--pos-rojo); }
+body[data-tema="oscuro"] .pos-tab.activa .pt-tot { color: var(--pos-azul); }
+
+/* ---------- Tabla de productos (carrito) ---------- */
+body[data-tema="oscuro"] .pos-tabla { background: var(--pos-surface); }
+body[data-tema="oscuro"] .pos-main {
+  background:
+    linear-gradient(var(--pos-azul-bg), var(--pos-azul-bg)) 14px 0 / 168px 100% no-repeat,
+    linear-gradient(var(--pos-verde-bg), var(--pos-verde-bg)) right 54px top / 132px 100% no-repeat,
+    var(--pos-surface);
+}
+/* tbody explícito: .c-cod/.c-imp también se usan en el <thead>, con su
+   propio azul/verde más oscuro (#34495e/#2f6b52) ya definido en
+   estilo.css — sin "tbody" acá, la especificidad del atributo
+   [data-tema] bastaba para ganarle también al encabezado y lo recoloreaba
+   mal (encontrado al revisar en el navegador). */
+body[data-tema="oscuro"] .pos-tabla tbody .c-cod { background: var(--pos-azul-bg); }
+body[data-tema="oscuro"] .pos-tabla tbody .c-imp { background: var(--pos-verde-bg); }
+body[data-tema="oscuro"] .pos-tabla tbody tr:hover td { background: var(--pos-surface-2); }
+body[data-tema="oscuro"] .pos-tabla tbody tr.sel { background: var(--pos-sel-bg); }
+body[data-tema="oscuro"] .pos-tabla tbody tr.sel td { background: var(--pos-sel-bg); color: var(--pos-sel-fg); }
+body[data-tema="oscuro"] .pos-tabla tbody tr.sel:hover td { background: #356aa3; }
+body[data-tema="oscuro"] .pos-x { color: var(--pos-rojo); }
+body[data-tema="oscuro"] .pos-x:hover { background: var(--pos-rojo-bg); }
+body[data-tema="oscuro"] .pos-tabla tbody tr.sel .pos-x { color: var(--pos-rojo); background: rgba(0,0,0,.35); }
+body[data-tema="oscuro"] .pos-tabla tbody tr.sel .pos-x:hover { background: rgba(0,0,0,.5); }
+body[data-tema="oscuro"] .linea-promo { color: var(--pos-morado); }
+body[data-tema="oscuro"] .pos-tabla tbody tr.sel .linea-promo,
+body[data-tema="oscuro"] .pos-tabla tbody tr.sel .imp-antes { color: #e8d5f5; }
+@media (max-width: 700px) {
+  body[data-tema="oscuro"] .pos-main { background: var(--pos-surface); }
+}
+
+/* ---------- Contador de productos / Total de la venta ---------- */
+body[data-tema="oscuro"] .pos-pie-fila1 { background: var(--pos-surface); }
+body[data-tema="oscuro"] .pos-pie-fila2 { background: var(--pos-surface-2); }
+body[data-tema="oscuro"] .pos-cuenta-ic { background: var(--pos-azul-bg); border-color: var(--pos-borde); color: var(--pos-azul); }
+body[data-tema="oscuro"] .pos-cuenta-n { color: var(--pos-azul); }
+body[data-tema="oscuro"] .pos-total-caja { background: var(--pos-azul-bg); border-color: var(--pos-borde); }
+body[data-tema="oscuro"] .pos-total { color: var(--pos-azul); }
+body[data-tema="oscuro"] .pu-dato i { color: var(--pos-azul); }
+
+/* ---------- Botones Cobrar / Historial ---------- */
+body[data-tema="oscuro"] .pos-btn-pie { background: var(--pos-surface); border-color: var(--pos-borde); }
+body[data-tema="oscuro"] .pos-btn-pie:hover { background: var(--pos-surface-3); }
+/* .pos-cobrar y .pos-btn-historial quedan igual: son botones de marca con
+   texto blanco (verde-ok / azul), ya tienen buen contraste en cualquier tema. */
+
+/* ---------- Barra de estado inferior ---------- */
+body[data-tema="oscuro"] .pos-estado { background: var(--pos-surface-2); border-top-color: var(--pos-borde); color: var(--pos-texto-sec); }
+body[data-tema="oscuro"] .pos-estado .ic { color: var(--pos-texto-tenue); }
+body[data-tema="oscuro"] .pos-estado-msg.pem-ok    .pem-txt   { color: var(--pos-verde); }
+body[data-tema="oscuro"] .pos-estado-msg.pem-ok    .pem-punto { background: var(--pos-verde); }
+body[data-tema="oscuro"] .pos-estado-msg.pem-warn  .pem-txt   { color: var(--pos-naranjo); }
+body[data-tema="oscuro"] .pos-estado-msg.pem-warn  .pem-punto { background: var(--pos-naranjo); }
+body[data-tema="oscuro"] .pos-estado-msg.pem-error .pem-txt   { color: var(--pos-rojo); }
+body[data-tema="oscuro"] .pos-estado-msg.pem-error .pem-punto { background: var(--pos-rojo); }
+body[data-tema="oscuro"] .pos-estado-sync.pes-ok   .pes-punto { background: var(--pos-verde); }
+body[data-tema="oscuro"] .pos-estado-sync.pes-off  .pes-punto { background: var(--pos-rojo); }
+body[data-tema="oscuro"] .pos-estado-sync.pes-pend .pes-punto { background: var(--pos-naranjo); }
+body[data-tema="oscuro"] .pos-estado-sync.pes-sync .pes-punto { background: var(--pos-azul); }
+body[data-tema="oscuro"] .pos-estado-catalogo.pec-ok    { color: var(--pos-verde); }
+body[data-tema="oscuro"] .pos-estado-catalogo.pec-ok    .pec-punto { background: var(--pos-verde); }
+body[data-tema="oscuro"] .pos-estado-catalogo.pec-sync  { color: var(--pos-azul); }
+body[data-tema="oscuro"] .pos-estado-catalogo.pec-sync  .pec-punto { background: var(--pos-azul); }
+body[data-tema="oscuro"] .pos-estado-catalogo.pec-stale { color: var(--pos-naranjo); }
+body[data-tema="oscuro"] .pos-estado-catalogo.pec-stale .pec-punto { background: var(--pos-naranjo); }
+body[data-tema="oscuro"] .pos-estado-catalogo.pec-error { color: var(--pos-rojo); }
+body[data-tema="oscuro"] .pos-estado-catalogo.pec-error .pec-punto { background: var(--pos-rojo); }
+
+/* ---------- Avisos y notificaciones ---------- */
+body[data-tema="oscuro"] .pat-amarillo,
+body[data-tema="oscuro"] .pat-azul,
+body[data-tema="oscuro"] .pat-verde,
+body[data-tema="oscuro"] .pat-naranjo,
+body[data-tema="oscuro"] .pat-rojo,
+body[data-tema="oscuro"] .pat-morado { border-color: rgba(255,255,255,.14); }
+body[data-tema="oscuro"] .espera-fila.fila-pendiente { background: var(--pos-pat-amarillo-bg); }
+body[data-tema="oscuro"] .espera-fila.fila-pendiente .espera-info b { color: var(--pos-pat-amarillo-fg); }
+body[data-tema="oscuro"] .aviso-caja-larga,
+body[data-tema="oscuro"] .modal-confirmar-aviso,
+body[data-tema="oscuro"] .ventasdia-aviso-cerrada {
+  background: var(--pos-pat-amarillo-bg); border-color: #6b5420; color: var(--pos-pat-amarillo-fg);
+}
+body[data-tema="oscuro"] .pos-aviso-larga { background: var(--pos-pat-amarillo-bg); color: var(--pos-pat-amarillo-fg); }
+body[data-tema="oscuro"] .pos-aviso-larga:hover { background: #594716; }
+body[data-tema="oscuro"] .anular-aviso { background: var(--pos-rojo-bg); color: var(--pos-rojo); }
+
+/* ---------- Modales genéricos del POS (Producto común, Entradas/Salidas,
+   Buscar, Tickets pendientes, etc.) ---------- */
+body[data-tema="oscuro"] .pos-modal { background: var(--pos-surface-3); }
+body[data-tema="oscuro"] .pos-modal input[type=text],
+body[data-tema="oscuro"] .pos-modal select,
+body[data-tema="oscuro"] .pos-modal textarea {
+  background: var(--pos-surface-2); color: var(--pos-texto); border-color: var(--pos-borde);
+}
+body[data-tema="oscuro"] .pos-modal-err { background: var(--pos-rojo-bg); color: var(--pos-rojo); }
+body[data-tema="oscuro"] .mov-entrada h2 { color: var(--pos-verde); }
+body[data-tema="oscuro"] .mov-entrada .mov-icono { background: var(--pos-verde-bg); color: var(--pos-verde); }
+body[data-tema="oscuro"] .mov-salida h2 { color: var(--pos-rojo); }
+body[data-tema="oscuro"] .mov-salida .mov-icono { background: var(--pos-rojo-bg); color: var(--pos-rojo); }
+body[data-tema="oscuro"] .campo-peso-signo { background: var(--pos-surface-2); color: var(--pos-texto-sec); border-right-color: var(--pos-borde); }
+
+/* ---------- Cobrar (todas las formas de pago) ---------- */
+body[data-tema="oscuro"] .cobrar-total { color: var(--pos-azul); }
+body[data-tema="oscuro"] .cobrar-medios .medio { background: var(--pos-surface-2); border-color: var(--pos-borde); }
+body[data-tema="oscuro"] .cobrar-medios .medio:hover { background: var(--pos-surface-3); }
+body[data-tema="oscuro"] .cobrar-vuelto b { color: var(--pos-verde); }
+body[data-tema="oscuro"] .cobrar-vuelto b.falta { color: var(--pos-rojo); }
+body[data-tema="oscuro"] .mixto-resto.falta { color: var(--pos-rojo); }
+body[data-tema="oscuro"] .mixto-resto.sobra { color: var(--pos-naranjo); }
+body[data-tema="oscuro"] .mixto-resto.listo { color: var(--pos-verde); }
+/* Las formas de pago activas (.medio-*.activo) ya usan var(--pos-medio-*)
+   con buen contraste propio — nada que ajustar acá. */
+
+/* ---------- Consultar precios (Frutas y Verduras) ---------- */
+body[data-tema="oscuro"] .fv-card { background: var(--pos-surface-2); border-color: var(--pos-borde); }
+body[data-tema="oscuro"] .fv-img, body[data-tema="oscuro"] .fv-img-vacia { background: var(--pos-surface-3); }
+body[data-tema="oscuro"] .fv-precio { color: var(--pos-verde); }
+body[data-tema="oscuro"] .fv-tab.activo { color: var(--pos-verde); border-bottom-color: var(--pos-verde); }
+body[data-tema="oscuro"] input[type="file"] { color: var(--pos-texto-sec); }
+body[data-tema="oscuro"] input[type="file"]::file-selector-button {
+  background: var(--pos-surface-3); color: var(--pos-texto); border: 1px solid var(--pos-borde);
+  border-radius: 4px; padding: 4px 10px;
+}
+body[data-tema="oscuro"] input[type="file"]::file-selector-button:hover { background: var(--pos-surface-2); }
+
+/* ---------- Buscar producto ---------- */
+body[data-tema="oscuro"] .buscar-item { background: var(--pos-surface); border-bottom-color: var(--pos-borde); }
+body[data-tema="oscuro"] .buscar-item:hover { background: var(--pos-surface-2); }
+body[data-tema="oscuro"] .buscar-item.sel { background: var(--pos-azul-bg); }
+
+/* ---------- Historial de ventas (Ventas del día) ---------- */
+body[data-tema="oscuro"] .ventasdia-cuenta { background: var(--pos-azul-bg); color: var(--pos-azul); }
+body[data-tema="oscuro"] .ventasdia-fecha { background: var(--pos-surface-2); border-color: var(--pos-borde); }
+body[data-tema="oscuro"] .ventasdia-fecha input[type=date] {
+  background: var(--pos-surface); border-color: var(--pos-borde); color: var(--pos-texto);
+}
+body[data-tema="oscuro"] .ventasdia-der-wrap { border-left-color: var(--pos-borde); }
+body[data-tema="oscuro"] .ventasdia-estado-anulada { background: var(--pos-rojo-bg); color: var(--pos-rojo); }
+/* Un solo fondo/borde para los 5 medios (efectivo/tarjeta/transferencia/
+   fiado/mixto) — se diferencian solo por el color del texto, más abajo.
+   El "box-shadow: none" quita el borde amarillo de Tarjeta (estilo.css lo
+   fija con un color literal, #f6e05e, pensado para fondo claro — sin esto
+   quedaba pegado encima del fondo oscuro unificado). */
+body[data-tema="oscuro"] .vd-chip,
+body[data-tema="oscuro"] .vd-chip-medio { background: var(--pos-surface-2); box-shadow: none; }
+body[data-tema="oscuro"] .vd-chip-medio .vd-chip-val { color: var(--pos-texto); }
+body[data-tema="oscuro"] .vd-chip-medio-sep { color: var(--pos-texto-tenue); }
+body[data-tema="oscuro"] .vd-chip-medio-parte.medio-efectivo { color: var(--pos-medio-efectivo); }
+body[data-tema="oscuro"] .vd-chip-medio-parte.medio-tarjeta { color: var(--pos-medio-tarjeta); }
+body[data-tema="oscuro"] .vd-chip-medio-parte.medio-transferencia { color: var(--pos-medio-transferencia); }
+body[data-tema="oscuro"] .vd-chip-medio-parte.medio-credito { color: var(--pos-medio-credito); }
+body[data-tema="oscuro"] .ventasdia-pago .ventasdia-total { background: var(--pos-azul-bg); border-color: var(--pos-borde); }
+body[data-tema="oscuro"] .ventasdia-total b { color: var(--pos-azul); }
+
+/* ---------- Cerrojo de PIN ---------- */
+body[data-tema="oscuro"] .cerrojo-caja { background: var(--pos-surface-3); }
+body[data-tema="oscuro"] #cerrojoPin { background: var(--pos-surface-2); color: var(--pos-texto); border-color: var(--pos-borde); }
+body[data-tema="oscuro"] .cerrojo-err { background: var(--pos-rojo-bg); color: var(--pos-rojo); }
+
+/* ---------- Confirmaciones (modal-confirmar, usado también por Caja) ---------- */
+body[data-tema="oscuro"] .modal-confirmar { background: var(--pos-surface-3); }
+body[data-tema="oscuro"] .modal-confirmar-icono { background: var(--pos-verde-bg); color: var(--pos-verde); }
+body[data-tema="oscuro"] .modal-confirmar-icono.rojo { background: var(--pos-rojo-bg); color: var(--pos-rojo); }
+
+/* ---------- Módulo Caja: pantalla + modales (apertura, cierre, Caja
+   Express, contador de efectivo) ---------- */
+body[data-tema="oscuro"] .panel,
+body[data-tema="oscuro"] .stat-card,
+body[data-tema="oscuro"] .tabla-wrap { background: var(--pos-surface); }
+body[data-tema="oscuro"] tr:nth-child(even) td { background: var(--pos-surface-2); }
+body[data-tema="oscuro"] tr:hover td { background: var(--pos-surface-3); }
+body[data-tema="oscuro"] .campo input,
+body[data-tema="oscuro"] .campo select,
+body[data-tema="oscuro"] .campo textarea {
+  background: var(--pos-surface-2); color: var(--pos-texto); border-color: var(--pos-borde);
+}
+body[data-tema="oscuro"] .btn.gris,
+body[data-tema="oscuro"] .btn-pastilla-gris { background: #4b5a6b; }
+body[data-tema="oscuro"] .btn.gris:hover { background: #5a6a7d; }
+body[data-tema="oscuro"] .error { background: var(--pos-rojo-bg); color: var(--pos-rojo); border-color: #6b2b2b; }
+body[data-tema="oscuro"] .aviso-cajas-abiertas { background: var(--pos-azul-bg); border-color: var(--pos-borde); }
+body[data-tema="oscuro"] .chip-caja-abierta { background: var(--pos-surface); border-color: var(--pos-borde); color: var(--pos-azul); }
+body[data-tema="oscuro"] .turno-cab-ic { background: var(--pos-verde-bg); color: var(--pos-verde); }
+body[data-tema="oscuro"] .badge-express { background: var(--pos-azul-bg); color: var(--pos-azul); }
+body[data-tema="oscuro"] .stat-destacado-solo { background: var(--pos-verde-bg); border-color: var(--pos-borde); }
+body[data-tema="oscuro"] .stat-destacado-solo .stat-label,
+body[data-tema="oscuro"] .stat-destacado-solo .stat-valor { color: var(--pos-verde); }
+body[data-tema="oscuro"] .stat-destacado-solo.t-azul { background: var(--pos-azul-bg); }
+body[data-tema="oscuro"] .stat-destacado-solo.t-azul .stat-label,
+body[data-tema="oscuro"] .stat-destacado-solo.t-azul .stat-valor { color: var(--pos-azul); }
+body[data-tema="oscuro"] .valor-verde { color: var(--pos-verde); }
+body[data-tema="oscuro"] .valor-rojo { color: var(--pos-rojo); }
+body[data-tema="oscuro"] .dif.dif-ok    { color: var(--pos-verde); }
+body[data-tema="oscuro"] .dif.dif-falta { color: var(--pos-rojo); }
+body[data-tema="oscuro"] .chip-cuenta { background: var(--pos-surface-2); }
+/* Historial de turnos / Otras cajas abiertas: <details class="bloque"> trae
+   background:#fff fijo en estilo.css (compartido con Fiados, donde no hay
+   data-tema) — acá se oscurece sin tocar esa regla base. */
+body[data-tema="oscuro"] details.bloque { background: var(--pos-surface); border-color: var(--pos-borde); }
+body[data-tema="oscuro"] details.bloque[open] > summary { border-bottom-color: var(--pos-borde); }
+body[data-tema="oscuro"] .btn-ver-corte { background: var(--pos-azul-bg); color: var(--pos-azul); }
+body[data-tema="oscuro"] .btn-ver-corte:hover { background: var(--pos-surface-3); }
+body[data-tema="oscuro"] .metodo-cierre .btn-metodo { background: var(--pos-surface-2); border-color: var(--pos-borde); }
+/* Contador de efectivo (billetes y monedas), reutilizado en Herramientas
+   y dentro de "Cerrar caja": .tabla-caja ya hereda var(--borde)/
+   var(--texto-sec) oscurecidas por la cascada; solo falta el fondo de la
+   fila de total y el de los campos de entrada. */
+body[data-tema="oscuro"] .tabla-caja .fila-total td { background: var(--pos-surface-2); }
+body[data-tema="oscuro"] .tabla-caja input { background: var(--pos-surface-2); color: var(--pos-texto); border-color: var(--pos-borde); }
+body[data-tema="oscuro"] .tabla-caja .fila-total .total-val { color: var(--pos-verde); }
+body[data-tema="oscuro"] .caja-total-valor { color: var(--pos-azul); }
+body[data-tema="oscuro"] .caja-total { background: var(--pos-surface); border-color: var(--pos-borde); }
+body[data-tema="oscuro"] .contador-en-cierre .panel { background: var(--pos-surface-2); }
+/* Billetes: colores de denominación fijados inline (style="color:...") en
+   contador_caja.php — se repintan con !important porque un estilo en línea
+   no puede sobrescribirse de otra forma, y los tonos originales no pasan
+   WCAG AA sobre fondo oscuro. */
+body[data-tema="oscuro"] .tabla-caja .denom { color: var(--pos-texto) !important; }
+body[data-tema="oscuro"] .sec-billetes .tabla-caja tbody tr:nth-child(1) .denom { color: #ff9a52 !important; } /* $20.000 */
+body[data-tema="oscuro"] .sec-billetes .tabla-caja tbody tr:nth-child(2) .denom { color: var(--pos-azul) !important; } /* $10.000 */
+body[data-tema="oscuro"] .sec-billetes .tabla-caja tbody tr:nth-child(3) .denom { color: var(--pos-rojo) !important; }  /* $5.000 */
+body[data-tema="oscuro"] .sec-billetes .tabla-caja tbody tr:nth-child(4) .denom { color: var(--pos-morado) !important; } /* $2.000 */
+body[data-tema="oscuro"] .sec-billetes .tabla-caja tbody tr:nth-child(5) .denom { color: var(--pos-verde) !important; }  /* $1.000 */
+
+/* =====================================================================
+   Alta visibilidad — rediseño de componentes (revisión del dueño).
+   No es una ampliación de Oscuro ni un esquema aparte de alto contraste:
+   es Clásico, con el mismo fondo/superficies/bordes/colores de marca,
+   pero con tamaño y peso reforzados en una lista acotada de elementos
+   clave — nombre/cantidad/precio/subtotal de cada línea, contador de
+   productos, TOTAL de la venta y botón Cobrar llevan el mayor énfasis;
+   el resto (menús, pestañas, barra de estado) sube de tamaño de forma
+   moderada, igual que en Clásico. Sin bordes gruesos ni fondos negros en
+   ningún lado. Todo bajo body[data-tema="alta_visibilidad"], así que
+   nunca alcanza a ninguna pantalla de administración ni a pos.php/
+   caja.php en Clásico u Oscuro. ===== */
+body[data-tema="alta_visibilidad"] { color-scheme: light; }
+
+/* ---------- Encabezado y menú Opciones ---------- */
+body[data-tema="alta_visibilidad"] .pos-sistema { font-size: 17px; }
+body[data-tema="alta_visibilidad"] .pos-marca,
+body[data-tema="alta_visibilidad"] .pos-cajero,
+body[data-tema="alta_visibilidad"] .pos-identidad { font-size: 14px; }
+body[data-tema="alta_visibilidad"] .pos-id-negocio, body[data-tema="alta_visibilidad"] .pos-id-caja { font-size: 13px; font-weight: 800; }
+body[data-tema="alta_visibilidad"] .pos-btn-top { font-size: 14px; padding: 8px 13px; }
+body[data-tema="alta_visibilidad"] .pos-chip { background: var(--pos-turquesa); font-size: 13px; }
+body[data-tema="alta_visibilidad"] .menu-pop .menu-item { font-size: 15.5px; padding: 11px 13px; }
+
+/* ---------- Campo de código de barras ----------
+   Se usa casi siempre con pistola lectora, no escribiendo a mano: tamaño
+   moderado (apenas más grande que Clásico), sin el doble borde grueso de
+   antes — el borde azul de Clásico ya es un indicador claro, reforzado
+   acá con un anillo de foco más visible. */
+body[data-tema="alta_visibilidad"] .pos-cod-lbl { font-size: 14px; font-weight: 700; }
+body[data-tema="alta_visibilidad"] .pos-cod { font-size: 21px; font-weight: 700; padding: 11px 14px; }
+body[data-tema="alta_visibilidad"] .pos-cod:focus { box-shadow: 0 0 0 4px rgba(13,61,115,.45); }
+body[data-tema="alta_visibilidad"] .pos-barra .btn { font-size: 15px; padding: 11px 16px; }
+
+/* ---------- Botones de acciones rápidas ---------- */
+body[data-tema="alta_visibilidad"] .pos-tecla { min-height: 42px; padding: 8px 13px; font-size: 14px; font-weight: 700; }
+body[data-tema="alta_visibilidad"] .pos-tecla b { font-size: 13px; }
+
+/* ---------- Pestañas de tickets ---------- */
+body[data-tema="alta_visibilidad"] .pos-tab { font-size: 14.5px; padding: 9px 14px; }
+body[data-tema="alta_visibilidad"] .pos-tab .pt-tot { font-size: 13px; font-weight: 700; }
+body[data-tema="alta_visibilidad"] .pos-tab .pt-x { font-size: 17px; }
+
+/* ---------- Tabla de productos (carrito) — nombre, cantidad, precio y
+   subtotal llevan el mayor énfasis de toda la pantalla, después del
+   total. Fila seleccionada: el mismo azul sólido de Clásico, sin bordes
+   negros entre columnas. ---------- */
+body[data-tema="alta_visibilidad"] .pos-tabla thead th { font-size: 14px; padding: 11px 10px; }
+body[data-tema="alta_visibilidad"] .pos-tabla td { font-size: 18px; padding: 13px 10px; }
+body[data-tema="alta_visibilidad"] .pos-tabla .c-desc { font-weight: 700; }
+body[data-tema="alta_visibilidad"] .pos-tabla .c-num.c-imp { font-size: 19px; font-weight: 800; }
+body[data-tema="alta_visibilidad"] .pos-tabla .c-cod { font-size: 13.5px; }
+body[data-tema="alta_visibilidad"] .pos-x { font-size: 20px; width: 30px; height: 27px; }
+body[data-tema="alta_visibilidad"] .linea-promo { font-size: 13.5px; }
+body[data-tema="alta_visibilidad"] .imp-antes { font-size: 13px; }
+body[data-tema="alta_visibilidad"] .pos-vacio { font-size: 16px; }
+
+/* ---------- Contador de productos / Total de la venta — el total es el
+   dato más grande de toda la pantalla ("protagonismo especial"). ---------- */
+body[data-tema="alta_visibilidad"] .pos-cuenta-ic { width: 50px; height: 50px; }
+body[data-tema="alta_visibilidad"] .pos-cuenta-ic .ic { width: 25px; height: 25px; }
+body[data-tema="alta_visibilidad"] .pos-cuenta-n { font-size: 42px; }
+body[data-tema="alta_visibilidad"] .pos-cuenta-txt b { font-size: 15px; }
+body[data-tema="alta_visibilidad"] .pos-cuenta-txt small { font-size: 13px; }
+body[data-tema="alta_visibilidad"] .pos-total-caja { padding: 8px 20px; min-width: 210px; }
+body[data-tema="alta_visibilidad"] .pos-total-lbl { font-size: 13.5px; font-weight: 700; }
+body[data-tema="alta_visibilidad"] .pos-total { font-size: 50px; }
+body[data-tema="alta_visibilidad"] .pu-dato b { font-size: 15px; }
+body[data-tema="alta_visibilidad"] .pos-ultima { font-size: 13.5px; }
+
+/* ---------- Botón Cobrar / Historial — prioridad alta, mismo estilo
+   moderno de Clásico (sin borde negro). El fondo se fija al verde ORIGINAL
+   de Clásico (#27ae60), no a var(--verde-ok): esa variable se oscureció más
+   abajo para que el verde sirva de TEXTO legible sobre fondo claro en otros
+   lugares (ej. "saldo-ok"), pero acá es fondo de botón con texto blanco —
+   ya tenía contraste de sobra y debe verse igual en los 3 temas. */
+body[data-tema="alta_visibilidad"] .pos-cobrar { background: #27ae60; font-size: 22px; padding: 17px 30px; font-weight: 800; }
+body[data-tema="alta_visibilidad"] .pos-cobrar:hover { background: #1e8449; }
+body[data-tema="alta_visibilidad"] .pos-cobrar .pc-tecla { font-size: 14px; }
+body[data-tema="alta_visibilidad"] .pos-btn-pie { font-size: 14px; padding: 9px 15px; }
+body[data-tema="alta_visibilidad"] .pos-btn-pie.pos-btn-historial { font-size: 15px; padding: 10px 18px; }
+
+/* ---------- Barra de estado inferior ---------- */
+body[data-tema="alta_visibilidad"] .pos-estado { font-size: 13px; }
+body[data-tema="alta_visibilidad"] .pos-pendientes { font-size: 13px; padding: 6px 13px; }
+body[data-tema="alta_visibilidad"] .pos-conexion { font-weight: 800; }
+
+/* ---------- Avisos y notificaciones ---------- */
+body[data-tema="alta_visibilidad"] .pat-amarillo, body[data-tema="alta_visibilidad"] .pat-azul,
+body[data-tema="alta_visibilidad"] .pat-verde, body[data-tema="alta_visibilidad"] .pat-naranjo,
+body[data-tema="alta_visibilidad"] .pat-rojo, body[data-tema="alta_visibilidad"] .pat-morado { font-size: 15px; }
+body[data-tema="alta_visibilidad"] .aviso-caja-larga,
+body[data-tema="alta_visibilidad"] .modal-confirmar-aviso,
+body[data-tema="alta_visibilidad"] .ventasdia-aviso-cerrada { font-size: 15px; }
+body[data-tema="alta_visibilidad"] .pos-aviso-larga { font-size: 14.5px; }
+body[data-tema="alta_visibilidad"] .anular-aviso { font-size: 14.5px; font-weight: 600; }
+body[data-tema="alta_visibilidad"] .pos-toast { font-size: 15px; padding: 13px 20px; }
+
+/* ---------- Modales genéricos (Producto común, Entradas/Salidas,
+   Buscar, Tickets pendientes, etc.) ---------- */
+body[data-tema="alta_visibilidad"] .pos-modal { padding: 24px; }
+body[data-tema="alta_visibilidad"] .pos-modal h2 { font-size: 21px; }
+body[data-tema="alta_visibilidad"] .pos-modal label { font-size: 14px; font-weight: 700; }
+body[data-tema="alta_visibilidad"] .pos-modal input[type=text],
+body[data-tema="alta_visibilidad"] .pos-modal select { font-size: 18px; padding: 11px 13px; }
+body[data-tema="alta_visibilidad"] .pos-modal-ayuda { font-size: 14px; }
+body[data-tema="alta_visibilidad"] .pos-modal-err { font-size: 14px; }
+body[data-tema="alta_visibilidad"] .pos-modal-btns .btn,
+body[data-tema="alta_visibilidad"] .pos-modal-btns .grande { font-size: 17px; padding: 12px 20px; }
+body[data-tema="alta_visibilidad"] .mov-icono { width: 38px; height: 38px; }
+body[data-tema="alta_visibilidad"] .campo-peso-signo { font-size: 16px; }
+
+/* ---------- Cobrar (todas las formas de pago) ---------- */
+body[data-tema="alta_visibilidad"] .cobrar-total { font-size: 46px; }
+body[data-tema="alta_visibilidad"] .cobrar-medios .medio { font-size: 13px; font-weight: 700; min-height: 68px; }
+body[data-tema="alta_visibilidad"] .cobrar-medios .medio .ic { width: 24px; height: 24px; }
+body[data-tema="alta_visibilidad"] .cobrar-medios .medio:focus-visible { outline-width: 3px; }
+/* La forma de pago elegida ya se distingue por su propio color de borde +
+   fondo (igual que en Clásico) — solo se refuerza un poco el borde, sin
+   convertirlo en una barra gruesa. */
+body[data-tema="alta_visibilidad"] .cobrar-medios .medio.activo { border-width: 3px; font-weight: 800; }
+body[data-tema="alta_visibilidad"] .cobrar-vuelto { font-size: 18px; }
+body[data-tema="alta_visibilidad"] .cobrar-vuelto b { font-size: 25px; }
+body[data-tema="alta_visibilidad"] .mixto-fila label { font-size: 14.5px; }
+body[data-tema="alta_visibilidad"] .mixto-fila input { font-size: 17px; padding: 10px 12px; }
+body[data-tema="alta_visibilidad"] .mixto-resto { font-size: 15.5px; }
+body[data-tema="alta_visibilidad"] .mixto-resto.sobra { color: var(--pos-dif-sobra); }
+body[data-tema="alta_visibilidad"] .cobrar-cliente select { font-size: 17px; }
+body[data-tema="alta_visibilidad"] .cliente-saldo { font-size: 13.5px; }
+
+/* ---------- Consultar precios (Frutas y Verduras) ---------- */
+body[data-tema="alta_visibilidad"] .fv-nombre { font-size: 15px; }
+body[data-tema="alta_visibilidad"] .fv-precio { font-size: 19px; }
+body[data-tema="alta_visibilidad"] .fv-tab { font-size: 14px; font-weight: 700; }
+body[data-tema="alta_visibilidad"] .fv-unidad { font-size: 12.5px; font-weight: 700; }
+
+/* ---------- Buscar producto ---------- */
+body[data-tema="alta_visibilidad"] .buscar-item { font-size: 16px; padding: 12px 10px; }
+body[data-tema="alta_visibilidad"] .bi-cod { font-size: 13.5px; }
+body[data-tema="alta_visibilidad"] .bi-pre { font-size: 16px; }
+
+/* ---------- Historial de ventas (Ventas del día) ---------- */
+body[data-tema="alta_visibilidad"] .pos-modal-ventasdia .ventasdia-titulo h2 { font-size: 21px; }
+body[data-tema="alta_visibilidad"] .ventasdia-cuenta { font-size: 13px; font-weight: 800; }
+body[data-tema="alta_visibilidad"] .ventasdia-fecha label { font-size: 13px; }
+body[data-tema="alta_visibilidad"] .ventasdia-fecha input[type=date] { font-size: 15px; }
+body[data-tema="alta_visibilidad"] .ventasdia-cab h3 { font-size: 20px; }
+body[data-tema="alta_visibilidad"] .ventasdia-estado-anulada { font-size: 13px; }
+body[data-tema="alta_visibilidad"] .vd-chip-lbl { font-size: 12px; }
+body[data-tema="alta_visibilidad"] .vd-chip-val { font-size: 16px; }
+body[data-tema="alta_visibilidad"] .ventasdia-total-izq span,
+body[data-tema="alta_visibilidad"] .ventasdia-total-izq small { font-size: 13px; }
+body[data-tema="alta_visibilidad"] .ventasdia-total b { font-size: 32px; }
+body[data-tema="alta_visibilidad"] .ventasdia-acciones .btn { font-size: 15px; padding: 12px 14px; }
+
+/* ---------- Cerrojo de PIN ---------- */
+body[data-tema="alta_visibilidad"] .cerrojo-icono { background: var(--pos-turquesa); }
+body[data-tema="alta_visibilidad"] .cerrojo-caja h2 { font-size: 23px; }
+body[data-tema="alta_visibilidad"] .cerrojo-caja p { font-size: 14px; }
+body[data-tema="alta_visibilidad"] #cerrojoPin { font-size: 32px; }
+body[data-tema="alta_visibilidad"] .cerrojo-err { font-size: 14px; }
+body[data-tema="alta_visibilidad"] .cerrojo-caja .btn { font-size: 17px; padding: 12px; }
+
+/* ---------- Confirmaciones (modal-confirmar, usado también por Caja) ---------- */
+body[data-tema="alta_visibilidad"] .modal-confirmar h2 { font-size: 20px; }
+body[data-tema="alta_visibilidad"] .modal-confirmar-ayuda { font-size: 14.5px; }
+body[data-tema="alta_visibilidad"] .modal-confirmar-datos > div { font-size: 15px; }
+body[data-tema="alta_visibilidad"] .modal-confirmar-btns .btn { font-size: 16px; padding: 11px 16px; }
+body[data-tema="alta_visibilidad"] .factura-campos .campo label { font-size: 13px; }
+body[data-tema="alta_visibilidad"] .factura-campos .campo input,
+body[data-tema="alta_visibilidad"] .factura-campos .campo select { font-size: 16px; padding: 10px 12px; }
+
+/* ---------- Módulo Caja: pantalla + modales (apertura, cierre, Caja
+   Express, contador de efectivo) — mismos paneles/tablas/campos de
+   Clásico (bordes finos de siempre), solo con tamaño reforzado. ---------- */
+body[data-tema="alta_visibilidad"] .panel h2 { font-size: 14px; }
+body[data-tema="alta_visibilidad"] th { font-size: 14px; }
+body[data-tema="alta_visibilidad"] td { font-size: 16px; }
+body[data-tema="alta_visibilidad"] .campo label { font-size: 13px; }
+body[data-tema="alta_visibilidad"] .campo input,
+body[data-tema="alta_visibilidad"] .campo select,
+body[data-tema="alta_visibilidad"] .campo textarea { font-size: 16px; padding: 9px 11px; }
+body[data-tema="alta_visibilidad"] .btn { font-size: 15px; padding: 10px 18px; }
+body[data-tema="alta_visibilidad"] .btn.sm { font-size: 13px; padding: 7px 13px; }
+body[data-tema="alta_visibilidad"] .btn-grande { font-size: 16px; padding: 13px 22px; }
+body[data-tema="alta_visibilidad"] .btn-pastilla { font-size: 14px; }
+body[data-tema="alta_visibilidad"] .btn-pastilla-turquesa { background: var(--pos-turquesa); }
+body[data-tema="alta_visibilidad"] .turno-cab-ic { width: 50px; height: 50px; }
+body[data-tema="alta_visibilidad"] .turno-cab-ic .ic { width: 25px; height: 25px; }
+body[data-tema="alta_visibilidad"] .turno-cab-tit h2 { font-size: 20px; }
+body[data-tema="alta_visibilidad"] .stat-destacado-solo .stat-label { font-size: 13.5px; }
+body[data-tema="alta_visibilidad"] .stat-destacado-solo .stat-valor { font-size: 30px; }
+body[data-tema="alta_visibilidad"] .stat-label { font-size: 13px; }
+body[data-tema="alta_visibilidad"] .stat-valor { font-size: 28px; }
+body[data-tema="alta_visibilidad"] .aviso-cajas-abiertas p { font-size: 14px; }
+body[data-tema="alta_visibilidad"] .chip-caja-abierta { font-size: 13px; }
+body[data-tema="alta_visibilidad"] .badge-express { font-size: 12.5px; font-weight: 800; }
+body[data-tema="alta_visibilidad"] .dif { font-size: 16px; font-weight: 800; }
+body[data-tema="alta_visibilidad"] .metodo-cierre .btn-metodo { font-size: 14px; padding: 9px 11px; }
+body[data-tema="alta_visibilidad"] .btn-ver-corte { font-size: 13.5px; }
+body[data-tema="alta_visibilidad"] .chip-cuenta { font-size: 12.5px; }
+/* Contador de efectivo (billetes y monedas) */
+body[data-tema="alta_visibilidad"] .tabla-caja th { font-size: 12.5px; }
+body[data-tema="alta_visibilidad"] .tabla-caja td { font-size: 16px; }
+body[data-tema="alta_visibilidad"] .tabla-caja input { font-size: 16px; padding: 8px 10px; }
+body[data-tema="alta_visibilidad"] .tabla-caja .fila-total .total-val { font-size: 17px; }
+body[data-tema="alta_visibilidad"] .caja-total-label { font-size: 13px; }
+body[data-tema="alta_visibilidad"] .caja-total-valor { font-size: 36px; }
+body[data-tema="alta_visibilidad"] .contador-en-cierre .caja-total-valor { font-size: 26px; }
+/* Billetes: colores de denominación fijados inline (style="color:...") en
+   contador_caja.php — se repintan con !important solo los 3 que de
+   verdad no pasan WCAG AA sobre fondo blanco ($20.000, $5.000, $1.000);
+   $10.000 (azul) y $2.000 (morado) ya cumplen tal cual están en Clásico. */
+body[data-tema="alta_visibilidad"] .sec-billetes .tabla-caja tbody tr:nth-child(1) .denom { color: #b34700 !important; } /* $20.000 */
+body[data-tema="alta_visibilidad"] .sec-billetes .tabla-caja tbody tr:nth-child(3) .denom { color: var(--rojo) !important; } /* $5.000 */
+body[data-tema="alta_visibilidad"] .sec-billetes .tabla-caja tbody tr:nth-child(5) .denom { color: var(--verde-ok) !important; } /* $1.000 */
+
+/* ---------- Distribución: con tamaños más moderados que el diseño
+   anterior, hay bastante más margen a cada ancho — se deja igual el
+   mismo punto de quiebre que ya usa el POS (700px/720px de alto) por las
+   veces que el texto SÍ necesita un paso más chico para no desbordar. ---------- */
+@media (max-width: 1366px) {
+  body[data-tema="alta_visibilidad"] .pos-total, body[data-tema="alta_visibilidad"] .cobrar-total { font-size: 42px; }
+}
+@media (max-width: 700px) {
+  body[data-tema="alta_visibilidad"] .pos-cod { font-size: 18px; padding: 9px 11px; }
+  body[data-tema="alta_visibilidad"] .pos-total, body[data-tema="alta_visibilidad"] .cobrar-total { font-size: 34px; }
+  body[data-tema="alta_visibilidad"] .pos-cuenta-n { font-size: 30px; }
+  body[data-tema="alta_visibilidad"] .pos-cobrar { font-size: 18px; padding: 13px 20px; }
+  body[data-tema="alta_visibilidad"] .pos-tabla td { font-size: 15px; padding: 9px 7px; }
+  body[data-tema="alta_visibilidad"] .pos-tab { font-size: 13px; padding: 7px 11px; }
+  body[data-tema="alta_visibilidad"] .tabla-caja th { font-size: 10.5px; padding: 5px 3px; }
+  body[data-tema="alta_visibilidad"] .tabla-caja td { font-size: 13.5px; padding: 6px 3px; }
+  body[data-tema="alta_visibilidad"] .tabla-caja input { font-size: 13.5px; padding: 4px 5px; min-width: 0; }
+  body[data-tema="alta_visibilidad"] .pos-cuenta { min-width: 150px; }
+  body[data-tema="alta_visibilidad"] .pos-cobrar { min-width: 140px; }
+  body[data-tema="alta_visibilidad"] .cobrar-medios { flex-wrap: wrap; }
+  body[data-tema="alta_visibilidad"] .cobrar-medios .medio { flex: 1 1 100px; font-size: 12px; min-height: 48px; padding: 5px 4px; }
+  body[data-tema="alta_visibilidad"] .cobrar-medios .medio .ic { width: 19px; height: 19px; }
+  body[data-tema="alta_visibilidad"] .pos-modal-cobrar { padding: 14px 18px; }
+  body[data-tema="alta_visibilidad"] .pos-modal-cobrar h2 { font-size: 17px; margin: 0 0 4px; }
+  body[data-tema="alta_visibilidad"] .pos-modal-cobrar .cobrar-total { font-size: 24px; margin: 2px 0 6px; }
+  body[data-tema="alta_visibilidad"] .pos-modal-cobrar .btn.grande { font-size: 14px; padding: 8px 16px; }
+  body[data-tema="alta_visibilidad"] .pos-modal-cobrar .btn.gris { font-size: 13px; padding: 7px 16px; }
+  body[data-tema="alta_visibilidad"] .pos-estado { flex-wrap: wrap; row-gap: 3px; }
+  body[data-tema="alta_visibilidad"] .pos-estado-msg { flex-basis: 100%; }
+  body[data-tema="alta_visibilidad"] .pos-estado-der { margin-left: 0; }
+}
+@media (max-height: 720px) {
+  body[data-tema="alta_visibilidad"] .ventasdia-total b { font-size: 26px; }
+  body[data-tema="alta_visibilidad"] .ventasdia-cab h3 { font-size: 18px; }
+}
+
+/* ===================== Selector de temas ===================== */
+.tema-grid {
+  display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px;
+  margin: 14px 0 4px;
+}
+.tema-card {
+  display: flex; flex-direction: column; align-items: center; gap: 6px;
+  padding: 14px 10px; border: 2px solid var(--borde); border-radius: 12px;
+  background: #fff; cursor: pointer; text-align: center; font: inherit;
+}
+.tema-card:hover { border-color: var(--azul); }
+.tema-card.elegida { border-color: var(--azul); box-shadow: 0 0 0 3px rgba(21,101,192,.18); }
+.tema-card-ic { color: var(--texto-sec); }
+.tema-card-ic .ic { width: 18px; height: 18px; }
+.tema-card.elegida .tema-card-ic { color: var(--azul); }
+.tema-card-nombre { font-weight: 700; font-size: 14px; }
+.tema-card-desc { font-size: 11.5px; color: var(--texto-sec); line-height: 1.3; }
+
+/* Miniaturas: cada una lleva su propia paleta fija, nunca heredada de
+   body[data-tema] — si dependieran de la cascada, las 3 se verían iguales
+   (las del tema actualmente activo), que es justo lo que hay que evitar.
+   Son mini-maquetas autocontenidas, con su propio espacio de nombres
+   (data-tema-preview), independientes del tema realmente aplicado. */
+.tema-mini {
+  width: 100%; height: 56px; border-radius: 7px; overflow: hidden;
+  display: flex; flex-direction: column; gap: 4px; padding: 6px;
+  border: 1px solid rgba(0,0,0,.2);
+}
+.tema-mini .tm-barra { height: 8px; border-radius: 3px; }
+.tema-mini .tm-fila { height: 9px; border-radius: 3px; }
+.tema-mini .tm-boton {
+  width: 34%; height: 9px; border-radius: 3px; align-self: flex-end; margin-top: auto;
+}
+
+.tema-mini[data-tema-preview="clasico"] { background: #f4f6f8; }
+.tema-mini[data-tema-preview="clasico"] .tm-barra { background: #2c3e50; }
+.tema-mini[data-tema-preview="clasico"] .tm-fila { background: #e7eaee; }
+.tema-mini[data-tema-preview="clasico"] .tm-fila-sel { background: #cfe0f5; }
+.tema-mini[data-tema-preview="clasico"] .tm-boton { background: #1565c0; }
+
+.tema-mini[data-tema-preview="oscuro"] { background: #15181c; }
+.tema-mini[data-tema-preview="oscuro"] .tm-barra { background: #e8eaed; }
+.tema-mini[data-tema-preview="oscuro"] .tm-fila { background: #262c34; }
+.tema-mini[data-tema-preview="oscuro"] .tm-fila-sel { background: #2e4256; }
+.tema-mini[data-tema-preview="oscuro"] .tm-boton { background: #3ec8bd; }
+
+/* Fiel al diseño definitivo (revisión del dueño): es Clásico con los
+   mismos colores, solo que con filas/barra/botón un poco más altos y
+   marcados — nada de bordes negros ni fondo invertido. La fila elegida
+   usa el mismo azul sólido de la fila seleccionada real, y el botón el
+   verde ya ajustado a WCAG AA de "Cobrar". */
+.tema-mini[data-tema-preview="alta_visibilidad"] { background: #f4f6f8; }
+.tema-mini[data-tema-preview="alta_visibilidad"] .tm-barra { background: #22313f; height: 9px; }
+.tema-mini[data-tema-preview="alta_visibilidad"] .tm-fila { background: #e2e6ea; height: 9px; }
+.tema-mini[data-tema-preview="alta_visibilidad"] .tm-fila-sel { background: #2c6fb5; }
+.tema-mini[data-tema-preview="alta_visibilidad"] .tm-boton { background: #1e8449; height: 10px; width: 40%; }
+
+/* El selector de temas se abre DESDE Oscuro (u otro tema) con ese mismo
+   tema ya aplicado al resto de la pantalla — la tarjeta blanca de .tema-card
+   (fondo fijo #fff) quedaba fuera de lugar. Las miniaturas .tema-mini NO se
+   tocan: cada una tiene su paleta propia y autocontenida a propósito (ver
+   comentario más arriba), para mostrar siempre cómo luce cada tema sin
+   importar cuál está activo ahora. */
+body[data-tema="oscuro"] .tema-card { background: var(--pos-surface-2); }
+body[data-tema="oscuro"] .tema-card.elegida .tema-card-ic { color: var(--pos-azul); }

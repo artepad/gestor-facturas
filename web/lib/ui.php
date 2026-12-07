@@ -55,6 +55,19 @@ function icono(string $nombre, string $extra = ''): string
             . '<circle cx="17" cy="19" r="1.6" fill="currentColor" stroke="none"/>',
         'compras'   => '<path d="M6 7h12l-1 13a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2L6 7z"/><path d="M9 7a3 3 0 0 1 6 0"/>',
         'avisos'    => '<path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/>',
+        'efectivo'  => '<rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="3"/><path d="M6 10h.01M18 14h.01"/>',
+        'tarjeta'   => '<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/><path d="M6 15h4"/>',
+        'transferencia' => '<path d="M7 7h12l-3-3"/><path d="M19 7v3"/><path d="M17 17H5l3 3"/><path d="M5 17v-3"/>',
+        'mixto'     => '<rect x="3" y="3" width="12" height="12" rx="2"/><path d="M9 9h12v12H9z"/>',
+        'candado'   => '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+        'quesos'    => '<path d="M3 18L12 5l9 13z"/><circle cx="12" cy="14.3" r="1.1" fill="currentColor" stroke="none"/>'
+            . '<circle cx="8.7" cy="16.3" r="1" fill="currentColor" stroke="none"/>'
+            . '<circle cx="15.3" cy="16.3" r="1" fill="currentColor" stroke="none"/>',
+        'sin-codigo' => '<path d="M3 5v14M6 5v14M9.5 5v14M13 5v14M16 5v14M18 5v14M21 5v14"/><path d="M2 21L22 3"/>',
+        'tema' => '<path d="M12 3a9 9 0 1 0 0 18c1.3 0 2-.9 2-2a2 2 0 0 1 2-2h1a4 4 0 0 0 4-4 9 9 0 0 0-9-10z"/>'
+            . '<circle cx="7.5" cy="10.5" r="1.1" fill="currentColor" stroke="none"/>'
+            . '<circle cx="11" cy="7.3" r="1.1" fill="currentColor" stroke="none"/>'
+            . '<circle cx="15.2" cy="8.5" r="1.1" fill="currentColor" stroke="none"/>',
     ];
     $d = $svg[$nombre] ?? '';
     $clase = 'ic' . ($extra !== '' ? ' ' . $extra : '');
@@ -67,7 +80,7 @@ function icono(string $nombre, string $extra = ''): string
  * Abre el layout completo: documento HTML + franjas + header oscuro + sidebar +
  * área de contenido. Cada página solo agrega su <div class="contenido">…</div>.
  */
-function cabecera_dashboard(array $usuario, string $activo = 'facturas', string $titulo = 'Minimark'): void
+function cabecera_dashboard(array $usuario, string $activo = 'facturas', string $titulo = 'Minimark', ?string $temaPos = null): void
 {
     $esAdmin = ($usuario['rol'] ?? '') === 'admin';
     $nombre = htmlspecialchars($usuario['nombre'] ?? '');
@@ -83,8 +96,16 @@ function cabecera_dashboard(array $usuario, string $activo = 'facturas', string 
              apenas cambia (evita tener que hacer Ctrl+F5 tras cada ajuste). */
        $cssV = @filemtime(__DIR__ . '/../assets/estilo.css') ?: time(); ?>
     <link rel="stylesheet" href="assets/estilo.css?v=<?= $cssV ?>">
+    <?php if ($temaPos !== null):
+        // Temas visuales: SOLO caja.php pasa $temaPos (pos.php arma su propio
+        // <head> aparte) — ninguna pantalla de administración lo pasa, así
+        // que ni el atributo de abajo ni esta hoja de estilos llegan nunca
+        // ahí. Ver web/CLAUDE.md, sección "Temas visuales del POS".
+        $temaCssV = @filemtime(__DIR__ . '/../assets/pos-temas.css') ?: time(); ?>
+    <link rel="stylesheet" href="assets/pos-temas.css?v=<?= $temaCssV ?>">
+    <?php endif; ?>
 </head>
-<body>
+<body<?= $temaPos !== null ? ' data-tema="' . htmlspecialchars($temaPos) . '"' : '' ?>>
     <?php
     $item = function (string $id, string $txt, string $href) use ($activo) {
         $cls = 'nav-item' . ($activo === $id ? ' activo' : '');
