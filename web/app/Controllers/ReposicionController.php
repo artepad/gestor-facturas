@@ -3,8 +3,10 @@ declare(strict_types=1);
 
 namespace App\Controllers;
 
+use App\Core\Database;
 use App\Core\Request;
 use App\Core\View;
+use App\Models\CajaSesion;
 use App\Models\Reposicion;
 
 /**
@@ -27,6 +29,10 @@ final class ReposicionController extends BaseController
 {
     private const POR_PAGINA = 20;
     private const TABS = ['actual', 'recibidas', 'realizadas', 'todas'];
+    /** Fase 5: pestañas que existen dentro de la ventana embebida en el POS
+     *  ("Todas las solicitudes" es una vista de auditoría cruzada entre
+     *  negocios, propia del módulo independiente — no se ofrece en el POS). */
+    private const TABS_EMBEBIDO = ['actual', 'recibidas', 'realizadas'];
 
     public function index(array $parametros = []): void
     {
@@ -37,13 +43,35 @@ final class ReposicionController extends BaseController
         $negocios = \negocios_visibles($usuario);
         $idsVisibles = array_map(fn($n) => (int)$n['id'], $negocios);
 
-        $negocioId = Request::entero('negocio_id') ?: ($idsVisibles[0] ?? 0);
-        if (!in_array($negocioId, $idsVisibles, true)) {
-            $negocioId = $idsVisibles[0] ?? 0;
+        // Fase 5: ventana de Reposición embebida dentro del POS (iframe en
+        // app/views/pos/index.php). El negocio NUNCA se pide de nuevo ni se
+        // confía en un negocio_id del cliente: se deriva del turno de caja
+        // realmente abierto para este usuario, igual que PosController::index()
+        // -- así nunca puede quedar desalineado con la caja donde está
+        // trabajando (el pedido del dueño: "no usar un negocio predeterminado
+        // del usuario que pueda ser diferente al negocio donde está trabajando").
+        $embebido = Request::get('embebido') === '1';
+        $temaPos = null;
+        if ($embebido) {
+            $sesion = CajaSesion::abiertaDe((int)$usuario['id']);
+            if (!$sesion || !in_array((int)$sesion['negocio_id'], $idsVisibles, true)) {
+                http_response_code(409);
+                echo '<p style="font:14px system-ui;padding:24px;color:#6c757d">'
+                    . 'No hay un turno de caja abierto para este usuario. Vuelve a abrir el POS.</p>';
+                return;
+            }
+            $negocioId = (int)$sesion['negocio_id'];
+            $temaPos = (string)(Database::valor('SELECT tema_pos FROM usuarios WHERE id = ?', [$usuario['id']]) ?: 'clasico');
+        } else {
+            $negocioId = Request::entero('negocio_id') ?: ($idsVisibles[0] ?? 0);
+            if (!in_array($negocioId, $idsVisibles, true)) {
+                $negocioId = $idsVisibles[0] ?? 0;
+            }
         }
 
         $tab = Request::get('tab') ?: 'actual';
-        if (!in_array($tab, self::TABS, true)) {
+        $tabsPermitidas = $embebido ? self::TABS_EMBEBIDO : self::TABS;
+        if (!in_array($tab, $tabsPermitidas, true)) {
             $tab = 'actual';
         }
 
@@ -101,7 +129,7 @@ final class ReposicionController extends BaseController
             'usuario', 'negocios', 'negocioId', 'tab', 'contadores',
             'borrador', 'borradorItems', 'negocioEntrega', 'resumenBorrador', 'csrfToken',
             'buscar', 'estado', 'desde', 'hasta', 'negocioFiltro',
-            'lista', 'total', 'paginas', 'pagina'
+            'lista', 'total', 'paginas', 'pagina', 'embebido', 'temaPos'
         ));
     }
 
@@ -111,10 +139,16 @@ final class ReposicionController extends BaseController
         require_once dirname(__DIR__, 2) . '/lib/auth.php';
         require_once dirname(__DIR__, 2) . '/lib/ui.php';
 
+        $embebido = Request::get('embebido') === '1';
+        $temaPos = $embebido
+            ? (string)(Database::valor('SELECT tema_pos FROM usuarios WHERE id = ?', [$usuario['id']]) ?: 'clasico')
+            : null;
+        $volverBase = 'reposicion.php' . ($embebido ? '?embebido=1' : '');
+
         $id = Request::entero('id');
         $solicitud = $id ? Reposicion::porId($id) : null;
         if (!$solicitud) {
-            \redirigir('reposicion.php');
+            \redirigir($volverBase);
         }
 
         $idsVisibles = array_map(fn($n) => (int)$n['id'], \negocios_visibles($usuario));
@@ -126,7 +160,7 @@ final class ReposicionController extends BaseController
         // la Fase 1: "Todas las solicitudes" no se acota por negocio).
         if ($solicitud['estado'] === 'borrador') {
             if (!in_array((int)$solicitud['negocio_solicitante_id'], $idsVisibles, true)) {
-                \redirigir('reposicion.php');
+                \redirigir($volverBase);
             }
         }
 
@@ -145,10 +179,13 @@ final class ReposicionController extends BaseController
         // que traía el listado, si vino en la URL).
         $negocioVolver = Request::entero('negocio_id') ?: (int)$solicitud['negocio_solicitante_id'];
         $tabVolver = Request::get('tab') ?: 'todas';
+        if ($embebido && !in_array($tabVolver, self::TABS_EMBEBIDO, true)) {
+            $tabVolver = 'recibidas';
+        }
 
         View::render('reposicion/detalle', compact(
             'usuario', 'solicitud', 'items', 'eventos', 'negocioVolver', 'tabVolver',
-            'puedeEntrega', 'puedeSolicitante', 'esAdmin', 'csrfToken'
+            'puedeEntrega', 'puedeSolicitante', 'esAdmin', 'csrfToken', 'embebido', 'temaPos'
         ));
     }
 }

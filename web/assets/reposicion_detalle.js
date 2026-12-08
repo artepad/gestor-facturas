@@ -56,6 +56,12 @@
 
     function filaDe(input) { return input.closest('tr'); }
 
+    // cerrarConfEnvio/cerrarCorregir se definen más abajo, dentro de bloques
+    // `if` -- en modo estricto una function declarada dentro de un bloque no
+    // es visible afuera de él. Se declaran acá (con var, visible en toda la
+    // función) para que el manejador de Escape de más abajo pueda llamarlas.
+    var cerrarConfEnvio, cerrarCorregir;
+
     // ================= Iniciar preparación / Cancelar (pendiente) =================
     var btnIniciar = $('btnIniciarPreparacion');
     if (btnIniciar) {
@@ -208,6 +214,28 @@
             });
             return Promise.all(pendientes);
         }
+        // Fase 5: lo consume assets/reposicion_embebido.js antes de cambiar
+        // de pestaña/cerrar/navegar afuera del iframe del POS.
+        if (window.REPO_EMBEBIDO) window.REPO_FLUSH = flushPendientesPrep;
+
+        // Si se cierra la pestaña (o, embebido, el iframe se destruye por un
+        // cambio de pestaña que no pasó por el flush de arriba) con alguna
+        // cantidad recién tipeada que el debounce de 600ms todavía no
+        // alcanzó a guardar, un último intento con sendBeacon -- mismo
+        // criterio ya probado para la observación de recepción más abajo.
+        window.addEventListener('pagehide', function () {
+            if (!navigator.sendBeacon) return;
+            Object.keys(timersPrep).forEach(function (itemId) {
+                var input = document.querySelector('#tablaPreparacionBody tr[data-item-id="' + itemId + '"] .repo-prep-cantidad');
+                if (!input) return;
+                var cantidad = parseFloat((input.value || '0').replace(',', '.'));
+                if (isNaN(cantidad) || cantidad < 0) return;
+                var cuerpo = JSON.stringify({
+                    _token: datos.csrfToken, item_id: itemId, cantidad: cantidad, cantidad_base: input.dataset.base
+                });
+                navigator.sendBeacon('reposicion_api.php?accion=cantidad_enviada', new Blob([cuerpo], { type: 'application/json' }));
+            });
+        });
 
         var confFondo = $('confEnvioFondo'), confModal = $('confEnvioModal'), confError = $('confEnvioError');
         $('btnAbrirConfirmarEnvio') && $('btnAbrirConfirmarEnvio').addEventListener('click', function () {
@@ -218,7 +246,7 @@
                 confFondo.hidden = false; confModal.hidden = false;
             });
         });
-        function cerrarConfEnvio() { confFondo.hidden = true; confModal.hidden = true; }
+        cerrarConfEnvio = function () { confFondo.hidden = true; confModal.hidden = true; };
         $('btnCancelarConfirmarEnvio') && $('btnCancelarConfirmarEnvio').addEventListener('click', cerrarConfEnvio);
         confFondo && confFondo.addEventListener('click', cerrarConfEnvio);
         $('btnConfirmarEnvioDef') && $('btnConfirmarEnvioDef').addEventListener('click', function () {
@@ -305,6 +333,20 @@
                 .catch(function (e) { mostrarEn('recGuardado', e.message, true); });
         }
         window.addEventListener('pagehide', function () {
+            if (navigator.sendBeacon) {
+                // Mismo criterio que la observación: cantidades recibidas
+                // recién tipeadas que el debounce todavía no guardó.
+                Object.keys(timersRec).forEach(function (itemId) {
+                    var input = document.querySelector('#tablaRecepcionBody tr[data-item-id="' + itemId + '"] .repo-rec-cantidad');
+                    if (!input) return;
+                    var cantidad = parseFloat((input.value || '0').replace(',', '.'));
+                    if (isNaN(cantidad) || cantidad < 0) return;
+                    var cuerpo = JSON.stringify({
+                        _token: datos.csrfToken, item_id: itemId, cantidad: cantidad, cantidad_base: input.dataset.base
+                    });
+                    navigator.sendBeacon('reposicion_api.php?accion=cantidad_recibida', new Blob([cuerpo], { type: 'application/json' }));
+                });
+            }
             if (!obsPendiente || !obsInput || !navigator.sendBeacon) return;
             var cuerpo = JSON.stringify({ _token: datos.csrfToken, solicitud_id: solicitudId, texto: obsInput.value });
             navigator.sendBeacon('reposicion_api.php?accion=observacion_recepcion', new Blob([cuerpo], { type: 'application/json' }));
@@ -320,6 +362,8 @@
             pendientes.push(guardarObservacionRecAhora());
             return Promise.all(pendientes);
         }
+        // Fase 5: ver el mismo comentario en el bloque de preparación de arriba.
+        if (window.REPO_EMBEBIDO) window.REPO_FLUSH = flushPendientesRec;
 
         $('btnConfirmarRecepcion') && $('btnConfirmarRecepcion').addEventListener('click', function () {
             var btn = $('btnConfirmarRecepcion');
@@ -351,7 +395,7 @@
             corrError.hidden = true;
             corrFondo.hidden = false; corrModal.hidden = false;
         });
-        function cerrarCorregir() { corrFondo.hidden = true; corrModal.hidden = true; }
+        cerrarCorregir = function () { corrFondo.hidden = true; corrModal.hidden = true; };
         $('btnCerrarCorregir') && $('btnCerrarCorregir').addEventListener('click', cerrarCorregir);
         corrFondo && corrFondo.addEventListener('click', cerrarCorregir);
         $('btnConfirmarCorregir') && $('btnConfirmarCorregir').addEventListener('click', function () {
@@ -376,6 +420,29 @@
                     corrError.textContent = e.message;
                     corrError.hidden = false;
                 });
+        });
+    }
+
+    // ---------- Fase 5: embebido en el POS ----------
+    // Si no hay ninguna ventana secundaria propia abierta (Cancelar,
+    // Confirmar envío, Corrección excepcional), Escape le pide al POS que
+    // cierre el modal principal (ver assets/reposicion_embebido.js).
+    // stopImmediatePropagation() evita que ese puente también reaccione al
+    // mismo Escape cuando SÍ cerramos una ventana nuestra primero. Los
+    // nombres de variable existen siempre (declarados con var, aunque el
+    // bloque que las asigna no haya corrido) gracias al hoisting de JS.
+    if (window.REPO_EMBEBIDO) {
+        document.addEventListener('keydown', function (e) {
+            if (e.key !== 'Escape') return;
+            if (typeof cancelModal !== 'undefined' && cancelModal && !cancelModal.hidden) {
+                e.preventDefault(); e.stopImmediatePropagation(); cerrarCancelar(); return;
+            }
+            if (typeof confModal !== 'undefined' && confModal && !confModal.hidden) {
+                e.preventDefault(); e.stopImmediatePropagation(); cerrarConfEnvio(); return;
+            }
+            if (typeof corrModal !== 'undefined' && corrModal && !corrModal.hidden) {
+                e.preventDefault(); e.stopImmediatePropagation(); cerrarCorregir(); return;
+            }
         });
     }
 })();

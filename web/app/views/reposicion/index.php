@@ -82,14 +82,35 @@ $TABS_TIT = [
     'todas'      => 'Todas las solicitudes',
 ];
 
-/** Arma la URL de una pestaña/filtro conservando negocio_id (y opcionalmente los filtros ya puestos). */
-$urlTab = function (string $t) use ($negocioId) {
-    return 'reposicion.php?' . http_build_query(['negocio_id' => $negocioId, 'tab' => $t]);
+/** Arma la URL de una pestaña/filtro conservando negocio_id (y opcionalmente los filtros ya puestos).
+ *  Embebido (Fase 5): el negocio_id nunca se manda -- el servidor lo deriva
+ *  siempre de la caja abierta (ver ReposicionController::index()) -- y se
+ *  preserva &embebido=1 para que el enlace se siga abriendo sin el layout
+ *  de administración. */
+$urlTab = function (string $t) use ($negocioId, $embebido) {
+    $q = $embebido ? ['tab' => $t, 'embebido' => '1'] : ['negocio_id' => $negocioId, 'tab' => $t];
+    return 'reposicion.php?' . http_build_query($q);
 };
 ?>
+<?php if ($embebido): ?>
+<!doctype html>
+<html lang="es">
+<head>
+    <meta charset="utf-8">
+    <title>Reposición de productos</title>
+    <?php $cssV = @filemtime(__DIR__ . '/../../../assets/estilo.css') ?: time(); ?>
+    <link rel="stylesheet" href="assets/estilo.css?v=<?= $cssV ?>">
+    <?php $temaCssV = @filemtime(__DIR__ . '/../../../assets/pos-temas.css') ?: time(); ?>
+    <link rel="stylesheet" href="assets/pos-temas.css?v=<?= $temaCssV ?>">
+</head>
+<body data-tema="<?= e($temaPos) ?>" class="repo-embebido">
+    <script>window.REPO_EMBEBIDO = true;</script>
+<?php else: ?>
 <?php cabecera_dashboard($usuario, 'reposicion', 'Reposición de productos'); ?>
+<?php endif; ?>
 
     <div class="contenido">
+        <?php if (!$embebido): ?>
         <div class="cab-modulo modulo-turquesa">
             <div class="cab-modulo-tit">
                 <span class="modulo-badge"><?= icono('reposicion') ?></span>
@@ -116,11 +137,13 @@ $urlTab = function (string $t) use ($negocioId) {
                 <?php endif; ?>
             </div>
         </div>
+        <?php endif; ?>
 
         <?php if (!$negocioId): ?>
             <div class="panel"><p class="vacio">No tienes ningún negocio asignado todavía.</p></div>
         <?php else: ?>
 
+        <?php if (!$embebido): ?>
         <!-- ================= Contadores por estado ================= -->
         <div class="ingresos-stats stats-compactas repo-contadores">
             <a class="stat-card rp-pendiente" href="<?= e($urlTab('todas')) ?>&estado=pendiente">
@@ -141,12 +164,15 @@ $urlTab = function (string $t) use ($negocioId) {
             </a>
         </div>
 
-        <!-- ================= Pestañas ================= -->
+        <!-- ================= Pestañas =================
+             Embebido: las pestañas ya las da el modal del POS (ver
+             app/views/pos/index.php) -- no se duplican acá. -->
         <nav class="repo-tabs">
             <?php foreach ($TABS_TIT as $t => $titulo): ?>
                 <a class="repo-tab <?= $tab === $t ? 'activo' : '' ?>" href="<?= e($urlTab($t)) ?>"><?= e($titulo) ?></a>
             <?php endforeach; ?>
         </nav>
+        <?php endif; ?>
 
         <?php if ($tab === 'actual'): ?>
             <!-- ================= Pedido actual (borrador compartido) ================= -->
@@ -279,8 +305,10 @@ $urlTab = function (string $t) use ($negocioId) {
                     'csrfToken' => $csrfToken,
                     'nProductos' => (int)$resumenBorrador['n_productos'],
                     'etiquetasUnidad' => Reposicion::ETIQUETAS_UNIDAD,
+                    'embebido' => $embebido,
                 ], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP) ?></script>
                 <script src="assets/reposicion.js"></script>
+                <?php if ($embebido): ?><script src="assets/reposicion_embebido.js"></script><?php endif; ?>
             <?php endif; ?>
 
         <?php else: ?>
@@ -293,7 +321,11 @@ $urlTab = function (string $t) use ($negocioId) {
                     <span class="chevron"><?= icono('chevron') ?></span>
                 </button>
                 <form method="get" class="filtros">
-                    <input type="hidden" name="negocio_id" value="<?= $negocioId ?>">
+                    <?php if ($embebido): ?>
+                        <input type="hidden" name="embebido" value="1">
+                    <?php else: ?>
+                        <input type="hidden" name="negocio_id" value="<?= $negocioId ?>">
+                    <?php endif; ?>
                     <input type="hidden" name="tab" value="<?= e($tab) ?>">
                     <div class="campo" style="flex:1 1 220px">
                         <label>Folio o producto</label>
@@ -382,7 +414,7 @@ $urlTab = function (string $t) use ($negocioId) {
                                     <td><?= rp_badge($s['estado']) ?></td>
                                     <td>
                                         <a class="btn sm gris"
-                                           href="reposicion_solicitud.php?id=<?= (int)$s['id'] ?>&negocio_id=<?= $negocioId ?>&tab=<?= e($tab) ?>">Ver</a>
+                                           href="reposicion_solicitud.php?id=<?= (int)$s['id'] ?>&<?= $embebido ? 'embebido=1' : 'negocio_id=' . $negocioId ?>&tab=<?= e($tab) ?>">Ver</a>
                                     </td>
                                 </tr>
                             <?php endforeach; ?>
@@ -396,7 +428,9 @@ $urlTab = function (string $t) use ($negocioId) {
                 <div class="paginacion">
                     <?php
                     $pBase = $_GET; unset($pBase['p']);
-                    $urlPagina = fn(int $n) => 'reposicion.php?' . http_build_query(['negocio_id' => $negocioId] + $pBase + ['p' => $n]);
+                    $urlPagina = fn(int $n) => 'reposicion.php?' . http_build_query(
+                        ($embebido ? ['embebido' => '1'] : ['negocio_id' => $negocioId]) + $pBase + ['p' => $n]
+                    );
                     ?>
                     <?php if ($pagina > 1): ?>
                         <a class="btn gris sm" href="<?= e($urlPagina($pagina - 1)) ?>">← Anteriores</a>
@@ -407,8 +441,14 @@ $urlTab = function (string $t) use ($negocioId) {
                     <?php endif; ?>
                 </div>
             <?php endif; ?>
+            <?php if ($embebido): ?><script src="assets/reposicion_embebido.js"></script><?php endif; ?>
         <?php endif; ?>
 
         <?php endif; ?>
     </div>
+    <?php if ($embebido): ?>
+</body>
+</html>
+    <?php else: ?>
     <?php pie_dashboard(); ?>
+    <?php endif; ?>

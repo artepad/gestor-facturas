@@ -57,6 +57,12 @@
   --pos-fw-base: 400;
   --pos-focus-width: 2px;
   --pos-focus-color: #1565c0;
+
+  /* Turquesa de marca (Reposición de productos): mismo valor que ya usaba
+     assets/estilo.css directamente. Variable propia para que el módulo
+     embebido en el POS (Fase 5) se adapte por tema sin tocar su estética
+     fuera del POS (ver más abajo, Oscuro). */
+  --pos-turquesa: #0d9488;
 }
 
 /* ===== Tema Oscuro — diseño completo (Etapa 2).
@@ -136,6 +142,10 @@ body[data-tema="oscuro"] {
   --pos-dif-sobra: #e8a862;
 
   --pos-focus-color: #6cb2f4;
+
+  /* Mismo tono que --pos-medio-transferencia (ya vetado para fondo oscuro):
+     el turquesa de marca de Reposición de productos usado como texto. */
+  --pos-turquesa: #3ec8bd;
 }
 
 /* ===== Tema Alta visibilidad — rediseño a pedido del dueño.
@@ -651,6 +661,28 @@ body[data-tema="alta_visibilidad"] .tabla-caja th { font-size: 12.5px; }
 body[data-tema="alta_visibilidad"] .tabla-caja td { font-size: 16px; }
 body[data-tema="alta_visibilidad"] .tabla-caja input { font-size: 16px; padding: 8px 10px; }
 body[data-tema="alta_visibilidad"] .tabla-caja .fila-total .total-val { font-size: 17px; }
+
+/* ---------- Reposición de productos embebida en el POS (Fase 5) ----------
+   th/td/.campo/.btn/.panel genéricos ya quedan cubiertos por las reglas de
+   arriba (Módulo Caja) -- acá solo lo propio del módulo que no pasa por esas
+   clases genéricas. */
+body[data-tema="alta_visibilidad"] .badge-reposicion { font-size: 13px; padding: 4px 12px; }
+body[data-tema="alta_visibilidad"] .repo-cant-input { font-size: 15px; padding: 7px 9px; }
+body[data-tema="alta_visibilidad"] .repo-cant-unidad { font-size: 13px; }
+body[data-tema="alta_visibilidad"] .repo-check-col input[type="checkbox"],
+body[data-tema="alta_visibilidad"] .repo-prep-check { width: 24px; height: 24px; }
+body[data-tema="alta_visibilidad"] .repo-corregir { width: 28px; height: 28px; }
+body[data-tema="alta_visibilidad"] .repo-corregir .ic { width: 17px; height: 17px; }
+body[data-tema="alta_visibilidad"] .repo-progreso-barra { height: 13px; }
+body[data-tema="alta_visibilidad"] .repo-progreso-txt { font-size: 14.5px; }
+body[data-tema="alta_visibilidad"] .repo-dato-grid .repo-dato-label { font-size: 13px; }
+body[data-tema="alta_visibilidad"] .repo-dato-grid .repo-dato-valor { font-size: 16px; }
+body[data-tema="alta_visibilidad"] .repo-guardado { font-size: 14px; }
+/* Ventana del POS que aloja el iframe (pos/index.php) -- lo propio del
+   módulo embebido (tablas/campos/botones) ya hereda lo de arriba porque el
+   iframe carga el mismo estilo.css + pos-temas.css con este mismo data-tema. */
+body[data-tema="alta_visibilidad"] .repo-modal-cab h2 { font-size: 23px; }
+body[data-tema="alta_visibilidad"] .repo-modal-tab { font-size: 15.5px; padding: 11px 15px; }
 body[data-tema="alta_visibilidad"] .caja-total-label { font-size: 13px; }
 body[data-tema="alta_visibilidad"] .caja-total-valor { font-size: 36px; }
 body[data-tema="alta_visibilidad"] .contador-en-cierre .caja-total-valor { font-size: 26px; }

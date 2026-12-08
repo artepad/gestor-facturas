@@ -2385,6 +2385,39 @@ th.col-num { text-align: right; }
   .ventasdia-acciones .btn { white-space: normal; font-size: 13px; padding: 8px 8px; }
 }
 
+/* ===== Reposición de productos embebida en el POS (Fase 5) =====
+   Mismo tamaño/estructura que .pos-modal-ventasdia (la ventana más grande
+   que ya existía): cabecera fija + pestañas propias del modal (el iframe
+   embebido no las repite, ver ReposicionController/reposicion/index.php) +
+   el iframe ocupando todo el espacio restante. */
+.pos-modal-reposicion {
+  width: min(1017px, 86vw); height: min(640px, 86vh);
+  display: flex; flex-direction: column; overflow: hidden; padding: 18px 22px 16px;
+}
+.repo-modal-cab { flex: none; display: flex; align-items: center; margin-bottom: 4px; }
+.pos-modal-reposicion .repo-modal-cab h2 { margin: 0; font-size: 21px;
+  display: flex; align-items: center; gap: 10px; }
+.pos-modal-reposicion .repo-modal-cab h2 .ic { width: 22px; height: 22px; flex: none; }
+.repo-modal-tabs { flex: none; display: flex; gap: 6px; margin: 10px 0 14px;
+  border-bottom: 1px solid var(--borde); }
+.repo-modal-tab { font: inherit; font-size: 14px; font-weight: 600; color: var(--texto-sec);
+  background: none; border: none; border-bottom: 3px solid transparent;
+  padding: 9px 14px; cursor: pointer; }
+.repo-modal-tab:hover { color: var(--texto); }
+.repo-modal-tab.activo { color: var(--pos-turquesa, #0d9488); border-bottom-color: var(--pos-turquesa, #0d9488); }
+.repo-modal-cuerpo { flex: 1; min-height: 0; border: 1px solid var(--borde); border-radius: 10px; overflow: hidden; }
+.repo-modal-cuerpo iframe { width: 100%; height: 100%; border: none; display: block; background: #fff; }
+.pos-modal-reposicion .pos-modal-btns { flex: none; margin-top: 12px; justify-content: flex-end; }
+
+@media (max-height: 720px) {
+  .pos-modal-reposicion { padding: 14px 22px 12px; }
+}
+@media (max-width: 700px) {
+  .pos-modal-reposicion { width: 96vw; height: min(700px, 94vh); padding: 14px 12px 12px; }
+  .repo-modal-tabs { overflow-x: auto; }
+  .repo-modal-tab { padding: 8px 10px; white-space: nowrap; }
+}
+
 /* ===== App instalable / estado de conexion (Etapa 3A) ===== */
 /* Aviso rojo en la barra superior cuando se cae internet */
 .pos-conexion { background: #a93226; color: #fff; border-radius: 7px;
@@ -2789,22 +2822,22 @@ a.stat-card:hover { box-shadow: 0 4px 14px rgba(0,0,0,.09); transform: translate
   font-size: 14px; font-weight: 600; color: var(--texto-sec); text-decoration: none;
   border-bottom: 3px solid transparent; margin-bottom: -2px; }
 .repo-tab:hover { color: var(--texto); }
-.repo-tab.activo { color: #0d9488; border-bottom-color: #0d9488; }
-.repo-tab-contador { background: #eceef1; color: var(--texto-sec); font-size: 11.5px;
+.repo-tab.activo { color: var(--pos-turquesa, #0d9488); border-bottom-color: var(--pos-turquesa, #0d9488); }
+.repo-tab-contador { background: var(--pos-surface-2, #eceef1); color: var(--texto-sec); font-size: 11.5px;
   font-weight: 700; padding: 1px 8px; border-radius: 999px; }
-.repo-tab.activo .repo-tab-contador { background: #0d9488; color: #fff; }
+.repo-tab.activo .repo-tab-contador { background: var(--pos-turquesa, #0d9488); color: #fff; }
 
 /* Badges de estado de una solicitud — un color por estado, reusado en el
    listado y en el detalle. Base visual igual a .badge-carga (pastilla),
    con su propia clase para no acoplar este módulo a Productos. */
 .badge-reposicion { display: inline-block; font-size: 11.5px; font-weight: 700;
   padding: 3px 10px; border-radius: 999px; white-space: nowrap; }
-.badge-reposicion.b-borrador       { background: #eceef1; color: #5f6b7a; }
-.badge-reposicion.b-pendiente      { background: #fff4e5; color: #b9690e; }
-.badge-reposicion.b-en_preparacion { background: #dbe9fb; color: #0d3d73; }
-.badge-reposicion.b-enviado        { background: #ecdcf5; color: #5a2a7a; }
-.badge-reposicion.b-recibido       { background: #e8f8ef; color: #1e7e44; }
-.badge-reposicion.b-cancelada      { background: #fdecea; color: var(--rojo); }
+.badge-reposicion.b-borrador       { background: var(--pos-surface-2, #eceef1); color: #5f6b7a; }
+.badge-reposicion.b-pendiente      { background: var(--pos-pat-naranjo-bg, #fff4e5); color: var(--pos-pat-naranjo-fg, #b9690e); }
+.badge-reposicion.b-en_preparacion { background: var(--pos-pat-azul-bg, #dbe9fb); color: var(--pos-pat-azul-fg, #0d3d73); }
+.badge-reposicion.b-enviado        { background: var(--pos-pat-morado-bg, #ecdcf5); color: var(--pos-pat-morado-fg, #5a2a7a); }
+.badge-reposicion.b-recibido       { background: var(--pos-pat-verde-bg, #e8f8ef); color: var(--pos-pat-verde-fg, #1e7e44); }
+.badge-reposicion.b-cancelada      { background: var(--pos-pat-rojo-bg, #fdecea); color: var(--pos-pat-rojo-fg, var(--rojo)); }
 
 /* Tarjetas de contador por estado (cabecera del módulo): mismo .stat-card
    genérico de Inventario/Ingresos, con un acento de color propio por
@@ -2832,7 +2865,7 @@ a.stat-card:hover { box-shadow: 0 4px 14px rgba(0,0,0,.09); transform: translate
 .repo-armar-cab .repo-flujo { margin: 0; }
 /* Indicador discreto de guardado automático: texto que aparece y se borra
    solo (mostrarGuardado() en reposicion.js), sin ocupar espacio fijo. */
-.repo-guardado { font-size: 12.5px; color: #1e7e44; min-height: 16px; }
+.repo-guardado { font-size: 12.5px; color: var(--pos-verde, #1e7e44); min-height: 16px; }
 .repo-guardado.error { color: var(--rojo); font-weight: 600; }
 
 /* Buscador/escáner: mismo lenguaje visual que .combo-proveedor (Compras),
@@ -2842,13 +2875,13 @@ a.stat-card:hover { box-shadow: 0 4px 14px rgba(0,0,0,.09); transform: translate
 .repo-buscador { position: relative; flex: 1 1 auto; margin: 0; }
 .repo-buscador input { width: 100%; font-size: 15px; padding: 10px 12px; }
 .repo-buscador-lista { position: absolute; top: calc(100% + 4px); left: 0; right: 0; z-index: 30;
-  background: #fff; border: 1px solid var(--borde); border-radius: 8px;
+  background: var(--pos-surface, #fff); border: 1px solid var(--borde); border-radius: 8px;
   box-shadow: 0 8px 20px rgba(0,0,0,.12); max-height: 280px; overflow-y: auto; }
 .repo-buscador-opcion { display: flex; justify-content: space-between; gap: 12px; width: 100%;
   text-align: left; padding: 9px 14px; font-size: 13.5px; background: none; border: none;
-  cursor: pointer; border-bottom: 1px solid var(--borde); }
+  cursor: pointer; border-bottom: 1px solid var(--borde); color: inherit; }
 .repo-buscador-opcion:last-child { border-bottom: none; }
-.repo-buscador-opcion:hover, .repo-buscador-opcion.sel { background: #dbeafe; }
+.repo-buscador-opcion:hover, .repo-buscador-opcion.sel { background: var(--pos-pat-azul-bg, #dbeafe); }
 .repo-buscador-opcion .rb-cod { color: var(--texto-sec); white-space: nowrap; }
 .repo-buscador-opcion .rb-sin-codigo { color: var(--texto-tenue); white-space: nowrap; font-style: italic; }
 
@@ -2891,8 +2924,8 @@ a.stat-card:hover { box-shadow: 0 4px 14px rgba(0,0,0,.09); transform: translate
 /* Barra de progreso de revisión -- mismo recipe visual que .cat-barra/.cat-relleno. */
 .repo-progreso { margin: 4px 0 16px; }
 .repo-progreso-txt { display: block; font-size: 13px; color: var(--texto-sec); font-weight: 600; margin-bottom: 6px; }
-.repo-progreso-barra { background: #f0f1f4; border-radius: 6px; height: 10px; overflow: hidden; }
-.repo-progreso-relleno { display: block; height: 100%; background: #0d9488; border-radius: 6px; transition: width .25s ease; }
+.repo-progreso-barra { background: var(--pos-surface-2, #f0f1f4); border-radius: 6px; height: 10px; overflow: hidden; }
+.repo-progreso-relleno { display: block; height: 100%; background: var(--pos-turquesa, #0d9488); border-radius: 6px; transition: width .25s ease; }
 
 /* Casillero "revisado" de la checklist de preparación. */
 .repo-check-col { width: 40px; text-align: center; }
@@ -2904,14 +2937,14 @@ a.stat-card:hover { box-shadow: 0 4px 14px rgba(0,0,0,.09); transform: translate
    su propio fondo encima, que taparía el de la fila si solo coloreáramos
    el <tr> -- misma especificidad (tr + clase + td), pero declarada después
    en la hoja, así que gana en el empate. */
-tr.repo-fila-completo, tr.repo-fila-completo td         { background: #eafaf0; }
-tr.repo-fila-parcial, tr.repo-fila-parcial td           { background: #fff8e8; }
-tr.repo-fila-sin-disp, tr.repo-fila-sin-disp td         { background: #fdecea; }
-tr.repo-fila-diferencia, tr.repo-fila-diferencia td     { background: #fff8e8; }
+tr.repo-fila-completo, tr.repo-fila-completo td         { background: var(--pos-pat-verde-bg, #eafaf0); }
+tr.repo-fila-parcial, tr.repo-fila-parcial td           { background: var(--pos-pat-amarillo-bg, #fff8e8); }
+tr.repo-fila-sin-disp, tr.repo-fila-sin-disp td         { background: var(--pos-pat-rojo-bg, #fdecea); }
+tr.repo-fila-diferencia, tr.repo-fila-diferencia td     { background: var(--pos-pat-amarillo-bg, #fff8e8); }
 
 /* Botón pequeño "corrección excepcional" (admin), junto al valor ya fijado. */
 .repo-corregir { display: inline-flex; align-items: center; justify-content: center;
   width: 22px; height: 22px; padding: 0; margin-left: 4px; border: none; background: transparent;
   color: var(--texto-tenue); cursor: pointer; border-radius: 5px; vertical-align: middle; }
-.repo-corregir:hover { background: #eef1f6; color: var(--texto); }
+.repo-corregir:hover { background: var(--pos-surface-2, #eef1f6); color: var(--texto); }
 .repo-corregir .ic { width: 14px; height: 14px; }

@@ -142,12 +142,18 @@
         }
     }
 
+    // Fase 5: última promesa de guardado de cantidad en vuelo (blur guarda
+    // de inmediato, sin debounce) -- la usa window.REPO_FLUSH más abajo para
+    // no destruir el iframe del POS con un blur() recién disparado todavía
+    // sin confirmar por el servidor.
+    var ultimoGuardadoCantidad = null;
+
     function enlazarFila(tr) {
         var input = tr.querySelector('.repo-cant-input');
         input.addEventListener('keydown', function (e) {
             if (e.key === 'Enter') { e.preventDefault(); input.blur(); }
         });
-        input.addEventListener('blur', function () { guardarCantidad(tr, input); });
+        input.addEventListener('blur', function () { ultimoGuardadoCantidad = guardarCantidad(tr, input); });
         tr.querySelector('.repo-btn-eliminar').addEventListener('click', function () { eliminarFila(tr); });
     }
 
@@ -165,7 +171,7 @@
             return;
         }
         if (nueva === parseFloat(base)) return; // no cambió nada, no hay nada que guardar
-        api('cantidad', { item_id: tr.dataset.itemId, cantidad: nueva, cantidad_base: base })
+        return api('cantidad', { item_id: tr.dataset.itemId, cantidad: nueva, cantidad_base: base })
             .then(function (j) {
                 actualizarFila(tr, j.item);
                 pintarResumen(j.resumen);
@@ -407,4 +413,29 @@
                 cerrarEnvio();
             });
     });
+
+    // ---------- Fase 5: embebido en el POS ----------
+    // window.REPO_FLUSH lo consume assets/reposicion_embebido.js (puente con
+    // la ventana del POS) antes de cambiar de pestaña, cerrar o navegar
+    // afuera del iframe: fuerza el guardado de cualquier cambio pendiente
+    // (cantidad recién tipeada sin perder el foco todavía, observación con
+    // el debounce sin correr) y recién ahí resuelve.
+    if (window.REPO_EMBEBIDO) {
+        window.REPO_FLUSH = function () {
+            var activo = document.activeElement;
+            if (activo && activo.classList && activo.classList.contains('repo-cant-input')) {
+                activo.blur(); // dispara guardarCantidad() vía el listener de blur de más arriba
+            }
+            return Promise.all([ultimoGuardadoCantidad || Promise.resolve(), guardarObservacionAhora()]).then(function () {});
+        };
+        // Si no hay ninguna ventana secundaria propia abierta, Escape le pide
+        // al POS que cierre el modal principal (ver assets/reposicion_embebido.js).
+        // stopImmediatePropagation() evita que ese puente también reaccione
+        // al mismo Escape cuando SÍ cerramos una ventana nuestra primero.
+        document.addEventListener('keydown', function (e) {
+            if (e.key !== 'Escape') return;
+            if (scModal && !scModal.hidden) { e.preventDefault(); e.stopImmediatePropagation(); cerrarSinCodigo(); return; }
+            if (modal && !modal.hidden) { e.preventDefault(); e.stopImmediatePropagation(); cerrarEnvio(); return; }
+        });
+    }
 })();

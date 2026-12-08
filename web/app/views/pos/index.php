@@ -85,8 +85,9 @@ $rutaWeb = dirname(__DIR__, 3);
                     <button type="button" class="menu-item" id="btnBloquear"><?= icono('candado') ?> Bloquear</button>
                 <?php endif; ?>
                 <button type="button" class="menu-item" id="btnTemas"><?= icono('tema') ?> Temas</button>
+                <button type="button" class="menu-item" id="btnReposicion"><?= icono('reposicion') ?> Reposición</button>
                 <a class="menu-item" id="btnIrCaja" href="caja.php"><?= icono('caja') ?> Caja</a>
-                <a class="menu-item" href="home.php"><?= icono('salir') ?> Salir</a>
+                <a class="menu-item" id="btnSalir" href="home.php"><?= icono('salir') ?> Salir</a>
             </div>
         </details>
     </div>
@@ -501,6 +502,29 @@ $rutaWeb = dirname(__DIR__, 3);
     <div class="pos-modal-btns pos-modal-btns-centrado">
         <button type="button" class="btn verde" id="btnTemaGuardar">Guardar</button>
         <button type="button" class="btn gris" data-cerrar>Cancelar (Esc)</button>
+    </div>
+</section>
+
+<!-- Reposición de productos entre sucursales (Fase 5): la misma pantalla de
+     reposicion.php/reposicion_solicitud.php, en "modo embebido" dentro de un
+     iframe -- cero HTML/JS propio para el pedido/preparación/envío/recepción,
+     reutiliza 100% esa lógica (ver app/Controllers/ReposicionController.php
+     y assets/reposicion_embebido.js). Las pestañas son del MODAL, no se
+     repiten dentro del iframe (ver "embebido" en reposicion/index.php). -->
+<section class="pos-modal pos-modal-reposicion" id="modalReposicion" hidden aria-label="Reposición de productos">
+    <div class="repo-modal-cab">
+        <h2><?= icono('reposicion') ?> Reposición de productos</h2>
+    </div>
+    <div class="repo-modal-tabs" id="repoModalTabs">
+        <button type="button" class="repo-modal-tab activo" data-tab="actual">Pedido actual</button>
+        <button type="button" class="repo-modal-tab" data-tab="recibidas">Solicitudes recibidas</button>
+        <button type="button" class="repo-modal-tab" data-tab="realizadas">Solicitudes realizadas</button>
+    </div>
+    <div class="repo-modal-cuerpo">
+        <iframe id="repoFrame" title="Reposición de productos"></iframe>
+    </div>
+    <div class="pos-modal-btns">
+        <button type="button" class="btn gris" data-cerrar>Cerrar (Esc)</button>
     </div>
 </section>
 
@@ -1600,6 +1624,11 @@ function cerrarModal() {
     if (modalActivo === 'modalTemas' && !temaGuardadoEnModal) {
         aplicarTema(temaAlAbrirSelector);
     }
+    // Reposición: el iframe sigue vivo oculto (ver abrirReposicion()), así
+    // que esto no necesita esperar -- es solo una garantía extra de que
+    // cualquier cambio a medio escribir se mande a guardar ya mismo, en vez
+    // de depender únicamente del debounce que ya corre adentro del iframe.
+    if (modalActivo === 'modalReposicion') repoFlush();
     $(modalActivo).hidden = true;
     $('modalFondo').hidden = true;
     modalActivo = null;
@@ -1758,6 +1787,136 @@ function iniciarTema() {
         if (navigator.onLine) reintentarTemaPendiente();
     }).catch(function () { /* el POS sigue con lo que ya haya en el body */ });
 }
+
+// ---------- Reposición de productos (Fase 5: embebida en el POS) ----------
+// El iframe se crea sin "src" hasta el primer "Reposición" del menú y, desde
+// ahí, se deja VIVO (oculto, nunca se destruye) para que un guardado
+// automático en curso dentro de él (ver reposicion.js/reposicion_detalle.js)
+// nunca se interrumpa solo por cerrar esta ventana -- el pedido del dueño
+// era justamente que cerrar la ventana no pueda perder nada. Cambiar de
+// pestaña SÍ cambia el "src" (es otra página), así que antes de hacerlo se
+// pide un guardado y se espera su resultado (ver repoFlush()).
+var repoFrame = null;
+var repoTabActual = 'actual';
+var REPO_TABS_URL = {
+    actual: 'reposicion.php?embebido=1&tab=actual',
+    recibidas: 'reposicion.php?embebido=1&tab=recibidas',
+    realizadas: 'reposicion.php?embebido=1&tab=realizadas'
+};
+
+/**
+ * Pide a la página embebida que guarde cualquier cambio pendiente (debounce
+ * de cantidad/observación todavía sin confirmar) y espera su respuesta antes
+ * de seguir. Mismo origen siempre (el iframe apunta a este mismo sitio), así
+ * que se valida origin + source en el mensaje de vuelta. Nunca deja
+ * esperando para siempre: si el iframe no existe, no respondió a tiempo, o
+ * nunca llegó a cargar nada, se resuelve igual.
+ */
+function repoFlush(timeoutMs) {
+    if (!repoFrame || !repoFrame.contentWindow || !repoFrame.src) return Promise.resolve({ ok: true });
+    return new Promise(function (resolve) {
+        var listo = false;
+        function listener(e) {
+            if (e.origin !== window.location.origin || e.source !== repoFrame.contentWindow) return;
+            if (!e.data || e.data.tipo !== 'reposicion-flush-resultado') return;
+            listo = true;
+            window.removeEventListener('message', listener);
+            resolve(e.data);
+        }
+        window.addEventListener('message', listener);
+        repoFrame.contentWindow.postMessage({ tipo: 'reposicion-flush' }, window.location.origin);
+        setTimeout(function () {
+            if (listo) return;
+            window.removeEventListener('message', listener);
+            resolve({ ok: false, error: 'No se pudo confirmar el guardado a tiempo.' });
+        }, timeoutMs || 4000);
+    });
+}
+
+function pintarRepoTabs() {
+    Array.prototype.forEach.call(document.querySelectorAll('#repoModalTabs .repo-modal-tab'), function (b) {
+        b.classList.toggle('activo', b.dataset.tab === repoTabActual);
+    });
+}
+
+function abrirReposicion() {
+    if (!repoFrame) repoFrame = $('repoFrame');
+    abrirModal('modalReposicion', null);
+    // El código de barras es compartido con la venta: si #codigo se queda
+    // con el foco (lo tiene casi siempre, ver autofocus), un escaneo dentro
+    // de Reposición terminaría agregándose también al carrito. abrirModal()
+    // no lo saca por su cuenta (solo mueve el foco cuando se le pasa un
+    // "foco"; acá el campo útil vive adentro del iframe y se enfoca solo al
+    // cargar, ver el "load" de más abajo) -- así que se saca a mano.
+    $('codigo').blur();
+    if (!repoFrame.src) {
+        repoTabActual = 'actual';
+        pintarRepoTabs();
+        repoFrame.src = REPO_TABS_URL.actual;
+    } else {
+        // Ya se había abierto antes en esta sesión: refresca la pestaña que
+        // estaba viendo para traer cambios hechos desde el módulo
+        // independiente o desde otro equipo (sin perder nada propio todavía
+        // sin guardar -- se guarda primero, recién ahí se recarga).
+        repoFlush().then(function () {
+            if (repoFrame.contentWindow) repoFrame.contentWindow.location.reload();
+        });
+    }
+}
+
+function repoCambiarPestana(tab) {
+    if (tab === repoTabActual) return;
+    repoFlush().then(function (r) {
+        if (!r.ok) {
+            toast(r.error || 'No se pudo guardar un cambio pendiente. Intenta de nuevo.', true);
+            return;
+        }
+        repoTabActual = tab;
+        pintarRepoTabs();
+        repoFrame.src = REPO_TABS_URL[tab];
+    });
+}
+
+Array.prototype.forEach.call(document.querySelectorAll('#repoModalTabs .repo-modal-tab'), function (b) {
+    b.addEventListener('click', function () { repoCambiarPestana(b.dataset.tab); });
+});
+$('btnReposicion').addEventListener('click', abrirReposicion);
+$('repoFrame').addEventListener('load', function () {
+    // Mismo criterio que abrirModal(foco): el foco va al primer campo útil de
+    // la pantalla embebida -- nunca se queda en el código de barras del POS
+    // mientras este modal está abierto (ver también el blur en abrirModal()).
+    try {
+        var doc = repoFrame.contentDocument;
+        var campo = doc && (doc.getElementById('repoBuscarQ') || doc.querySelector('input,button'));
+        if (campo) campo.focus();
+    } catch (e) { /* no debería pasar: siempre mismo origen */ }
+});
+
+// El iframe pide cerrar el modal cuando Escape no cerró antes una ventana
+// secundaria PROPIA suya (ver reposicion.js/reposicion_detalle.js/
+// reposicion_embebido.js) -- un Escape con el foco adentro del iframe nunca
+// llega al manejador de teclado de esta página, por eso hace falta este
+// puente.
+window.addEventListener('message', function (e) {
+    if (e.origin !== window.location.origin || !repoFrame || e.source !== repoFrame.contentWindow) return;
+    if (e.data && e.data.tipo === 'reposicion-cerrar' && modalActivo === 'modalReposicion') {
+        cerrarModal();
+    }
+});
+
+/** Guarda lo pendiente de Reposición (si se llegó a abrir) antes de dejar esta página. */
+function repoFlushAntesDeSalir(href) {
+    if (!repoFrame || !repoFrame.src) { window.location.href = href; return; }
+    repoFlush(2500).finally(function () { window.location.href = href; });
+}
+Array.prototype.forEach.call([$('btnIrCaja'), $('btnSalir'), document.querySelector('.pos-aviso-larga')], function (a) {
+    if (!a) return;
+    a.addEventListener('click', function (e) {
+        if (!repoFrame || !repoFrame.src) return;   // nunca se abrió: nada que guardar
+        e.preventDefault();
+        repoFlushAntesDeSalir(a.href);
+    });
+});
 
 // ---------- Cobrar ----------
 function abrirCobrar() {

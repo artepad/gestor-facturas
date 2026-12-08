@@ -81,7 +81,9 @@ if (!function_exists('repo_fila_recepcion')) {
     }
 }
 
-$volver = 'reposicion.php?' . http_build_query(['negocio_id' => $negocioVolver, 'tab' => $tabVolver]);
+$volver = 'reposicion.php?' . http_build_query(
+    $embebido ? ['embebido' => '1', 'tab' => $tabVolver] : ['negocio_id' => $negocioVolver, 'tab' => $tabVolver]
+);
 
 // Fase 4: estados que dan paso a una tabla EDITABLE en vez de la de solo
 // lectura (ver comentario de permisos en ReposicionApiController — el
@@ -91,7 +93,22 @@ $recEditable = $solicitud['estado'] === 'enviado' && $puedeSolicitante;
 $resumenPrep = $prepEditable ? Reposicion::resumenPreparacion((int)$solicitud['id']) : null;
 $mostrarScript = !in_array($solicitud['estado'], ['borrador', 'cancelada'], true);
 ?>
+<?php if ($embebido): ?>
+<!doctype html>
+<html lang="es">
+<head>
+    <meta charset="utf-8">
+    <title>Solicitud #<?= (int)$solicitud['id'] ?></title>
+    <?php $cssV = @filemtime(__DIR__ . '/../../../assets/estilo.css') ?: time(); ?>
+    <link rel="stylesheet" href="assets/estilo.css?v=<?= $cssV ?>">
+    <?php $temaCssV = @filemtime(__DIR__ . '/../../../assets/pos-temas.css') ?: time(); ?>
+    <link rel="stylesheet" href="assets/pos-temas.css?v=<?= $temaCssV ?>">
+</head>
+<body data-tema="<?= e($temaPos) ?>" class="repo-embebido">
+    <script>window.REPO_EMBEBIDO = true;</script>
+<?php else: ?>
 <?php cabecera_dashboard($usuario, 'reposicion', 'Solicitud #' . (int)$solicitud['id']); ?>
+<?php endif; ?>
 
     <div class="contenido">
         <div class="cab-modulo modulo-turquesa">
@@ -387,8 +404,15 @@ $mostrarScript = !in_array($solicitud['estado'], ['borrador', 'cancelada'], true
                 'recEditable' => $recEditable,
                 'esAdmin' => $esAdmin,
                 'resumenPrep' => $resumenPrep,
+                'embebido' => $embebido,
             ], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP) ?></script>
             <script src="assets/reposicion_detalle.js"></script>
         <?php endif; ?>
+        <?php if ($embebido): ?><script src="assets/reposicion_embebido.js"></script><?php endif; ?>
     </div>
+    <?php if ($embebido): ?>
+</body>
+</html>
+    <?php else: ?>
     <?php pie_dashboard(); ?>
+    <?php endif; ?>

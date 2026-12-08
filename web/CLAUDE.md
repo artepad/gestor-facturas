@@ -2232,6 +2232,84 @@ pestaña "Todas las solicitudes" — es universal y no depende de esa lista).
     esa persona recarga.
   - **Notificaciones** (solicitud recibida/enviada/etc.): no existe ningún
     mecanismo de aviso todavía.
+- **Fase 5** (completa, 2026-12-08): la pantalla de Reposición se puede usar
+  **sin salir del POS** — un botón "Reposición" nuevo en el menú Opciones de
+  `pos.php` (junto a Bloquear/Temas/Caja/Salir, sin condicionar a
+  `$esExpress`: funciona igual en Caja Principal, Secundaria y Express) abre
+  un modal (`#modalReposicion`) con un `<iframe>` que carga
+  `reposicion.php?embebido=1`/`reposicion_solicitud.php?...&embebido=1`. **No
+  es una reescritura**: el iframe reutiliza el 100% del modelo, la API y las
+  validaciones del módulo independiente (Fases 1-4) — lo único nuevo es la
+  capa de integración.
+  - **El negocio activo nunca se pide ni se confía en el cliente**:
+    `ReposicionController::index()`/`detalle()` derivan el negocio del modo
+    embebido **siempre** de `CajaSesion::abiertaDe($usuario)` (el turno de
+    caja realmente abierto), ignorando cualquier `negocio_id` que llegue en
+    la URL o el POST — mismo criterio que ya usaba `PosController`. Probado
+    explícitamente intentando forzar `&negocio_id=` de otro negocio en la
+    URL embebida: el servidor sigue usando el negocio de la caja abierta.
+    Si no hay ninguna caja abierta para ese usuario, responde 409 con un
+    aviso explicando que hay que volver a abrir el POS.
+  - **Puente `assets/reposicion_embebido.js`** (nuevo, cargado en las 3
+    pantallas embebidas): protocolo `postMessage` de mismo origen, validado
+    en ambos sentidos. Padre → iframe: `{tipo:'reposicion-flush'}` antes de
+    cambiar de pestaña/cerrar el modal/salir, para que cualquier guardado
+    automático pendiente (observación, cantidad recién tipeada) se mande
+    antes de destruir el iframe; la página responde
+    `{tipo:'reposicion-flush-resultado', ok, error?}`. Iframe → padre:
+    `{tipo:'reposicion-cerrar'}` al presionar Escape, **solo si ningún modal
+    secundario propio de esa pantalla lo consumió primero**
+    (`reposicion.js`/`reposicion_detalle.js` registran su propio manejador
+    de Escape, cargado ANTES que el puente, con `stopImmediatePropagation()`
+    cuando cierran algo ellos mismos — así un mismo Escape nunca cierra dos
+    cosas a la vez).
+  - **Bug real encontrado y corregido durante la verificación de cierre de
+    esta fase**: dos de los modales secundarios de
+    `reposicion_detalle.js` ("Confirmar envío" y "Corrección excepcional")
+    declaraban su función de cierre con `function nombre() {...}` **dentro**
+    de un bloque `if`; en modo estricto esa declaración no es visible fuera
+    de ese bloque, así que el manejador de Escape del puente (que vive más
+    abajo, fuera del bloque) tiraba `ReferenceError` al intentar llamarla y
+    el modal no se cerraba. Corregido declarando esas dos funciones con
+    `var` al nivel superior del archivo y asignándolas donde ya estaban
+    definidas (mismo patrón que ya funcionaba para "Cancelar solicitud",
+    que nunca tuvo este problema porque su función ya estaba a nivel
+    superior). Reproducido y verificado en vivo antes y después del fix,
+    para las tres ventanas secundarias de este archivo.
+  - **Aislamiento del lector de código de barras**: `abrirReposicion()`
+    hace `$('codigo').blur()` explícito al abrir el modal — sin esto, el
+    campo de código de la venta (que tiene su propio `keydown`→Enter sin
+    condicionar a `modalActivo`) seguía recibiendo lo que tipeara el
+    lector mientras Reposición estaba abierta. El resto de los atajos de
+    teclado del POS ya quedaban bloqueados gratis por `modalActivo`
+    (gate existente, no tocado).
+  - **Decisiones de diseño aprobadas por el dueño**: (a) si cambia el
+    negocio activo (otra caja) entre una apertura y otra del modal, la
+    siguiente apertura simplemente refleja el negocio nuevo (no hay
+    "negocio recordado" que pueda quedar desalineado); (b) el tema visual
+    del iframe se lee fresco (`usuarios.tema_pos`) cada vez que se abre,
+    así que cambiar de tema y volver a abrir Reposición ya se ve con el
+    tema nuevo sin recargar el POS entero.
+  - **Temas visuales**: el modal (`.pos-modal-reposicion` en `estilo.css`,
+    overrides de tamaño en `alta_visibilidad` en `pos-temas.css`) se apoya
+    en las mismas variables `--pos-*`/`--borde`/`--texto-sec` ya definidas
+    por tema — no hizo falta CSS nuevo por tema para la cáscara del modal.
+    Verificado visualmente en los tres temas (Clásico/Oscuro/Alta
+    visibilidad), sin textos cortados ni desbordes.
+  - **Verificación final antes del cierre de esta fase** (todo contra el
+    POS real, no solo revisión de código): ciclo completo
+    pendiente→en preparación→enviado probado en vivo entre dos cajas de
+    prueba (Caja Secundaria de un negocio, Caja Express del otro),
+    incluida la ventana "Confirmar envío" con Escape ya corregida;
+    peticiones directas autenticadas contra `reposicion_api.php` como un
+    rol `vendedor` sin acceso al otro negocio (`agregar` con un
+    `negocio_id` ajeno → 403), con la solicitud ya en un estado que no
+    admite esa acción (`cantidad_enviada` sobre una ya `enviada` → 409), y
+    confirmando recepción de un pedido donde ese negocio no es el
+    solicitante (→ 403); cero errores nuevos en consola o en
+    `logs/app.log` durante toda la prueba. Las cuentas y turnos de caja
+    usados solo para esta verificación se crearon y se borraron en el
+    ambiente local; no se tocó ninguna caja, venta ni solicitud real.
 
 **Inventario opcional** (`negocios.control_stock`, `inventario_movimientos`) — nace
 **apagado** en los dos negocios y el POS entonces ni menciona el stock. Encendido,
