@@ -2147,6 +2147,78 @@ pestaña "Todas las solicitudes" — es universal y no depende de esa lista).
   simultáneas del mismo producto se sumen en vez de duplicarse (probado con
   10 peticiones concurrentes reales). Cantidad decimal solo para `kilo`;
   entera para el resto, validado en servidor y en el navegador.
+- **Fase 4** (completa): preparación, envío y recepción. Estados
+  `pendiente → en_preparacion → enviado → recibido`, más `cancelada` (ver
+  abajo). Las columnas `cantidad_enviada`/`cantidad_recibida`/`preparado` de
+  `reposicion_items` ya existían desde la Fase 1 (pensadas para este
+  momento); solo se agregó `reposicion_solicitudes.observacion_recepcion`
+  (nota del negocio que recibe, nunca pisa `observacion_general`, que es del
+  solicitante). Acciones nuevas en `ReposicionApiController`:
+  `iniciar_preparacion`/`cantidad_enviada`/`revisado`/`confirmar_envio`/
+  `cantidad_recibida`/`observacion_recepcion`/`confirmar_recepcion`/
+  `cancelar`/`corregir` — mismo criterio de siempre (validan
+  `negocios_visibles()` + el estado exacto antes de escribir, CSRF, todo en
+  `reposicion_api.php`).
+  - **Quién hace qué**: el negocio que **entrega** inicia la preparación,
+    edita cuánto va a enviar de cada línea y confirma el envío; el negocio
+    que **solicita** confirma la recepción (y puede cancelar mientras está
+    `pendiente`). `ReposicionController::detalle()` calcula `$puedeEntrega`/
+    `$puedeSolicitante` una sola vez y la vista (`reposicion/detalle.php`)
+    decide con eso si muestra la tabla editable o la de solo lectura — nunca
+    los dos al mismo tiempo para el mismo usuario.
+  - **Checklist de preparación**: la cantidad a enviar nace igual a la
+    solicitada (precargada por `iniciarPreparacion()` en el mismo UPDATE que
+    cambia el estado); el casillero ✓ ("revisado") es independiente de la
+    cantidad. Si se edita la cantidad de una línea ya marcada, el propio
+    `UPDATE` de `actualizarCantidadEnviada()` la desmarca en la misma
+    sentencia SQL (`preparado = IF(nueva <> cantidad_enviada, 0, preparado)`)
+    — una garantía de servidor, no solo de la UI. `Reposicion::confirmarEnvio()`
+    bloquea si queda algún producto sin revisar
+    (`n_revisados < n_total`), tanto en el botón (deshabilitado) como en el
+    servidor (probado llamando la acción directo, sin pasar por el botón).
+    Cantidades parciales o en cero ("sin disponibilidad") son un resultado
+    válido, nunca un error.
+  - **Cancelación**: permitida mientras `pendiente` (el solicitante se
+    arrepiente) o mientras `en_preparacion` (quien prepara no tiene nada
+    disponible — el botón "Cancelar (sin disponibilidad)" se muestra solo
+    cuando el 100% de las líneas revisadas quedó en cero, y prellena el
+    motivo "Sin disponibilidad de productos", pero siempre editable). Exige
+    motivo, nunca borra la solicitud — queda en el historial con
+    `estado='cancelada'`.
+  - **Recepción**: la cantidad recibida nace igual a la enviada; se resalta
+    la fila si hay diferencia. `confirmarRecepcion()` rellena con la
+    cantidad enviada cualquier línea que nadie llegó a tocar (porque no
+    tenía diferencia) antes de cerrar la solicitud como `recibido` (estado
+    final). La observación de recepción tiene el mismo guardado
+    automático + flush-antes-de-cerrar/confirmar que ya se probó (y se
+    corrigió) en la observación general de la Fase 3 — mismo patrón,
+    archivo nuevo (`reposicion_detalle.js`) porque `reposicion.js` está
+    acotado a propósito al "Pedido actual" (ver su propio comentario).
+  - **Corrección excepcional** (solo admin): un lápiz junto a la cantidad
+    enviada/recibida ya fuera de su ventana normal de edición (ej.: corregir
+    la cantidad recibida después de confirmar la recepción). Nunca cambia el
+    estado de la solicitud — solo el valor de esa columna — así que no puede
+    dejarla inconsistente; exige motivo y dejó tanto el valor anterior como
+    el nuevo en el evento (`es_correccion=1`, badge "Corrección" en el
+    Historial) y en el detalle de auditoría (`cambios_json`).
+  - **Consistencia cruzada solicitada/enviada/recibida**: tanto la edición
+    normal de `cantidad_recibida` (API, tope contra `cantidad_enviada`) como
+    la corrección excepcional de admin (`corregirCantidad()`, modelo) nunca
+    pueden dejar el trío en un estado imposible — enviado nunca puede
+    quedar por encima de lo solicitado, recibido nunca por encima de lo
+    enviado, y una corrección de "enviada" hacia abajo nunca puede caer por
+    debajo de una "recibida" ya registrada (hay que corregir esa primero).
+    Probado en vivo contra la API real: los tres casos rechazan con 409 y
+    el mensaje correcto, una corrección válida dentro de rango se aplica
+    sin problema.
+  - **Concurrencia probada con peticiones reales simultáneas** (no solo
+    revisión de código): dos ediciones de la misma cantidad a la vez (una
+    gana, la otra recibe un conflicto claro con el valor fresco, sin
+    perder el incremento de la que ganó); doble `confirmar_envio` simultáneo
+    (mismo criterio `FOR UPDATE` que `enviar()` de la Fase 3: una gana, la
+    otra un 409 limpio, un solo evento en el historial); una edición de
+    cantidad recibida corriendo a la vez que `confirmar_recepcion` (ambas
+    terminan bien, el valor editado sobrevive, nada se corrompe).
 - **Pendiente para la Fase 6** (pospuesto a propósito — no construir antes de
   esa fase):
   - **Sincronización automática del borrador entre computadores**: hoy, si un

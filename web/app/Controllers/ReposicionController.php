@@ -117,27 +117,38 @@ final class ReposicionController extends BaseController
             \redirigir('reposicion.php');
         }
 
+        $idsVisibles = array_map(fn($n) => (int)$n['id'], \negocios_visibles($usuario));
+
         // Un borrador es un pedido todavía no compartido: solo lo puede ver
         // quien tiene acceso al negocio que lo está armando (mismo criterio
         // de negocios_visibles() que ya filtra "Pedido actual" en index()).
         // Una solicitud ya enviada SÍ es de consulta universal (acordado en
         // la Fase 1: "Todas las solicitudes" no se acota por negocio).
         if ($solicitud['estado'] === 'borrador') {
-            $idsVisibles = array_map(fn($n) => (int)$n['id'], \negocios_visibles($usuario));
             if (!in_array((int)$solicitud['negocio_solicitante_id'], $idsVisibles, true)) {
                 \redirigir('reposicion.php');
             }
         }
 
+        // Fase 4: qué puede HACER (no solo ver) este usuario sobre esta
+        // solicitud — el negocio que entrega prepara/envía, el que solicita
+        // cancela/recibe (ver Reposicion::cancelar/iniciarPreparacion/etc.
+        // y el comentario de permisos en ReposicionApiController).
+        $puedeEntrega = in_array((int)$solicitud['negocio_entrega_id'], $idsVisibles, true);
+        $puedeSolicitante = in_array((int)$solicitud['negocio_solicitante_id'], $idsVisibles, true);
+        $esAdmin = ($usuario['rol'] ?? '') === 'admin';
+
         $items = Reposicion::itemsDe($id);
         $eventos = Reposicion::eventosDe($id);
+        $csrfToken = \App\Core\Session::tokenCsrf();
         // Negocio "de vuelta" para el botón Volver (preserva el negocio actual
         // que traía el listado, si vino en la URL).
         $negocioVolver = Request::entero('negocio_id') ?: (int)$solicitud['negocio_solicitante_id'];
         $tabVolver = Request::get('tab') ?: 'todas';
 
         View::render('reposicion/detalle', compact(
-            'usuario', 'solicitud', 'items', 'eventos', 'negocioVolver', 'tabVolver'
+            'usuario', 'solicitud', 'items', 'eventos', 'negocioVolver', 'tabVolver',
+            'puedeEntrega', 'puedeSolicitante', 'esAdmin', 'csrfToken'
         ));
     }
 }

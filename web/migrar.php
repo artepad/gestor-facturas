@@ -1269,4 +1269,10 @@ if (!tiene_indice($pdo, 'reposicion_items', 'uq_reposicion_item_manual')) {
     echo "  - indice uq_reposicion_item_manual ya existe\n";
 }
 
+echo "\n[Reposicion: preparacion, envio y recepcion — Fase 4]\n";
+// cantidad_enviada/cantidad_recibida/preparado ya existian desde la Fase 1
+// (ver CREATE TABLE reposicion_items arriba); solo falta la nota propia de
+// la recepcion, separada de observacion_general (que es del solicitante).
+agregar_columna($pdo, 'reposicion_solicitudes', 'observacion_recepcion', "VARCHAR(255) NULL");
+
 echo "\nListo. Migraciones aplicadas.\n";

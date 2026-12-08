@@ -2886,3 +2886,32 @@ a.stat-card:hover { box-shadow: 0 4px 14px rgba(0,0,0,.09); transform: translate
 }
 
 .repo-totales { font-size: 13px; color: var(--texto-sec); margin: 10px 0 14px; font-weight: 600; }
+
+/* ============ Fase 4: preparación, envío y recepción ============ */
+/* Barra de progreso de revisión -- mismo recipe visual que .cat-barra/.cat-relleno. */
+.repo-progreso { margin: 4px 0 16px; }
+.repo-progreso-txt { display: block; font-size: 13px; color: var(--texto-sec); font-weight: 600; margin-bottom: 6px; }
+.repo-progreso-barra { background: #f0f1f4; border-radius: 6px; height: 10px; overflow: hidden; }
+.repo-progreso-relleno { display: block; height: 100%; background: #0d9488; border-radius: 6px; transition: width .25s ease; }
+
+/* Casillero "revisado" de la checklist de preparación. */
+.repo-check-col { width: 40px; text-align: center; }
+.repo-check-col input[type="checkbox"], .repo-prep-check { width: 18px; height: 18px; cursor: pointer; }
+
+/* Tinte de fila según el resultado de la preparación/recepción -- discreto,
+   solo el fondo, para no competir con el texto. Se pinta también en los
+   <td> (no solo en el <tr>): tr:nth-child(even) td de más arriba les pone
+   su propio fondo encima, que taparía el de la fila si solo coloreáramos
+   el <tr> -- misma especificidad (tr + clase + td), pero declarada después
+   en la hoja, así que gana en el empate. */
+tr.repo-fila-completo, tr.repo-fila-completo td         { background: #eafaf0; }
+tr.repo-fila-parcial, tr.repo-fila-parcial td           { background: #fff8e8; }
+tr.repo-fila-sin-disp, tr.repo-fila-sin-disp td         { background: #fdecea; }
+tr.repo-fila-diferencia, tr.repo-fila-diferencia td     { background: #fff8e8; }
+
+/* Botón pequeño "corrección excepcional" (admin), junto al valor ya fijado. */
+.repo-corregir { display: inline-flex; align-items: center; justify-content: center;
+  width: 22px; height: 22px; padding: 0; margin-left: 4px; border: none; background: transparent;
+  color: var(--texto-tenue); cursor: pointer; border-radius: 5px; vertical-align: middle; }
+.repo-corregir:hover { background: #eef1f6; color: var(--texto); }
+.repo-corregir .ic { width: 14px; height: 14px; }

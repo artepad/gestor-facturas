@@ -889,6 +889,10 @@ CREATE TABLE IF NOT EXISTS reposicion_solicitudes (
   -- borrador | pendiente | en_preparacion | enviado | recibido | cancelada
   estado                 VARCHAR(20) NOT NULL DEFAULT 'borrador',
   observacion_general    VARCHAR(255) NULL,
+  -- Nota del negocio que RECIBE, agregada durante/al confirmar la recepcion
+  -- (Fase 4) -- nunca sobreescribe observacion_general, que es del
+  -- solicitante y se fija al enviar.
+  observacion_recepcion  VARCHAR(255) NULL,
   creado_en              TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   actualizado_en         TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   -- Columna generada + indice UNIQUE: la traba real (a nivel de base de

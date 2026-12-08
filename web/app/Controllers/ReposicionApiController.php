@@ -216,6 +216,178 @@ final class ReposicionApiController
                 \responder_json(['ok' => true] + $resultado);
             }
 
+            // ============ Fase 4: preparación, envío y recepción ============
+
+            // ---------- Iniciar preparación (lo hace el negocio que ENTREGA) ----------
+            if ($accion === 'iniciar_preparacion') {
+                $solicitudId = (int)($datos['solicitud_id'] ?? 0);
+                $solicitud = Reposicion::porId($solicitudId);
+                if (!$solicitud) {
+                    \responder_json(['error' => 'Esta solicitud ya no existe. Recarga la página.'], 404);
+                }
+                if (!in_array((int)$solicitud['negocio_entrega_id'], $idsVisibles, true)) {
+                    \responder_json(['error' => 'No tienes acceso a ese negocio.'], 403);
+                }
+                $resultado = Reposicion::iniciarPreparacion($usuario, $solicitudId);
+                \responder_json(['ok' => true] + $resultado);
+            }
+
+            // ---------- Cantidad a enviar (checklist de preparación) ----------
+            if ($accion === 'cantidad_enviada') {
+                $item = Reposicion::itemPorId((int)($datos['item_id'] ?? 0));
+                if (!$item) {
+                    \responder_json(['error' => 'Ese producto ya no está en el pedido.'], 404);
+                }
+                if ($item['estado'] !== 'en_preparacion') {
+                    \responder_json(['error' => 'Esta solicitud ya no está en preparación.'], 409);
+                }
+                if (!in_array((int)$item['negocio_entrega_id'], $idsVisibles, true)) {
+                    \responder_json(['error' => 'No tienes acceso a ese negocio.'], 403);
+                }
+                $cantidad = (float)str_replace(',', '.', (string)($datos['cantidad'] ?? '-1'));
+                if ($cantidad < 0) {
+                    \responder_json(['error' => 'La cantidad no puede ser negativa.'], 400);
+                }
+                if ($cantidad > (float)$item['cantidad_solicitada'] + 0.0005) {
+                    \responder_json(['error' => 'No puedes enviar más de lo solicitado (' . $item['cantidad_solicitada'] . ').'], 400);
+                }
+                if (($item['unidad_medida'] ?? 'unidad') !== 'kilo' && $cantidad != floor($cantidad)) {
+                    \responder_json(['error' => 'Para unidades, cajas o paquetes la cantidad debe ser un número entero.'], 400);
+                }
+                $cantidadBase = (string)($datos['cantidad_base'] ?? '');
+                $resultado = Reposicion::actualizarCantidadEnviada($usuario, $item, $cantidad, $cantidadBase);
+                if (!$resultado['ok']) {
+                    \responder_json([
+                        'error' => 'Otro usuario modificó este producto justo ahora. Se actualizó al valor más reciente.',
+                        'conflicto' => true,
+                    ] + $this->formatearItemPreparacion($resultado), 409);
+                }
+                \responder_json(['ok' => true] + $this->formatearItemPreparacion($resultado));
+            }
+
+            // ---------- Casillero "revisado" ----------
+            if ($accion === 'revisado') {
+                $item = Reposicion::itemPorId((int)($datos['item_id'] ?? 0));
+                if (!$item) {
+                    \responder_json(['error' => 'Ese producto ya no está en el pedido.'], 404);
+                }
+                if ($item['estado'] !== 'en_preparacion') {
+                    \responder_json(['error' => 'Esta solicitud ya no está en preparación.'], 409);
+                }
+                if (!in_array((int)$item['negocio_entrega_id'], $idsVisibles, true)) {
+                    \responder_json(['error' => 'No tienes acceso a ese negocio.'], 403);
+                }
+                $resultado = Reposicion::marcarRevisado($usuario, $item, !empty($datos['revisado']));
+                \responder_json(['ok' => true] + $this->formatearItemPreparacion($resultado));
+            }
+
+            // ---------- Confirmar envío ----------
+            if ($accion === 'confirmar_envio') {
+                $solicitudId = (int)($datos['solicitud_id'] ?? 0);
+                $solicitud = Reposicion::porId($solicitudId);
+                if (!$solicitud) {
+                    \responder_json(['error' => 'Esta solicitud ya no existe. Recarga la página.'], 404);
+                }
+                if (!in_array((int)$solicitud['negocio_entrega_id'], $idsVisibles, true)) {
+                    \responder_json(['error' => 'No tienes acceso a ese negocio.'], 403);
+                }
+                $resultado = Reposicion::confirmarEnvio($usuario, $solicitudId);
+                \responder_json(['ok' => true] + $resultado);
+            }
+
+            // ---------- Cantidad recibida (recepción) ----------
+            if ($accion === 'cantidad_recibida') {
+                $item = Reposicion::itemPorId((int)($datos['item_id'] ?? 0));
+                if (!$item) {
+                    \responder_json(['error' => 'Ese producto ya no está en el pedido.'], 404);
+                }
+                if ($item['estado'] !== 'enviado') {
+                    \responder_json(['error' => 'Esta solicitud ya no está esperando recepción.'], 409);
+                }
+                if (!in_array((int)$item['negocio_solicitante_id'], $idsVisibles, true)) {
+                    \responder_json(['error' => 'No tienes acceso a ese negocio.'], 403);
+                }
+                $cantidad = (float)str_replace(',', '.', (string)($datos['cantidad'] ?? '-1'));
+                if ($cantidad < 0) {
+                    \responder_json(['error' => 'La cantidad no puede ser negativa.'], 400);
+                }
+                if (($item['unidad_medida'] ?? 'unidad') !== 'kilo' && $cantidad != floor($cantidad)) {
+                    \responder_json(['error' => 'Para unidades, cajas o paquetes la cantidad debe ser un número entero.'], 400);
+                }
+                if ($cantidad > (float)$item['cantidad_enviada'] + 0.0005) {
+                    \responder_json(['error' => 'No puedes recibir más de lo enviado (' . $item['cantidad_enviada'] . ').'], 400);
+                }
+                $cantidadBase = (string)($datos['cantidad_base'] ?? '');
+                $resultado = Reposicion::actualizarCantidadRecibida($usuario, $item, $cantidad, $cantidadBase);
+                if (!$resultado['ok']) {
+                    \responder_json([
+                        'error' => 'Otro usuario modificó este producto justo ahora. Se actualizó al valor más reciente.',
+                        'conflicto' => true,
+                    ] + $this->formatearItemRecepcion($resultado), 409);
+                }
+                \responder_json(['ok' => true] + $this->formatearItemRecepcion($resultado));
+            }
+
+            // ---------- Observación de recepción ----------
+            if ($accion === 'observacion_recepcion') {
+                $solicitudId = (int)($datos['solicitud_id'] ?? 0);
+                $solicitud = Reposicion::porId($solicitudId);
+                if (!$solicitud || $solicitud['estado'] !== 'enviado') {
+                    \responder_json(['error' => 'Esta solicitud ya no se puede modificar.'], 409);
+                }
+                if (!in_array((int)$solicitud['negocio_solicitante_id'], $idsVisibles, true)) {
+                    \responder_json(['error' => 'No tienes acceso a ese negocio.'], 403);
+                }
+                Reposicion::guardarObservacionRecepcion($solicitudId, (string)($datos['texto'] ?? ''));
+                \responder_json(['ok' => true]);
+            }
+
+            // ---------- Confirmar recepción ----------
+            if ($accion === 'confirmar_recepcion') {
+                $solicitudId = (int)($datos['solicitud_id'] ?? 0);
+                $solicitud = Reposicion::porId($solicitudId);
+                if (!$solicitud) {
+                    \responder_json(['error' => 'Esta solicitud ya no existe. Recarga la página.'], 404);
+                }
+                if (!in_array((int)$solicitud['negocio_solicitante_id'], $idsVisibles, true)) {
+                    \responder_json(['error' => 'No tienes acceso a ese negocio.'], 403);
+                }
+                $resultado = Reposicion::confirmarRecepcion($usuario, $solicitudId);
+                \responder_json(['ok' => true] + $resultado);
+            }
+
+            // ---------- Cancelar (pendiente, o en_preparacion sin disponibilidad) ----------
+            if ($accion === 'cancelar') {
+                $solicitudId = (int)($datos['solicitud_id'] ?? 0);
+                $solicitud = Reposicion::porId($solicitudId);
+                if (!$solicitud) {
+                    \responder_json(['error' => 'Esta solicitud ya no existe. Recarga la página.'], 404);
+                }
+                $negocioDeAcceso = $solicitud['estado'] === 'en_preparacion'
+                    ? (int)$solicitud['negocio_entrega_id'] : (int)$solicitud['negocio_solicitante_id'];
+                if (!in_array($negocioDeAcceso, $idsVisibles, true)) {
+                    \responder_json(['error' => 'No tienes acceso a ese negocio.'], 403);
+                }
+                $resultado = Reposicion::cancelar($usuario, $solicitudId, (string)($datos['motivo'] ?? ''), $negocioDeAcceso);
+                \responder_json(['ok' => true] + $resultado);
+            }
+
+            // ---------- Corrección excepcional (solo admin) ----------
+            if ($accion === 'corregir') {
+                if (($usuario['rol'] ?? '') !== 'admin') {
+                    \responder_json(['error' => 'Solo un administrador puede hacer correcciones excepcionales.'], 403);
+                }
+                $item = Reposicion::itemPorId((int)($datos['item_id'] ?? 0));
+                if (!$item) {
+                    \responder_json(['error' => 'Ese producto ya no está en el pedido.'], 404);
+                }
+                $campo = (string)($datos['campo'] ?? '');
+                $cantidad = (float)str_replace(',', '.', (string)($datos['cantidad'] ?? '-1'));
+                $motivo = (string)($datos['motivo'] ?? '');
+                $resultado = Reposicion::corregirCantidad($usuario, $item, $campo, $cantidad, $motivo);
+                \responder_json(['ok' => true] + $resultado);
+            }
+
             \responder_json(['error' => 'Acción desconocida.'], 400);
         } catch (\RuntimeException $e) {
             \responder_json(['error' => $e->getMessage()], 409);
@@ -241,6 +413,33 @@ final class ReposicionApiController
                 'usuario_nombre'      => $item['usuario_nombre'] ?? '—',
             ] : null,
             'resumen' => $r['resumen'] ?? ['n_productos' => 0, 'por_unidad' => []],
+        ];
+    }
+
+    /** Dale forma de JSON al resultado de actualizarCantidadEnviada()/marcarRevisado(). */
+    private function formatearItemPreparacion(array $r): array
+    {
+        $item = $r['item'] ?? null;
+        return [
+            'item' => $item ? [
+                'id'                => (int)$item['id'],
+                'cantidad_enviada'  => $item['cantidad_enviada'] !== null ? (string)$item['cantidad_enviada'] : null,
+                'preparado'         => (bool)$item['preparado'],
+            ] : null,
+            'resumen' => $r['resumen'] ?? ['n_total' => 0, 'n_revisados' => 0, 'n_completos' => 0, 'n_parciales' => 0, 'n_sin_disponibilidad' => 0],
+        ];
+    }
+
+    /** Dale forma de JSON al resultado de actualizarCantidadRecibida(). */
+    private function formatearItemRecepcion(array $r): array
+    {
+        $item = $r['item'] ?? null;
+        return [
+            'item' => $item ? [
+                'id'                 => (int)$item['id'],
+                'cantidad_recibida'  => $item['cantidad_recibida'] !== null ? (string)$item['cantidad_recibida'] : null,
+            ] : null,
+            'resumen' => $r['resumen'] ?? ['n_total' => 0, 'n_diferencias' => 0],
         ];
     }
 

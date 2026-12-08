@@ -520,6 +520,427 @@ final class Reposicion
         }
     }
 
+    // ================= Fase 4: preparación, envío y recepción =================
+
+    /**
+     * Pasa 'pendiente' -> 'en_preparacion' y precarga cantidad_enviada =
+     * cantidad_solicitada en cada línea (punto 1 de la Fase 4: "la cantidad
+     * a enviar será igual a la solicitada por defecto"). El UPDATE con
+     * WHERE estado='pendiente' es la traba contra el doble clic de "Iniciar
+     * preparación" desde dos pestañas del negocio que entrega: la segunda
+     * ejecución afecta 0 filas y se entera por `$filas === 0`.
+     */
+    public static function iniciarPreparacion(array $usuario, int $solicitudId): array
+    {
+        $pdo = Database::pdo();
+        $propia = !$pdo->inTransaction();
+        if ($propia) $pdo->beginTransaction();
+        try {
+            $solicitud = Database::uno(
+                "SELECT * FROM reposicion_solicitudes WHERE id = ? AND estado = 'pendiente' FOR UPDATE",
+                [$solicitudId]
+            );
+            if (!$solicitud) {
+                throw new \RuntimeException(
+                    'Esta solicitud ya no está pendiente (alguien más ya inició la preparación, o fue cancelada). Recarga la página.'
+                );
+            }
+            Database::consultar(
+                "UPDATE reposicion_solicitudes SET estado = 'en_preparacion' WHERE id = ? AND estado = 'pendiente'",
+                [$solicitudId]
+            );
+            Database::consultar(
+                "UPDATE reposicion_items SET cantidad_enviada = cantidad_solicitada WHERE solicitud_id = ? AND cantidad_enviada IS NULL",
+                [$solicitudId]
+            );
+            Database::consultar(
+                "INSERT INTO reposicion_eventos (solicitud_id, estado_anterior, estado_nuevo, usuario_id, usuario_nombre, negocio_id)
+                 VALUES (?, 'pendiente', 'en_preparacion', ?, ?, ?)",
+                [$solicitudId, $usuario['id'] ?? null, $usuario['nombre'] ?? null, $solicitud['negocio_entrega_id']]
+            );
+
+            require_once dirname(__DIR__, 2) . '/lib/auditoria.php';
+            \registrar_auditoria($pdo, $usuario, 'reposicion', 'iniciar_preparacion_reposicion', null,
+                'Inició la preparación de la solicitud #' . $solicitudId,
+                null, 'reposicion_solicitud', $solicitudId);
+
+            if ($propia) $pdo->commit();
+            return ['solicitud_id' => $solicitudId];
+        } catch (\Throwable $e) {
+            if ($propia && $pdo->inTransaction()) $pdo->rollBack();
+            throw $e;
+        }
+    }
+
+    /**
+     * Totales para la barra de progreso y el resumen antes de confirmar el
+     * envío: cuántas líneas están revisadas (preparado=1) y, entre esas,
+     * cuántas quedaron completas / parciales / sin disponibilidad
+     * (comparando cantidad_enviada contra cantidad_solicitada).
+     */
+    public static function resumenPreparacion(int $solicitudId): array
+    {
+        $filas = Database::todos(
+            "SELECT preparado, cantidad_solicitada, cantidad_enviada FROM reposicion_items WHERE solicitud_id = ?",
+            [$solicitudId]
+        );
+        $out = ['n_total' => count($filas), 'n_revisados' => 0, 'n_completos' => 0, 'n_parciales' => 0, 'n_sin_disponibilidad' => 0];
+        foreach ($filas as $f) {
+            if (!$f['preparado']) continue;
+            $out['n_revisados']++;
+            $enviada = (float)($f['cantidad_enviada'] ?? 0);
+            if ($enviada <= 0) {
+                $out['n_sin_disponibilidad']++;
+            } elseif ($enviada >= (float)$f['cantidad_solicitada']) {
+                $out['n_completos']++;
+            } else {
+                $out['n_parciales']++;
+            }
+        }
+        return $out;
+    }
+
+    /**
+     * Cambia cuánto se va a enviar de una línea. Concurrencia optimista
+     * (mismo criterio que actualizarCantidad()): si `cantidadBase` ya no
+     * coincide con lo guardado, otro usuario la cambió justo antes.
+     * Punto 1 de la Fase 4: si el valor realmente cambia, se desmarca el
+     * casillero ✓ para que vuelva a revisarse -- la condición
+     * `IF(? <> cantidad_enviada, 0, preparado)` solo resetea cuando el
+     * nuevo valor es distinto del que había (un reenvío del mismo valor no
+     * desmarca nada).
+     */
+    public static function actualizarCantidadEnviada(array $usuario, array $item, float $cantidadNueva, string $cantidadBase): array
+    {
+        $itemId = (int)$item['id'];
+        $filas = Database::consultar(
+            "UPDATE reposicion_items
+                SET cantidad_enviada = ?,
+                    preparado = IF(? <> cantidad_enviada, 0, preparado),
+                    actualizado_por = ?
+              WHERE id = ? AND cantidad_enviada = ?",
+            [$cantidadNueva, $cantidadNueva, $usuario['id'] ?? null, $itemId, $cantidadBase]
+        );
+        $fresco = Database::uno("SELECT * FROM reposicion_items WHERE id = ?", [$itemId]);
+        $resumen = self::resumenPreparacion((int)$item['solicitud_id']);
+        if ($filas === 0) {
+            return ['ok' => false, 'item' => $fresco, 'resumen' => $resumen];
+        }
+
+        $etiquetaUnidad = self::ETIQUETAS_UNIDAD[$item['unidad_medida'] ?? 'unidad'] ?? '';
+        require_once dirname(__DIR__, 2) . '/lib/auditoria.php';
+        \registrar_auditoria(Database::pdo(), $usuario, 'reposicion', 'preparar_cantidad_reposicion', null,
+            'Fijó la cantidad a enviar de "' . $item['nombre'] . '" en el pedido #' . $item['solicitud_id']
+                . ' en ' . self::num($cantidadNueva) . ' ' . $etiquetaUnidad . ' (de ' . self::num($item['cantidad_solicitada']) . ' solicitados)',
+            null, 'reposicion_solicitud', (int)$item['solicitud_id']);
+
+        return ['ok' => true, 'item' => $fresco, 'resumen' => self::resumenPreparacion((int)$item['solicitud_id'])];
+    }
+
+    /** Marca/desmarca el casillero "revisado" de una línea, independiente de la cantidad. */
+    public static function marcarRevisado(array $usuario, array $item, bool $revisado): array
+    {
+        $itemId = (int)$item['id'];
+        Database::consultar(
+            "UPDATE reposicion_items SET preparado = ?, actualizado_por = ? WHERE id = ?",
+            [$revisado ? 1 : 0, $usuario['id'] ?? null, $itemId]
+        );
+        $fresco = Database::uno("SELECT * FROM reposicion_items WHERE id = ?", [$itemId]);
+        return ['item' => $fresco, 'resumen' => self::resumenPreparacion((int)$item['solicitud_id'])];
+    }
+
+    /**
+     * Confirma el envío: 'en_preparacion' -> 'enviado'. Bloquea si queda
+     * algún producto sin revisar (punto 2 de la Fase 4). Permite cantidades
+     * parciales o en cero -- "sin disponibilidad" es un resultado válido de
+     * la preparación, no un error; la alternativa de cancelar la solicitud
+     * completa se ofrece aparte (ver cancelar()), nunca se fuerza acá.
+     */
+    public static function confirmarEnvio(array $usuario, int $solicitudId): array
+    {
+        $pdo = Database::pdo();
+        $propia = !$pdo->inTransaction();
+        if ($propia) $pdo->beginTransaction();
+        try {
+            $solicitud = Database::uno(
+                "SELECT * FROM reposicion_solicitudes WHERE id = ? AND estado = 'en_preparacion' FOR UPDATE",
+                [$solicitudId]
+            );
+            if (!$solicitud) {
+                throw new \RuntimeException(
+                    'Esta solicitud ya no está en preparación (quizás ya fue enviada por otro usuario). Recarga la página.'
+                );
+            }
+            $resumen = self::resumenPreparacion($solicitudId);
+            if ($resumen['n_revisados'] < $resumen['n_total']) {
+                throw new \RuntimeException(
+                    'Todavía hay ' . ($resumen['n_total'] - $resumen['n_revisados']) . ' producto(s) sin revisar. Marca el casillero ✓ de cada uno antes de confirmar.'
+                );
+            }
+
+            Database::consultar(
+                "UPDATE reposicion_solicitudes SET estado = 'enviado' WHERE id = ? AND estado = 'en_preparacion'",
+                [$solicitudId]
+            );
+            $nota = $resumen['n_completos'] . ' completo(s), ' . $resumen['n_parciales'] . ' parcial(es), '
+                . $resumen['n_sin_disponibilidad'] . ' sin disponibilidad';
+            Database::consultar(
+                "INSERT INTO reposicion_eventos (solicitud_id, estado_anterior, estado_nuevo, usuario_id, usuario_nombre, negocio_id, nota)
+                 VALUES (?, 'en_preparacion', 'enviado', ?, ?, ?, ?)",
+                [$solicitudId, $usuario['id'] ?? null, $usuario['nombre'] ?? null, $solicitud['negocio_entrega_id'], $nota]
+            );
+
+            require_once dirname(__DIR__, 2) . '/lib/auditoria.php';
+            \registrar_auditoria($pdo, $usuario, 'reposicion', 'confirmar_envio_reposicion', null,
+                'Confirmó el envío de la solicitud #' . $solicitudId . ' (' . $nota . ')',
+                null, 'reposicion_solicitud', $solicitudId);
+
+            if ($propia) $pdo->commit();
+            return ['solicitud_id' => $solicitudId, 'resumen' => $resumen];
+        } catch (\Throwable $e) {
+            if ($propia && $pdo->inTransaction()) $pdo->rollBack();
+            throw $e;
+        }
+    }
+
+    /**
+     * Cambia cuánto se recibió de una línea. Nace = cantidad_enviada al
+     * entrar a 'enviado' (precargado en ReposicionController::detalle() al
+     * leer los items; no hace falta copiarlo en la base de datos porque la
+     * UI lo muestra como valor por defecto hasta que alguien lo edite).
+     * Mismo criterio optimista que actualizarCantidadEnviada().
+     */
+    public static function actualizarCantidadRecibida(array $usuario, array $item, float $cantidadNueva, string $cantidadBase): array
+    {
+        $itemId = (int)$item['id'];
+        $baseActual = $item['cantidad_recibida'] !== null ? (string)$item['cantidad_recibida'] : (string)$item['cantidad_enviada'];
+        $filas = Database::consultar(
+            "UPDATE reposicion_items SET cantidad_recibida = ?, actualizado_por = ?
+              WHERE id = ? AND COALESCE(cantidad_recibida, cantidad_enviada) = ?",
+            [$cantidadNueva, $usuario['id'] ?? null, $itemId, $cantidadBase]
+        );
+        $fresco = Database::uno("SELECT * FROM reposicion_items WHERE id = ?", [$itemId]);
+        $resumen = self::resumenRecepcion((int)$item['solicitud_id']);
+        if ($filas === 0) {
+            return ['ok' => false, 'item' => $fresco, 'resumen' => $resumen];
+        }
+
+        $etiquetaUnidad = self::ETIQUETAS_UNIDAD[$item['unidad_medida'] ?? 'unidad'] ?? '';
+        require_once dirname(__DIR__, 2) . '/lib/auditoria.php';
+        \registrar_auditoria(Database::pdo(), $usuario, 'reposicion', 'recibir_cantidad_reposicion', null,
+            'Registró ' . self::num($cantidadNueva) . ' ' . $etiquetaUnidad . ' recibido(s) de "' . $item['nombre']
+                . '" en el pedido #' . $item['solicitud_id'] . ' (' . self::num($baseActual) . ' esperado)',
+            null, 'reposicion_solicitud', (int)$item['solicitud_id']);
+
+        return ['ok' => true, 'item' => $fresco, 'resumen' => self::resumenRecepcion((int)$item['solicitud_id'])];
+    }
+
+    /** Cuántas líneas quedaron con una diferencia entre lo enviado y lo recibido. */
+    public static function resumenRecepcion(int $solicitudId): array
+    {
+        $filas = Database::todos(
+            "SELECT cantidad_enviada, cantidad_recibida FROM reposicion_items WHERE solicitud_id = ?",
+            [$solicitudId]
+        );
+        $out = ['n_total' => count($filas), 'n_diferencias' => 0];
+        foreach ($filas as $f) {
+            $recibida = $f['cantidad_recibida'] !== null ? (float)$f['cantidad_recibida'] : (float)$f['cantidad_enviada'];
+            if (abs($recibida - (float)$f['cantidad_enviada']) > 0.0005) {
+                $out['n_diferencias']++;
+            }
+        }
+        return $out;
+    }
+
+    /** Guarda (o borra, si viene vacío) la nota propia de la recepción. Nunca toca observacion_general. */
+    public static function guardarObservacionRecepcion(int $solicitudId, string $texto): bool
+    {
+        $texto = mb_substr(trim($texto), 0, 255);
+        $filas = Database::consultar(
+            "UPDATE reposicion_solicitudes SET observacion_recepcion = ? WHERE id = ? AND estado = 'enviado'",
+            [$texto !== '' ? $texto : null, $solicitudId]
+        );
+        return $filas > 0;
+    }
+
+    /**
+     * Confirma la recepción: 'enviado' -> 'recibido' (estado final). Antes
+     * de cerrar, cualquier línea sin cantidad_recibida todavía NULL se fija
+     * en cantidad_enviada (el usuario nunca llegó a tocarla porque no tenía
+     * diferencia que corregir).
+     */
+    public static function confirmarRecepcion(array $usuario, int $solicitudId): array
+    {
+        $pdo = Database::pdo();
+        $propia = !$pdo->inTransaction();
+        if ($propia) $pdo->beginTransaction();
+        try {
+            $solicitud = Database::uno(
+                "SELECT * FROM reposicion_solicitudes WHERE id = ? AND estado = 'enviado' FOR UPDATE",
+                [$solicitudId]
+            );
+            if (!$solicitud) {
+                throw new \RuntimeException(
+                    'Esta solicitud ya no está esperando recepción (quizás ya fue confirmada por otro usuario). Recarga la página.'
+                );
+            }
+            Database::consultar(
+                "UPDATE reposicion_items SET cantidad_recibida = cantidad_enviada WHERE solicitud_id = ? AND cantidad_recibida IS NULL",
+                [$solicitudId]
+            );
+            Database::consultar(
+                "UPDATE reposicion_solicitudes SET estado = 'recibido' WHERE id = ? AND estado = 'enviado'",
+                [$solicitudId]
+            );
+            $resumen = self::resumenRecepcion($solicitudId);
+            $nota = $resumen['n_diferencias'] > 0
+                ? $resumen['n_diferencias'] . ' producto(s) con diferencia respecto a lo enviado'
+                : 'Sin diferencias respecto a lo enviado';
+            Database::consultar(
+                "INSERT INTO reposicion_eventos (solicitud_id, estado_anterior, estado_nuevo, usuario_id, usuario_nombre, negocio_id, nota)
+                 VALUES (?, 'enviado', 'recibido', ?, ?, ?, ?)",
+                [$solicitudId, $usuario['id'] ?? null, $usuario['nombre'] ?? null, $solicitud['negocio_solicitante_id'], $nota]
+            );
+
+            require_once dirname(__DIR__, 2) . '/lib/auditoria.php';
+            \registrar_auditoria($pdo, $usuario, 'reposicion', 'confirmar_recepcion_reposicion', null,
+                'Confirmó la recepción de la solicitud #' . $solicitudId . ' (' . $nota . ')',
+                null, 'reposicion_solicitud', $solicitudId);
+
+            if ($propia) $pdo->commit();
+            return ['solicitud_id' => $solicitudId, 'resumen' => $resumen];
+        } catch (\Throwable $e) {
+            if ($propia && $pdo->inTransaction()) $pdo->rollBack();
+            throw $e;
+        }
+    }
+
+    /**
+     * Cancela la solicitud (nunca la borra: queda en el historial con
+     * estado 'cancelada' y el motivo en el evento). Permitida en dos
+     * momentos (Fase 4, punto 2 + especificación original de cancelación):
+     * mientras está 'pendiente' (el solicitante se arrepiente antes de que
+     * se empiece a preparar) o mientras está 'en_preparacion' (quien prepara
+     * descubre que no tiene nada disponible y prefiere cancelar en vez de
+     * enviar un pedido vacío -- motivo sugerido "Sin disponibilidad de
+     * productos", pero el motivo siempre lo escribe quien cancela).
+     */
+    public static function cancelar(array $usuario, int $solicitudId, string $motivo, int $negocioId): array
+    {
+        $motivo = trim($motivo);
+        if ($motivo === '') {
+            throw new \RuntimeException('Indica el motivo de la cancelación.');
+        }
+        $pdo = Database::pdo();
+        $propia = !$pdo->inTransaction();
+        if ($propia) $pdo->beginTransaction();
+        try {
+            $solicitud = Database::uno(
+                "SELECT * FROM reposicion_solicitudes WHERE id = ? AND estado IN ('pendiente','en_preparacion') FOR UPDATE",
+                [$solicitudId]
+            );
+            if (!$solicitud) {
+                throw new \RuntimeException(
+                    'Esta solicitud ya no se puede cancelar desde este estado (quizás ya avanzó). Recarga la página.'
+                );
+            }
+            $estadoAnterior = $solicitud['estado'];
+            Database::consultar(
+                "UPDATE reposicion_solicitudes SET estado = 'cancelada' WHERE id = ? AND estado = ?",
+                [$solicitudId, $estadoAnterior]
+            );
+            Database::consultar(
+                "INSERT INTO reposicion_eventos (solicitud_id, estado_anterior, estado_nuevo, usuario_id, usuario_nombre, negocio_id, nota)
+                 VALUES (?, ?, 'cancelada', ?, ?, ?, ?)",
+                [$solicitudId, $estadoAnterior, $usuario['id'] ?? null, $usuario['nombre'] ?? null,
+                    $negocioId, mb_substr($motivo, 0, 255)]
+            );
+
+            require_once dirname(__DIR__, 2) . '/lib/auditoria.php';
+            \registrar_auditoria($pdo, $usuario, 'reposicion', 'cancelar_solicitud_reposicion', null,
+                'Canceló la solicitud #' . $solicitudId . ': ' . $motivo,
+                null, 'reposicion_solicitud', $solicitudId);
+
+            if ($propia) $pdo->commit();
+            return ['solicitud_id' => $solicitudId];
+        } catch (\Throwable $e) {
+            if ($propia && $pdo->inTransaction()) $pdo->rollBack();
+            throw $e;
+        }
+    }
+
+    /**
+     * Corrección excepcional de un admin sobre cantidad_enviada o
+     * cantidad_recibida de una línea ya fuera de su ventana normal de
+     * edición (ej.: se confirmó la recepción con un número mal tipeado).
+     * Nunca cambia el estado de la solicitud -- solo el valor de una
+     * columna puntual -- así que no puede dejar la solicitud en un estado
+     * inconsistente. Exige motivo y deja tanto el valor anterior como el
+     * nuevo en el evento (es_correccion=1) y en el detalle de auditoría
+     * (cambios_json): ningún dato histórico se pierde o se sobreescribe sin
+     * dejar rastro.
+     */
+    public static function corregirCantidad(array $usuarioAdmin, array $item, string $campo, float $cantidadNueva, string $motivo): array
+    {
+        if (($usuarioAdmin['rol'] ?? '') !== 'admin') {
+            throw new \RuntimeException('Solo un administrador puede hacer correcciones excepcionales.');
+        }
+        $motivo = trim($motivo);
+        if ($motivo === '') {
+            throw new \RuntimeException('Indica el motivo de la corrección.');
+        }
+        if (!in_array($campo, ['enviada', 'recibida'], true)) {
+            throw new \RuntimeException('Campo de corrección inválido.');
+        }
+        $columna = $campo === 'enviada' ? 'cantidad_enviada' : 'cantidad_recibida';
+        $estadosValidos = $campo === 'enviada' ? ['en_preparacion', 'enviado', 'recibido'] : ['enviado', 'recibido'];
+        if (!in_array($item['estado'], $estadosValidos, true)) {
+            throw new \RuntimeException('No se puede corregir ese dato en el estado actual de la solicitud.');
+        }
+        if ($cantidadNueva < 0) {
+            throw new \RuntimeException('La cantidad no puede ser negativa.');
+        }
+        // Consistencia cruzada solicitada/enviada/recibida: una corrección
+        // nunca puede dejar el trío en un estado imposible (enviado > lo
+        // solicitado, o recibido > lo realmente enviado).
+        if ($campo === 'enviada') {
+            if ($cantidadNueva > (float)$item['cantidad_solicitada'] + 0.0005) {
+                throw new \RuntimeException('No puede quedar más de lo solicitado (' . self::num($item['cantidad_solicitada']) . ').');
+            }
+            if ($item['cantidad_recibida'] !== null && $cantidadNueva < (float)$item['cantidad_recibida'] - 0.0005) {
+                throw new \RuntimeException('No puede quedar por debajo de lo ya recibido (' . self::num($item['cantidad_recibida']) . '). Corrige primero la cantidad recibida.');
+            }
+        } else {
+            if ($cantidadNueva > (float)$item['cantidad_enviada'] + 0.0005) {
+                throw new \RuntimeException('No puede quedar por encima de lo enviado (' . self::num($item['cantidad_enviada']) . ').');
+            }
+        }
+
+        $pdo = Database::pdo();
+        $itemId = (int)$item['id'];
+        $valorAnterior = $item[$columna];
+        Database::consultar(
+            "UPDATE reposicion_items SET $columna = ?, actualizado_por = ? WHERE id = ?",
+            [$cantidadNueva, $usuarioAdmin['id'] ?? null, $itemId]
+        );
+        $fresco = Database::uno("SELECT * FROM reposicion_items WHERE id = ?", [$itemId]);
+
+        Database::consultar(
+            "INSERT INTO reposicion_eventos (solicitud_id, estado_anterior, estado_nuevo, usuario_id, usuario_nombre, negocio_id, es_correccion, nota)
+             VALUES (?, ?, ?, ?, ?, ?, 1, ?)",
+            [$item['solicitud_id'], $item['estado'], $item['estado'], $usuarioAdmin['id'] ?? null, $usuarioAdmin['nombre'] ?? null,
+                $item['negocio_entrega_id'], 'Corrección en "' . $item['nombre'] . '" (' . $columna . '): ' . $motivo]
+        );
+
+        require_once dirname(__DIR__, 2) . '/lib/auditoria.php';
+        \registrar_auditoria($pdo, $usuarioAdmin, 'reposicion', 'corregir_cantidad_reposicion', null,
+            'Corrección excepcional en "' . $item['nombre'] . '" del pedido #' . $item['solicitud_id'] . ': ' . $motivo,
+            \cambios_json([$columna => $valorAnterior], [$columna => $cantidadNueva], [$columna]),
+            'reposicion_solicitud', (int)$item['solicitud_id']);
+
+        return ['item' => $fresco];
+    }
+
     /** Arma el WHERE + parámetros compartido por listado()/contarListado(). */
     private static function condicion(array $filtros): array
     {
