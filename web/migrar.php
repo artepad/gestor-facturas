@@ -1249,4 +1249,24 @@ $pdo->exec("CREATE TABLE IF NOT EXISTS reposicion_eventos (
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
 echo "  ~ tabla reposicion_eventos lista\n";
 
+echo "\n[Reposicion: productos sin codigo de barras — Fase 3b]\n";
+// Permite pedir frutas/verduras/cecinas/quesos (ya catalogados en
+// precios_fv, sin duplicarlos) y cualquier otra cosa a mano ("Agregar sin
+// codigo"), sin tocar el catalogo general ni precios_fv. Ver lib/esquema.sql
+// para el comentario completo.
+agregar_columna($pdo, 'reposicion_items', 'unidad_medida', "VARCHAR(10) NOT NULL DEFAULT 'unidad'");
+agregar_columna($pdo, 'reposicion_items', 'nombre_normalizado', "VARCHAR(255) NULL");
+if (!tiene_indice($pdo, 'reposicion_items', 'uq_reposicion_item_manual')) {
+    // Toda fila ya existente (de catalogo) tiene nombre_normalizado NULL, y
+    // MySQL permite cualquier cantidad de NULL en un indice UNIQUE -- el
+    // ALTER de abajo nunca puede chocar con datos de antes.
+    $pdo->exec(
+        "ALTER TABLE reposicion_items
+         ADD UNIQUE KEY uq_reposicion_item_manual (solicitud_id, nombre_normalizado, unidad_medida)"
+    );
+    echo "  + indice uq_reposicion_item_manual agregado\n";
+} else {
+    echo "  - indice uq_reposicion_item_manual ya existe\n";
+}
+
 echo "\nListo. Migraciones aplicadas.\n";

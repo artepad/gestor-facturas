@@ -2825,3 +2825,64 @@ a.stat-card:hover { box-shadow: 0 4px 14px rgba(0,0,0,.09); transform: translate
   gap: 12px 20px; margin-bottom: 16px; }
 .repo-dato-grid .repo-dato-label { display: block; font-size: 12px; color: var(--texto-sec); }
 .repo-dato-grid .repo-dato-valor { display: block; font-size: 14.5px; margin-top: 2px; }
+
+/* ===== Reposición de productos: "Pedido actual" (Fase 3) ===== */
+.repo-armar-cab { display: flex; align-items: center; justify-content: space-between;
+  flex-wrap: wrap; gap: 8px; margin-bottom: 4px; }
+.repo-armar-cab .repo-flujo { margin: 0; }
+/* Indicador discreto de guardado automático: texto que aparece y se borra
+   solo (mostrarGuardado() en reposicion.js), sin ocupar espacio fijo. */
+.repo-guardado { font-size: 12.5px; color: #1e7e44; min-height: 16px; }
+.repo-guardado.error { color: var(--rojo); font-weight: 600; }
+
+/* Buscador/escáner: mismo lenguaje visual que .combo-proveedor (Compras),
+   con su propia clase porque acá SÍ consulta al servidor en vivo y agrega
+   navegación por teclado (↑/↓/Enter), a diferencia de ese combo. */
+.repo-buscador-fila { display: flex; gap: 10px; align-items: flex-start; margin: 10px 0 16px; }
+.repo-buscador { position: relative; flex: 1 1 auto; margin: 0; }
+.repo-buscador input { width: 100%; font-size: 15px; padding: 10px 12px; }
+.repo-buscador-lista { position: absolute; top: calc(100% + 4px); left: 0; right: 0; z-index: 30;
+  background: #fff; border: 1px solid var(--borde); border-radius: 8px;
+  box-shadow: 0 8px 20px rgba(0,0,0,.12); max-height: 280px; overflow-y: auto; }
+.repo-buscador-opcion { display: flex; justify-content: space-between; gap: 12px; width: 100%;
+  text-align: left; padding: 9px 14px; font-size: 13.5px; background: none; border: none;
+  cursor: pointer; border-bottom: 1px solid var(--borde); }
+.repo-buscador-opcion:last-child { border-bottom: none; }
+.repo-buscador-opcion:hover, .repo-buscador-opcion.sel { background: #dbeafe; }
+.repo-buscador-opcion .rb-cod { color: var(--texto-sec); white-space: nowrap; }
+.repo-buscador-opcion .rb-sin-codigo { color: var(--texto-tenue); white-space: nowrap; font-style: italic; }
+
+/* Botón "Agregar sin código": alto parejo con el buscador, no se achica en pantallas angostas. */
+.repo-btn-sin-codigo { display: flex; align-items: center; gap: 6px; white-space: nowrap; flex: 0 0 auto; }
+.repo-btn-sin-codigo svg { width: 16px; height: 16px; }
+@media (max-width: 600px) {
+  .repo-buscador-fila { flex-direction: column; }
+  .repo-btn-sin-codigo { width: 100%; justify-content: center; }
+}
+
+.repo-col-nombre { font-weight: 500; }
+.repo-cant-grupo { display: flex; align-items: center; justify-content: flex-end; gap: 6px; }
+.repo-cant-input { width: 64px; text-align: right; padding: 5px 7px; font-size: 13.5px;
+  border: 1px solid var(--borde); border-radius: 6px; }
+.repo-cant-input:focus { border-color: var(--azul); outline: none; }
+.repo-cant-unidad { font-size: 11.5px; color: var(--texto-tenue); white-space: nowrap; }
+
+/* En celular, con "Agregado por" ya oculta (.col-ocultar-movil), las 4
+   columnas restantes igual sobraban por unos 50px (medido en un iPhone SE /
+   375px real) y quedaban cortadas sin ningún indicio de que se podía
+   deslizar — mismo síntoma ya visto y corregido en el portal de
+   proveedores (ver web/CLAUDE.md). Acá no amerita rediseñar a tarjetas
+   (es una tabla de trabajo, con cantidades editables): basta achicar el
+   padding y el campo de cantidad solo en esta tabla y solo en celular. */
+@media (max-width: 480px) {
+  #repoTabla th, #repoTabla td { padding: 8px 6px; }
+  #repoTabla .repo-cant-input { width: 44px; }
+  /* La cantidad y su unidad ("13" / "unidad(es)") se apilan en vez de ir
+     lado a lado: el ancho de la columna pasa a ser el del campo numérico
+     (44px) en vez de campo+etiqueta, que era lo que más angostaba el resto
+     de la tabla. */
+  #repoTabla .repo-cant-grupo { flex-direction: column; align-items: flex-end; gap: 2px; }
+  #repoTabla .repo-cant-unidad { white-space: normal; text-align: right; }
+}
+
+.repo-totales { font-size: 13px; color: var(--texto-sec); margin: 10px 0 14px; font-weight: 600; }

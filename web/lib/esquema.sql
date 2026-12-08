@@ -920,6 +920,18 @@ CREATE TABLE IF NOT EXISTS reposicion_items (
   cantidad_enviada    DECIMAL(14,3) NULL,   -- se llena en "En preparacion"; nace vacia
   cantidad_recibida   DECIMAL(14,3) NULL,   -- se llena al "Confirmar recepcion"; nace = enviada
   preparado           TINYINT(1) NOT NULL DEFAULT 0,  -- casillero ✓ de la Fase 4
+  -- unidad|kilo|caja|paquete. Los productos de catalogo (producto_id no nulo)
+  -- siempre quedan en 'unidad' -- el catalogo no tiene ningun indicador
+  -- confiable de venta por peso (ver CLAUDE.md/web, tipo_venta de productos
+  -- es un dato suelto de Eleventa que ya no se gobierna desde ningun lado).
+  unidad_medida       VARCHAR(10) NOT NULL DEFAULT 'unidad',
+  -- Solo se llena para lineas SIN codigo (producto_id NULL): nombre sin
+  -- acentos/mayusculas/espacios, mismo criterio que
+  -- Compra::normalizarNombreProveedor(). Es la llave real (junto con
+  -- unidad_medida) para que "Queso mantecoso" agregado dos veces por
+  -- distintos caminos (buscador de Consultar precios o "Agregar sin
+  -- codigo") sume cantidad en la misma fila en vez de duplicarla.
+  nombre_normalizado  VARCHAR(255) NULL,
   -- Quien agrego/edito esta linea -- necesario porque el borrador es
   -- compartido por todo el local, no de un solo usuario.
   creado_por          INT NULL,
@@ -934,6 +946,10 @@ CREATE TABLE IF NOT EXISTS reposicion_items (
   -- repeticion de codigo debe sumar cantidad a la linea existente, nunca
   -- crear una fila nueva). Solo aplica cuando producto_id no es NULL.
   UNIQUE KEY uq_reposicion_item_producto (solicitud_id, producto_id),
+  -- Mismo criterio para las lineas SIN codigo: nombre_normalizado es NULL
+  -- en toda fila de catalogo, asi que nunca choca con esta llave (MySQL
+  -- permite cualquier cantidad de NULL en un indice UNIQUE).
+  UNIQUE KEY uq_reposicion_item_manual (solicitud_id, nombre_normalizado, unidad_medida),
   INDEX idx_reposicion_item_solicitud (solicitud_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 

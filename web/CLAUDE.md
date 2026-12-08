@@ -197,6 +197,7 @@ web/
 | `caja.php` | `CajaController` — único caso especial: la ruta es una función que elige `abrir`/`movimiento`/`cerrar`/`index` según el `accion` del POST, igual que antes lo elegía el archivo puente |
 | `inventario.php` / `compras.php` / `promociones.php` | `InventarioController` / `ComprasController` / `PromocionesController` |
 | `precios_fv.php` / `precios_fv_imprimir.php` | `PreciosFvController::index` / `imprimir` |
+| `reposicion.php` / `reposicion_solicitud.php` / `reposicion_api.php` | `ReposicionController::index` / `detalle` / `ReposicionApiController::index` |
 
 Lista exacta y siempre actualizada: `app/routes.php`.
 
@@ -2098,6 +2099,67 @@ permiso ni columna de base de datos se tocó:
 - **Nada de esto cambia cómo se registra o calcula una compra**: el
   `<textarea>` de "código cantidad costo", la validación del backend y
   `Compra::registrar()` siguen exactamente igual.
+
+**Módulo Reposición de productos entre sucursales** (`reposicion.php`/
+`reposicion_solicitud.php`/`reposicion_api.php` → `ReposicionController`/
+`ReposicionApiController`, `App\Models\Reposicion`, SQL propio — sin
+equivalente en `lib/*.php`). Permiso `reposicion`, compartido admin+vendedor
+(QUÉ negocio se puede operar sigue acotado por `negocios_visibles()`, igual
+que Inventario/Compras; consultar el historial entre ambos negocios —
+pestaña "Todas las solicitudes" — es universal y no depende de esa lista).
+- **Tablas** (`reposicion_solicitudes`/`reposicion_items`/`reposicion_eventos`):
+  una solicitud por par de negocios en estado `borrador`
+  (`UNIQUE uq_reposicion_borrador` sobre negocio_solicitante+negocio_entrega+
+  estado='borrador') es el "pedido actual" compartido — cualquier usuario del
+  negocio solicitante puede seguir completándolo durante el día sin que el
+  negocio de entrega lo vea todavía. El resto de los estados
+  (`pendiente`/`en_preparacion`/`enviado`/`recibido`/`cancelada`) ya quedan
+  cerrados para editar productos.
+- **Fases 1-2** (completas): estructura de BD + pantallas de solo consulta (4
+  pestañas, contadores, buscador/filtros, detalle de solo lectura).
+- **Fase 3** (completa): creación del pedido con guardado automático
+  (`ReposicionApiController`, acciones `agregar`/`agregar_sin_codigo`/
+  `cantidad`/`eliminar`/`observacion`/`enviar`, todas validan
+  `negocios_visibles()` y exigen `estado='borrador'` antes de escribir). El
+  envío (`Reposicion::enviar()`) usa `SELECT ... FOR UPDATE` sobre la fila de
+  la solicitud como traba real contra doble envío/edición simultánea: quien
+  pierde la carrera recibe un error claro sin corromper nada, y si sigue
+  agregando productos después el sistema le abre un borrador nuevo (nunca los
+  mezcla con uno ya enviado) — probado con peticiones concurrentes reales. La
+  observación general se guarda sola 0,6s después de dejar de escribir, se
+  fuerza a guardar antes de confirmar el envío, y se intenta un último
+  guardado con `sendBeacon` si se cierra la pestaña con algo pendiente.
+- **Fase 3b** (completa): productos sin código de barras. El buscador junta en
+  una sola lista el catálogo general y "Consultar precios"
+  (`App\Models\PrecioFV`: frutas/verduras, cecinas/quesos, sin código),
+  distinguidos por `tipo` en la respuesta de `accion=buscar`; más un botón
+  "Agregar sin código" para lo que ni siquiera está en "Consultar precios".
+  Ninguno de los dos caminos crea ni modifica el catálogo general ni
+  "Consultar precios". `reposicion_items.unidad_medida`
+  (`unidad`/`kilo`/`caja`/`paquete`, `Reposicion::UNIDADES`/`ETIQUETAS_UNIDAD`)
+  es una columna real (no derivada), pensada para reutilizarse en
+  preparación/envío/recepción. De-duplicado **a nivel de base de datos**:
+  `uq_reposicion_item_manual (solicitud_id, nombre_normalizado, unidad_medida)`,
+  con `nombre_normalizado` NULL en toda fila de catálogo (MySQL permite NULLs
+  ilimitados en un índice único, así nunca choca con
+  `uq_reposicion_item_producto`) + `INSERT ... ON DUPLICATE KEY UPDATE
+  cantidad_solicitada = cantidad_solicitada + VALUES(...)` para que dos altas
+  simultáneas del mismo producto se sumen en vez de duplicarse (probado con
+  10 peticiones concurrentes reales). Cantidad decimal solo para `kilo`;
+  entera para el resto, validado en servidor y en el navegador.
+- **Pendiente para la Fase 6** (pospuesto a propósito — no construir antes de
+  esa fase):
+  - **Sincronización automática del borrador entre computadores**: hoy, si un
+    usuario agrega o modifica algo desde otro equipo, el resto no lo ve hasta
+    recargar la página a mano (no hay polling ni WebSocket/SSE todavía).
+  - **Actualización visual ante conflictos de edición**: si alguien intenta
+    modificar o eliminar una línea justo cuando la solicitud ya cambió de
+    estado (ej. otro usuario la acaba de enviar), el servidor ya responde con
+    un error claro — los datos nunca se corrompen — pero la fila en pantalla
+    de quien perdió la carrera no se revierte ni se refresca sola hasta que
+    esa persona recarga.
+  - **Notificaciones** (solicitud recibida/enviada/etc.): no existe ningún
+    mecanismo de aviso todavía.
 
 **Inventario opcional** (`negocios.control_stock`, `inventario_movimientos`) — nace
 **apagado** en los dos negocios y el POS entonces ni menciona el stock. Encendido,

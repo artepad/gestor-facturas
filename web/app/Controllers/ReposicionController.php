@@ -53,12 +53,17 @@ final class ReposicionController extends BaseController
 
         $borrador = null;
         $borradorItems = [];
+        $negocioEntrega = null;
+        $resumenBorrador = ['n_productos' => 0, 'por_unidad' => []];
         if ($tab === 'actual' && $negocioId) {
+            $negocioEntrega = Reposicion::negocioContraparte($negocioId);
             $borrador = Reposicion::borradorDe($negocioId);
             if ($borrador) {
                 $borradorItems = Reposicion::itemsDe((int)$borrador['id']);
+                $resumenBorrador = Reposicion::resumenBorrador((int)$borrador['id']);
             }
         }
+        $csrfToken = \App\Core\Session::tokenCsrf();
 
         // Filtros comunes a Recibidas/Realizadas/Todas (no aplican a "Pedido actual").
         $buscar = Request::get('buscar');
@@ -94,7 +99,7 @@ final class ReposicionController extends BaseController
 
         View::render('reposicion/index', compact(
             'usuario', 'negocios', 'negocioId', 'tab', 'contadores',
-            'borrador', 'borradorItems',
+            'borrador', 'borradorItems', 'negocioEntrega', 'resumenBorrador', 'csrfToken',
             'buscar', 'estado', 'desde', 'hasta', 'negocioFiltro',
             'lista', 'total', 'paginas', 'pagina'
         ));

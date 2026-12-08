@@ -23,6 +23,9 @@ if (!function_exists('rp_badge')) {
         return '<span class="badge-reposicion b-' . e($estado) . '">' . e($txt) . '</span>';
     }
 }
+if (!function_exists('repo_etiqueta_unidad')) {
+    function repo_etiqueta_unidad(string $u): string { return Reposicion::ETIQUETAS_UNIDAD[$u] ?? $u; }
+}
 
 $volver = 'reposicion.php?' . http_build_query(['negocio_id' => $negocioVolver, 'tab' => $tabVolver]);
 ?>
@@ -89,15 +92,16 @@ $volver = 'reposicion.php?' . http_build_query(['negocio_id' => $negocioVolver, 
                         </tr></thead>
                         <tbody>
                         <?php foreach ($items as $it): ?>
+                            <?php $unidadTxt = repo_etiqueta_unidad($it['unidad_medida'] ?? 'unidad'); ?>
                             <tr>
                                 <td class="texto-tenue"><?= e($it['codigo'] ?: '—') ?></td>
                                 <td><?= e($it['nombre']) ?></td>
-                                <td class="col-num"><?= n3rp($it['cantidad_solicitada']) ?></td>
+                                <td class="col-num"><?= n3rp($it['cantidad_solicitada']) ?> <span class="texto-tenue"><?= e($unidadTxt) ?></span></td>
                                 <td class="col-num <?= $it['cantidad_enviada'] === null ? 'texto-tenue' : '' ?>">
-                                    <?= $it['cantidad_enviada'] !== null ? n3rp($it['cantidad_enviada']) : '—' ?>
+                                    <?= $it['cantidad_enviada'] !== null ? n3rp($it['cantidad_enviada']) . ' <span class="texto-tenue">' . e($unidadTxt) . '</span>' : '—' ?>
                                 </td>
                                 <td class="col-num <?= $it['cantidad_recibida'] === null ? 'texto-tenue' : '' ?>">
-                                    <?= $it['cantidad_recibida'] !== null ? n3rp($it['cantidad_recibida']) : '—' ?>
+                                    <?= $it['cantidad_recibida'] !== null ? n3rp($it['cantidad_recibida']) . ' <span class="texto-tenue">' . e($unidadTxt) . '</span>' : '—' ?>
                                 </td>
                             </tr>
                         <?php endforeach; ?>
