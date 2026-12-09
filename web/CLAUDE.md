@@ -2311,6 +2311,84 @@ pestaña "Todas las solicitudes" — es universal y no depende de esa lista).
     usados solo para esta verificación se crearon y se borraron en el
     ambiente local; no se tocó ninguna caja, venta ni solicitud real.
 
+- **Fase 6A** (completa): notificaciones/contadores de la Reposición
+  (tabla `reposicion_eventos` + `reposicion_evento_visto`, acciones
+  `marcar_visto`/`sonido` en `ReposicionApiController`). "Visto" es por
+  usuario (no por sesión) y no influye en los contadores de tareas
+  pendientes (`contadorAccion`), que se calculan solo del estado de la
+  solicitud — son dos mecanismos independientes a propósito.
+- **Fase 6B** (completa, 2026-12-08): sincronización automática del
+  borrador compartido, de las cantidades/checklist/observaciones durante
+  preparación-recepción, y de las pestañas Recibidas/Realizadas/Todas —
+  todo sobre el mismo sondeo de 5s de la Fase 6A (`novedades`), sin
+  sondeos nuevos. Columna `reposicion_solicitudes.version` (contador
+  entero, no timestamp, para distinguir cambios dentro del mismo
+  segundo) bumpeada atómicamente por `Reposicion::tocarVersion()` en cada
+  método que escribe; el cliente solo pide una foto fresca
+  (`snapshotDetalle()`) cuando la versión que conoce quedó vieja. Un
+  campo con foco o un guardado en curso (`dataset.guardando`) nunca se
+  pisa por una actualización automática; si otro usuario ya envió/cambió
+  el estado, aparece un aviso con botón "Actualizar" (nunca fusiona
+  cambios locales pendientes). Dentro del POS, el iframe nunca sondea
+  por su cuenta: anuncia qué mira (`reposicion-vigilar`) y el sondeo ya
+  existente de la ventana del POS le retransmite la novedad
+  (`reposicion-novedades`) — una sola consulta. Archivos nuevos:
+  `assets/reposicion_lista.js`, `assets/reposicion_notificaciones.js`.
+  **Limitación conocida**: si una pestaña de listado arranca con 0
+  resultados, el primer ítem que la haga calificar no aparece solo —
+  hace falta recargar (no tiene `<tbody id="repoListaBody">` para
+  reemplazar).
+- **Fase 6C** (cierre, 2026-12-08): verificación consolidada de 6A+6B con
+  scripts contra la API real (concurrencia con peticiones simultáneas de
+  verdad, los 5 tipos de notificación, aislamiento por negocio/usuario,
+  persistencia tras reingresar) — 10/10 OK, sin tocar código. **Pendiente
+  de prueba manual por el dueño** (no cubierto por script): que un campo
+  en edición nunca se pise visualmente en un navegador real; sincronización
+  real entre dos equipos o dentro del POS; que varias pestañas del mismo
+  usuario no dupliquen un aviso.
+- **Ajustes de interfaz** (2026-12-09): el módulo se renombró a **"Solicitar
+  productos"** en todo el sistema (botón del POS, menú del panel admin,
+  títulos de pantalla) — el nombre "Reposición" confundía con reponer
+  stock/inventario. El botón se movió del menú Opciones del POS a la barra
+  inferior, junto a "Consultar precios". Se eliminó por completo la opción
+  de sonido de avisos (no funcionaba y el dueño no la quería): botón,
+  acción de API y columna `usuarios.reposicion_sonido` (quitada con
+  `quitar_columna()`, nuevo helper simétrico a `agregar_columna()` en
+  `migrar.php`). Se corrigió el scroll de la ventana embebida en el POS:
+  `body.repo-embebido` heredaba el `overflow: hidden` pensado para el
+  layout de administración (que normalmente scrollea por `.main-scroll`,
+  inexistente en modo embebido) y dejaba inalcanzables los botones de más
+  abajo.
+
+**Tema Alta Visibilidad — ajuste visual (2026-12-09)**: en los modales
+"Entrada de efectivo"/"Salida de efectivo" del POS, el chip del símbolo `$`
+se superponía a los primeros dígitos del monto. Causa: una regla con mayor
+especificidad del tema (`body[data-tema="alta_visibilidad"] .pos-modal
+input[type=text]`) pisaba el `padding-left` reservado para el chip. Se
+corrigió con un override más específico, scoped a `.campo-peso input[type=text]`,
+solo bajo ese tema — Clásico y Oscuro no se tocaron.
+
+**Gestor de Etiquetas y Cargar/actualizar catálogo — limpieza y rediseño
+(2026-12-09)**: el Gestor de Etiquetas (`herramienta_etiquetas.php`)
+arrastraba de la época de Eleventa una advertencia de "catálogo
+desactualizado", un enlace para "actualizar productos" y un selector de
+negocio — los tres sin efecto real, porque el catálogo (`productos`) es
+único y compartido entre negocios desde que se unificó, y `buscar_productos()`
+nunca filtró por negocio. Se eliminaron los tres y el buscador pasó a ocupar
+todo el ancho. De paso se le dio identidad visual propia (turquesa, el
+mismo tono que ya usa la familia de Productos): numeración de cada etiqueta
+en círculos de color, foco de campos y buscador teñidos, botón principal
+"Generar etiquetas" en turquesa, botones centrados, más un botón
+"Mayúsculas" (convierte de un clic todos los nombres cargados) y separador
+de miles en vivo en los campos de precio (`$1.234`, mismo patrón que ya
+usa el POS). — En **Cargar / actualizar catálogo** (`herramienta_productos.php`,
+la pantalla real de importación de Excel, que sigue siendo por negocio) se
+quitó el mismo concepto de "desactualizado" pero con colores de advertencia
+(`Producto::estadoActualizacion()`, ya sin otros usos, se eliminó junto con
+su wrapper en el modelo): ahora solo muestra cantidad de productos y fecha
+de la última importación, en texto neutral. No se tocó la estructura de la
+base de datos ni la lógica de importación/vaciado de catálogo.
+
 **Inventario opcional** (`negocios.control_stock`, `inventario_movimientos`) — nace
 **apagado** en los dos negocios y el POS entonces ni menciona el stock. Encendido,
 las ventas descuentan y las compras suman, con el kardex explicando cada cambio.

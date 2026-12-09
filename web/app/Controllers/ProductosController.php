@@ -223,20 +223,13 @@ final class ProductosController extends BaseController
 
         $ultima = Producto::ultimaCarga();
         $totalP = Producto::contar();
-
-        // El estado depende de si HAY productos cargados ahora mismo: si el catálogo se
-        // vació, no decimos "Actualizada hoy" (la fecha de carga existe pero no hay base).
-        $estado = $totalP > 0
-            ? Producto::estadoActualizacion($ultima['cargado_en'] ?? null)
-            : ['nivel' => 'vacio', 'dias' => null, 'texto' => 'No hay una base de datos disponible'];
-
         $historial = Producto::historialImportaciones(8);
 
         $nombreNegocio = '';
         foreach ($negocios as $n) if ((int)$n['id'] === $negocioId) $nombreNegocio = $n['nombre'];
 
         View::render('productos/panel', compact(
-            'usuario', 'negocios', 'negocioId', 'mensaje', 'ultima', 'totalP', 'estado',
+            'usuario', 'negocios', 'negocioId', 'mensaje', 'ultima', 'totalP',
             'historial', 'nombreNegocio'
         ));
     }

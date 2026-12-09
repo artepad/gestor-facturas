@@ -57,12 +57,6 @@ final class Producto
         return \contar_productos(Database::pdo());
     }
 
-    public static function estadoActualizacion(?string $cargadoEn): array
-    {
-        self::cargarLibProductos();
-        return \estado_actualizacion($cargadoEn);
-    }
-
     public static function buscar(string $q, int $limite = 20): array
     {
         self::cargarLibProductos();

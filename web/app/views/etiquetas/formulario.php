@@ -1,11 +1,10 @@
 <?php
 /**
  * Vista de app/Controllers/EtiquetasController::formulario().
- * Variables disponibles: $usuario, $negocios, $negocioId, $totalP, $estado,
- * $preNombre, $prePrecio, $FILAS.
+ * Variables disponibles: $usuario, $totalP, $preNombre, $prePrecio, $FILAS.
  *
- * El buscador autocompleta desde la Base de Datos de Productos (catálogo de
- * Eleventa): se escribe o escanea el código y se llena la primera fila libre.
+ * El buscador autocompleta desde el catálogo de productos (compartido entre
+ * negocios): se escribe o escanea el código y se llena la primera fila libre.
  */
 
 require_once dirname(__DIR__, 3) . '/lib/ui.php';
@@ -19,34 +18,17 @@ require_once dirname(__DIR__, 3) . '/lib/ui.php';
 
         <form method="post" action="etiquetas_imprimir.php" target="_blank" class="panel et-panel">
 
-            <!-- Buscador del catálogo + selector de negocio -->
-            <?php if (count($negocios) > 1 || $totalP > 0): ?>
+            <!-- Buscador del catálogo (compartido: sin selector de negocio) -->
+            <?php if ($totalP > 0): ?>
             <div class="et-buscar-fila">
-                <?php if ($totalP > 0): ?>
-                    <div class="et-buscar" data-negocio="<?= $negocioId ?>">
-                        <span class="et-buscar-ic"><?= icono('lupa') ?></span>
-                        <input type="text" id="etBuscar" placeholder="Buscar producto por nombre o código…" autocomplete="off">
-                        <div class="et-resultados" id="etResultados" hidden></div>
-                    </div>
-                <?php else: ?>
-                    <p class="et-hint et-hint-grande">Este negocio no tiene catálogo cargado.
-                       <a href="herramienta_productos.php?negocio=<?= $negocioId ?>">Cargar productos →</a></p>
-                <?php endif; ?>
-                <?php if (count($negocios) > 1): ?>
-                    <select class="et-negocio-sel" onchange="location.href='herramienta_etiquetas.php?negocio='+this.value">
-                        <?php foreach ($negocios as $n): ?>
-                            <option value="<?= (int)$n['id'] ?>" <?= (int)$n['id'] === $negocioId ? 'selected' : '' ?>>
-                                <?= h($n['nombre']) ?>
-                            </option>
-                        <?php endforeach; ?>
-                    </select>
-                <?php endif; ?>
-            </div>
-            <?php if ($totalP > 0 && ($estado['nivel'] === 'naranja' || $estado['nivel'] === 'rojo')): ?>
-                <div class="aviso-flash flash-<?= $estado['nivel'] === 'rojo' ? 'error' : 'aviso' ?>">
-                    <?= h($estado['texto']) ?>. <a href="herramienta_productos.php?negocio=<?= $negocioId ?>">Actualizar →</a>
+                <div class="et-buscar">
+                    <span class="et-buscar-ic"><?= icono('lupa') ?></span>
+                    <input type="text" id="etBuscar" placeholder="Buscar producto por nombre o código…" autocomplete="off">
+                    <div class="et-resultados" id="etResultados" hidden></div>
                 </div>
-            <?php endif; ?>
+            </div>
+            <?php else: ?>
+                <p class="et-hint">Todavía no hay productos en el catálogo.</p>
             <?php endif; ?>
 
             <!-- 14 etiquetas en dos columnas (espejo de la hoja A4) -->
@@ -64,8 +46,9 @@ require_once dirname(__DIR__, 3) . '/lib/ui.php';
                 <?php endfor; ?>
             </div>
 
-            <div class="form-acciones et-acciones">
-                <button class="btn" type="submit">Generar etiquetas</button>
+            <div class="form-acciones et-acciones form-acciones-centro">
+                <button class="btn turquesa" type="submit">Generar etiquetas</button>
+                <button class="btn gris" type="button" id="etMayus">Mayúsculas</button>
                 <button class="btn gris" type="reset">Limpiar</button>
             </div>
         </form>
@@ -73,9 +56,34 @@ require_once dirname(__DIR__, 3) . '/lib/ui.php';
 
     <script>
       (function () {
+        // Formato de miles (igual al usado en el POS): solo dígitos, puntos cada 3 cifras.
+        function formatoMiles(v) {
+          v = String(v || '').replace(/[^0-9]/g, '');
+          return v === '' ? '' : v.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+        }
+        function formatearCampoMonto(el) {
+          var pos = el.selectionStart, antes = el.value.length;
+          el.value = formatoMiles(el.value);
+          var delta = el.value.length - antes;
+          try { el.selectionStart = el.selectionEnd = pos + delta; } catch (_) {}
+        }
+        document.querySelectorAll('.et-precio').forEach(function (el) {
+          if (el.value) el.value = formatoMiles(el.value);
+          el.addEventListener('input', function () { formatearCampoMonto(el); });
+        });
+
+        // Convierte todos los nombres de producto cargados a mayúsculas.
+        var btnMayus = document.getElementById('etMayus');
+        if (btnMayus) {
+          btnMayus.addEventListener('click', function () {
+            document.querySelectorAll('.et-nombre').forEach(function (el) {
+              el.value = el.value.toUpperCase();
+            });
+          });
+        }
+
         var box = document.querySelector('.et-buscar');
         if (!box) return;                          // sin catálogo no hay buscador
-        var negocio = box.dataset.negocio;
         var input = document.getElementById('etBuscar');
         var caja  = document.getElementById('etResultados');
         var ultimos = [];
@@ -91,7 +99,7 @@ require_once dirname(__DIR__, 3) . '/lib/ui.php';
             var pre = filas[i].querySelector('.et-precio');
             if (!nom.value.trim() && !pre.value.trim()) {
               nom.value = p.nombre;
-              pre.value = p.precio_venta ? Math.round(p.precio_venta) : '';
+              pre.value = p.precio_venta ? formatoMiles(Math.round(p.precio_venta)) : '';
               filas[i].classList.add('et-fila-nueva');
               setTimeout(function (f) { return function () { f.classList.remove('et-fila-nueva'); }; }(filas[i]), 900);
               return;
@@ -120,7 +128,7 @@ require_once dirname(__DIR__, 3) . '/lib/ui.php';
         function buscar() {
           var q = input.value.trim();
           if (q.length < 2) { caja.hidden = true; ultimos = []; return; }
-          fetch('productos_buscar.php?negocio_id=' + encodeURIComponent(negocio) + '&q=' + encodeURIComponent(q))
+          fetch('productos_buscar.php?q=' + encodeURIComponent(q))
             .then(function (r) { return r.json(); })
             .then(function (d) { pintar(d.productos || []); })
             .catch(function () { caja.hidden = true; });

@@ -78,6 +78,11 @@ final class ReposicionController extends BaseController
         $contadores = $negocioId ? Reposicion::contadoresPorEstado($negocioId) : array_fill_keys(
             array_diff(Reposicion::ESTADOS, ['borrador']), 0
         );
+        // Fase 6A: tareas pendientes de acción (asimétrico, distinto de
+        // $contadores arriba) — alimenta los badges de las pestañas
+        // Recibidas/Realizadas. En el iframe embebido no se usa (el POS ya
+        // trae el suyo): solo gasta la consulta cuando corresponde.
+        $contadorAccion = (!$embebido && $negocioId) ? Reposicion::contadorAccion([$negocioId]) : null;
 
         $borrador = null;
         $borradorItems = [];
@@ -126,7 +131,7 @@ final class ReposicionController extends BaseController
         }
 
         View::render('reposicion/index', compact(
-            'usuario', 'negocios', 'negocioId', 'tab', 'contadores',
+            'usuario', 'negocios', 'negocioId', 'tab', 'contadores', 'contadorAccion',
             'borrador', 'borradorItems', 'negocioEntrega', 'resumenBorrador', 'csrfToken',
             'buscar', 'estado', 'desde', 'hasta', 'negocioFiltro',
             'lista', 'total', 'paginas', 'pagina', 'embebido', 'temaPos'

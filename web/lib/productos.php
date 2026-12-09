@@ -787,31 +787,6 @@ function contar_productos(PDO $pdo): int
 }
 
 /**
- * Estado de actualización del catálogo según la fecha de la última carga.
- * Umbrales: < 7 días = ok (verde); 7–14 = naranja; > 14 = rojo; sin carga = vacío.
- * Devuelve ['nivel','dias','texto'].
- */
-function estado_actualizacion(?string $cargadoEn): array
-{
-    if (!$cargadoEn) {
-        return ['nivel' => 'vacio', 'dias' => null, 'texto' => 'No hay una base de datos disponible'];
-    }
-    $ts = strtotime($cargadoEn);
-    $dias = (int)floor((time() - $ts) / 86400);
-    if ($dias <= 6) {
-        $nivel = 'ok';
-        $texto = $dias <= 0 ? 'Actualizada hoy' : "Actualizada hace $dias día" . ($dias === 1 ? '' : 's');
-    } elseif ($dias <= 14) {
-        $nivel = 'naranja';
-        $texto = "Desactualizada: hace $dias días sin actualizar";
-    } else {
-        $nivel = 'rojo';
-        $texto = "Muy desactualizada: hace $dias días sin actualizar";
-    }
-    return ['nivel' => $nivel, 'dias' => $dias, 'texto' => $texto];
-}
-
-/**
  * Busca productos de un negocio por código (prefijo, si la consulta es numérica
  * y larga) o por nombre (LIKE). Devuelve [['codigo','nombre','precio_venta'], ...].
  */

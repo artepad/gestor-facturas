@@ -8,6 +8,7 @@ use App\Core\Session;
 use App\Core\View;
 use App\Models\CajaSesion;
 use App\Models\Promocion;
+use App\Models\Reposicion;
 use App\Models\Venta;
 
 /**
@@ -50,9 +51,13 @@ final class PosController extends BaseController
         // rechazo real vive en el servidor (PosApiController/lib/pos.php).
         $esExpress = ($sesion['tipo'] ?? 'fisica') === 'express';
 
+        // Fase 6A: notificaciones/contadores de Reposición dentro del POS
+        // (ventana principal: ver assets/reposicion_notificaciones.js).
+        $contadorReposicion = Reposicion::contadorAccion([(int)$sesion['negocio_id']]);
+
         View::render('pos/index', compact(
             'usuario', 'sesion', 'pinHash', 'temaPos', 'espera', 'ultima', 'resumen',
-            'avisoLarga', 'promos', 'csrfToken', 'esExpress'
+            'avisoLarga', 'promos', 'csrfToken', 'esExpress', 'contadorReposicion'
         ));
     }
 }

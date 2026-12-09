@@ -85,7 +85,6 @@ $rutaWeb = dirname(__DIR__, 3);
                     <button type="button" class="menu-item" id="btnBloquear"><?= icono('candado') ?> Bloquear</button>
                 <?php endif; ?>
                 <button type="button" class="menu-item" id="btnTemas"><?= icono('tema') ?> Temas</button>
-                <button type="button" class="menu-item" id="btnReposicion"><?= icono('reposicion') ?> Reposición</button>
                 <a class="menu-item" id="btnIrCaja" href="caja.php"><?= icono('caja') ?> Caja</a>
                 <a class="menu-item" id="btnSalir" href="home.php"><?= icono('salir') ?> Salir</a>
             </div>
@@ -107,6 +106,9 @@ $rutaWeb = dirname(__DIR__, 3);
         <button type="button" class="pos-tecla" data-accion="buscar"><b>F10</b> Buscar</button>
         <button type="button" class="pos-tecla" data-accion="borrar"><b>Supr</b> Borrar art.</button>
         <button type="button" class="pos-tecla" id="btnFV"><?= icono('etiqueta') ?> Consultar precios</button>
+        <button type="button" class="pos-tecla" id="btnReposicion">
+            <?= icono('reposicion') ?> Solicitar productos <span class="badge-contador" data-contador="general" hidden></span>
+        </button>
     </div>
     <?php if (!$esExpress): ?>
     <div class="pos-acciones-grupo">
@@ -511,17 +513,21 @@ $rutaWeb = dirname(__DIR__, 3);
      reutiliza 100% esa lógica (ver app/Controllers/ReposicionController.php
      y assets/reposicion_embebido.js). Las pestañas son del MODAL, no se
      repiten dentro del iframe (ver "embebido" en reposicion/index.php). -->
-<section class="pos-modal pos-modal-reposicion" id="modalReposicion" hidden aria-label="Reposición de productos">
+<section class="pos-modal pos-modal-reposicion" id="modalReposicion" hidden aria-label="Solicitar productos">
     <div class="repo-modal-cab">
-        <h2><?= icono('reposicion') ?> Reposición de productos</h2>
+        <h2><?= icono('reposicion') ?> Solicitar productos</h2>
     </div>
     <div class="repo-modal-tabs" id="repoModalTabs">
         <button type="button" class="repo-modal-tab activo" data-tab="actual">Pedido actual</button>
-        <button type="button" class="repo-modal-tab" data-tab="recibidas">Solicitudes recibidas</button>
-        <button type="button" class="repo-modal-tab" data-tab="realizadas">Solicitudes realizadas</button>
+        <button type="button" class="repo-modal-tab" data-tab="recibidas">Solicitudes recibidas
+            <span class="repo-tab-contador" data-contador="recibidas" <?= ($contadorReposicion['recibidas'] ?? 0) > 0 ? '' : 'hidden' ?>><?= (int)($contadorReposicion['recibidas'] ?? 0) ?></span>
+        </button>
+        <button type="button" class="repo-modal-tab" data-tab="realizadas">Solicitudes realizadas
+            <span class="repo-tab-contador" data-contador="realizadas" <?= ($contadorReposicion['realizadas'] ?? 0) > 0 ? '' : 'hidden' ?>><?= (int)($contadorReposicion['realizadas'] ?? 0) ?></span>
+        </button>
     </div>
     <div class="repo-modal-cuerpo">
-        <iframe id="repoFrame" title="Reposición de productos"></iframe>
+        <iframe id="repoFrame" title="Solicitar productos"></iframe>
     </div>
     <div class="pos-modal-btns">
         <button type="button" class="btn gris" data-cerrar>Cerrar (Esc)</button>
@@ -1902,6 +1908,15 @@ window.addEventListener('message', function (e) {
     if (e.data && e.data.tipo === 'reposicion-cerrar' && modalActivo === 'modalReposicion') {
         cerrarModal();
     }
+    // Fase 6B: la pantalla de adentro del iframe avisa qué solicitud/pestaña
+    // tiene abierta (ver assets/reposicion_embebido.js) -- el sondeo de este
+    // mismo POS (más abajo) los lee frescos en cada vuelta, así el iframe
+    // nunca necesita un sondeo propio (una sola consulta, como pidió el dueño).
+    if (e.data && e.data.tipo === 'reposicion-vigilar') {
+        window.REPO_SYNC_VIGILAR = e.data.solicitudId > 0
+            ? { solicitudId: e.data.solicitudId, version: e.data.version || 0 } : null;
+        window.REPO_SYNC_LISTA = !!e.data.lista;
+    }
 });
 
 /** Guarda lo pendiente de Reposición (si se llegó a abrir) antes de dejar esta página. */
@@ -1917,6 +1932,28 @@ Array.prototype.forEach.call([$('btnIrCaja'), $('btnSalir'), document.querySelec
         repoFlushAntesDeSalir(a.href);
     });
 });
+
+// ---------- Notificaciones de Reposición (Fase 6A) ----------
+// El POS es la "ventana principal": sondea él solo (nunca el iframe
+// mientras está embebido -- ver assets/reposicion_embebido.js/Fase 5) y
+// usa SIEMPRE el negocio de la caja activa, nunca uno elegido a mano.
+window.REPO_NOTIF = {
+    usuarioId: <?= (int)$usuario['id'] ?>,
+    csrfToken: <?= json_encode($csrfToken) ?>,
+    negocioId: <?= (int)$sesion['negocio_id'] ?>,
+    ultimoEventoId: <?= (int)\App\Models\Reposicion::maxEventoId() ?>,
+    alAbrirSolicitud: function (ev) {
+        var tab = (ev.estado_nuevo === 'enviado') ? 'realizadas' : 'recibidas';
+        if (!repoFrame) repoFrame = $('repoFrame');
+        abrirModal('modalReposicion', null);
+        $('codigo').blur();
+        repoFlush().then(function () {
+            repoTabActual = tab;
+            pintarRepoTabs();
+            repoFrame.src = 'reposicion_solicitud.php?id=' + ev.solicitud_id + '&embebido=1&tab=' + tab;
+        });
+    }
+};
 
 // ---------- Cobrar ----------
 function abrirCobrar() {
@@ -3069,5 +3106,7 @@ setInterval(reintentarTemaPendiente, 45000);
 pintarCarrito();   // pinta también las pestañas y el título del ticket
 })();
 </script>
+<?php $jsRepoV = @filemtime(dirname(__DIR__, 3) . '/assets/reposicion_notificaciones.js') ?: time(); ?>
+<script src="assets/reposicion_notificaciones.js?v=<?= $jsRepoV ?>"></script>
 </body>
 </html>

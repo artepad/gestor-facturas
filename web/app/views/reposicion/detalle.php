@@ -399,6 +399,7 @@ $mostrarScript = !in_array($solicitud['estado'], ['borrador', 'cancelada'], true
             <script type="application/json" id="repoDetalleDatos"><?= json_encode([
                 'solicitudId' => (int)$solicitud['id'],
                 'estado' => $solicitud['estado'],
+                'version' => (int)($solicitud['version'] ?? 0),
                 'csrfToken' => $csrfToken,
                 'prepEditable' => $prepEditable,
                 'recEditable' => $recEditable,

@@ -2,7 +2,7 @@
 /**
  * Vista de app/Controllers/ProductosController::panel().
  * Variables disponibles: $usuario, $negocios, $negocioId, $mensaje, $ultima,
- * $totalP, $estado, $historial, $nombreNegocio.
+ * $totalP, $historial, $nombreNegocio.
  *
  * Esta pantalla es el sub-panel de "Cargar Excel / Vaciar catálogo" del
  * módulo Productos (se llega acá desde productos.php, que es la puerta de
@@ -10,8 +10,10 @@
  * vivía acá se sacó: productos.php ya lo hace mejor (con ventas, auditoría,
  * filtros y paginación).
  *
- * Muestra la fecha de última actualización con aviso si está vieja (naranja > 1
- * semana, rojo > 2 semanas) e incluye salvaguardas contra el borrado accidental.
+ * Muestra cantidad de productos y fecha de la última importación de Excel,
+ * en texto neutral (sin aviso de "desactualizado": el catálogo se mantiene
+ * al día editando productos uno a uno, no solo con cargas de Excel) e
+ * incluye salvaguardas contra el borrado accidental.
  */
 
 require_once dirname(__DIR__, 3) . '/lib/ui.php';
@@ -47,17 +49,17 @@ require_once dirname(__DIR__, 3) . '/lib/ui.php';
         </form>
         <?php endif; ?>
 
-        <!-- Estado de la base de datos -->
+        <!-- Estado de la base de datos (informativo, sin aviso de antigüedad) -->
         <div class="panel">
-            <div class="bd-estado bd-<?= $estado['nivel'] ?>">
-                <span class="bd-punto"></span>
+            <div class="bd-estado">
                 <div class="bd-estado-txt">
-                    <strong><?= h($estado['texto']) ?></strong>
+                    <strong><?= (int)$totalP ?> producto<?= $totalP === 1 ? '' : 's' ?> en el catálogo</strong>
                     <span class="bd-sub">
-                        <?php if ($totalP > 0): ?>
-                            <?= (int)$totalP ?> productos ·
-                            última carga el <?= h(date('d-m-Y H:i', strtotime($ultima['cargado_en']))) ?>
+                        <?php if ($totalP > 0 && !empty($ultima['cargado_en'])): ?>
+                            Última importación de Excel: <?= h(date('d-m-Y H:i', strtotime($ultima['cargado_en']))) ?>
                             <?php if (!empty($ultima['usuario_nombre'])): ?> por <?= h($ultima['usuario_nombre']) ?><?php endif; ?>
+                        <?php elseif ($totalP > 0): ?>
+                            Todavía no se ha hecho ninguna importación de Excel.
                         <?php else: ?>
                             Sube un Excel de Eleventa para crear el catálogo de <?= h($nombreNegocio) ?>.
                         <?php endif; ?>

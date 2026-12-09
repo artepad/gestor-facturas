@@ -17,6 +17,14 @@
     var datos = JSON.parse(cajaDatos.textContent || '{}');
     var solicitudId = datos.solicitudId || 0;
 
+    // Fase 6B: mismo mecanismo que reposicion.js -- le dice al sondeo
+    // compartido (assets/reposicion_notificaciones.js) qué solicitud mirar y
+    // en qué versión la conoce esta pantalla.
+    window.REPO_SYNC_VIGILAR = { solicitudId: solicitudId, version: datos.version || 0 };
+    function fijarVigilancia(version) {
+        if (version != null) window.REPO_SYNC_VIGILAR.version = version;
+    }
+
     function $(id) { return document.getElementById(id); }
 
     function api(accion, cuerpo) {
@@ -116,7 +124,11 @@
         var resumen = datos.resumenPrep || { n_total: 0, n_revisados: 0, n_completos: 0, n_parciales: 0, n_sin_disponibilidad: 0 };
         var timersPrep = {}; // itemId -> {timer, fn}
 
-        function actualizarProgreso() {
+        // Fase 6B: var+function (no "function actualizarProgreso() {}") a
+        // propósito -- en modo estricto una función declarada dentro de un
+        // bloque `if` queda acotada a ese bloque; con var queda visible para
+        // aplicarSincronizacion() más abajo, declarada fuera de este `if`.
+        var actualizarProgreso = function () {
             var txt = $('prepProgresoTxt');
             if (txt) txt.textContent = resumen.n_revisados + ' de ' + resumen.n_total + ' revisados';
             var relleno = $('prepProgresoRelleno');
@@ -125,10 +137,11 @@
             if (btnConfirmar) btnConfirmar.disabled = resumen.n_revisados < resumen.n_total;
             var btnSinDisp = $('btnCancelarSinDisp');
             if (btnSinDisp) btnSinDisp.hidden = !(resumen.n_total > 0 && resumen.n_sin_disponibilidad === resumen.n_total);
-        }
+        };
         actualizarProgreso();
 
-        function pintarFilaPrep(tr, item) {
+        // Fase 6B: var+function, mismo motivo que actualizarProgreso() arriba.
+        var pintarFilaPrep = function (tr, item) {
             tr.className = '';
             if (item.preparado) {
                 var env = parseFloat(item.cantidad_enviada || 0);
@@ -137,7 +150,7 @@
             }
             var chk = tr.querySelector('.repo-prep-check');
             if (chk) chk.checked = !!item.preparado;
-        }
+        };
 
         // Guarda la cantidad solicitada en cada fila para poder clasificar completo/parcial sin pedirla al servidor.
         document.querySelectorAll('#tablaPreparacionBody tr').forEach(function (tr) {
@@ -154,6 +167,7 @@
             var cantidad = parseFloat((input.value || '0').replace(',', '.'));
             if (isNaN(cantidad) || cantidad < 0) cantidad = 0;
             var base = input.dataset.base;
+            tr.dataset.guardando = '1'; // Fase 6B: el sondeo no toca esta fila mientras esto está en vuelo
             return api('cantidad_enviada', { item_id: itemId, cantidad: cantidad, cantidad_base: base })
                 .then(function (j) {
                     input.dataset.base = j.item.cantidad_enviada;
@@ -162,6 +176,7 @@
                     resumen = j.resumen;
                     actualizarProgreso();
                     mostrarEn('prepGuardado', 'Guardado.');
+                    fijarVigilancia(j.version);
                 })
                 .catch(function (e) {
                     if (e.payload && e.payload.item) {
@@ -172,7 +187,8 @@
                         actualizarProgreso();
                     }
                     mostrarEn('prepGuardado', e.message, true);
-                });
+                })
+                .then(function () { delete tr.dataset.guardando; });
         }
 
         document.getElementById('tablaPreparacionBody').addEventListener('input', function (e) {
@@ -198,6 +214,7 @@
                     resumen = j.resumen;
                     actualizarProgreso();
                     mostrarEn('prepGuardado', 'Guardado.');
+                    fijarVigilancia(j.version);
                 })
                 .catch(function (e2) {
                     chk.checked = !chk.checked;
@@ -268,11 +285,12 @@
     if (datos.recEditable) {
         var timersRec = {};
 
-        function pintarFilaRec(tr, item) {
+        // Fase 6B: var+function, mismo motivo que pintarFilaPrep() más arriba.
+        var pintarFilaRec = function (tr, item) {
             var enviada = parseFloat(tr.dataset.enviada || 0);
             var recibida = parseFloat(item.cantidad_recibida);
             tr.className = Math.abs(recibida - enviada) > 0.0005 ? 'repo-fila-diferencia' : '';
-        }
+        };
         document.querySelectorAll('#tablaRecepcionBody tr').forEach(function (tr) {
             var celdaEnviada = tr.children[3];
             if (celdaEnviada) tr.dataset.enviada = parseFloat(celdaEnviada.textContent.replace(',', '.')) || 0;
@@ -284,12 +302,14 @@
             var cantidad = parseFloat((input.value || '0').replace(',', '.'));
             if (isNaN(cantidad) || cantidad < 0) cantidad = 0;
             var base = input.dataset.base;
+            tr.dataset.guardando = '1'; // Fase 6B: el sondeo no toca esta fila mientras esto está en vuelo
             return api('cantidad_recibida', { item_id: itemId, cantidad: cantidad, cantidad_base: base })
                 .then(function (j) {
                     input.dataset.base = j.item.cantidad_recibida;
                     input.value = numTxt(j.item.cantidad_recibida);
                     pintarFilaRec(tr, j.item);
                     mostrarEn('recGuardado', 'Guardado.');
+                    fijarVigilancia(j.version);
                 })
                 .catch(function (e) {
                     if (e.payload && e.payload.item) {
@@ -298,7 +318,8 @@
                         pintarFilaRec(tr, e.payload.item);
                     }
                     mostrarEn('recGuardado', e.message, true);
-                });
+                })
+                .then(function () { delete tr.dataset.guardando; });
         }
 
         var tbodyRec = document.getElementById('tablaRecepcionBody');
@@ -329,7 +350,7 @@
             clearTimeout(tObs);
             if (!obsInput || !obsPendiente) return Promise.resolve();
             return api('observacion_recepcion', { solicitud_id: solicitudId, texto: obsInput.value })
-                .then(function () { obsPendiente = false; mostrarEn('recGuardado', 'Observación guardada.'); })
+                .then(function (j) { obsPendiente = false; mostrarEn('recGuardado', 'Observación guardada.'); fijarVigilancia(j.version); })
                 .catch(function (e) { mostrarEn('recGuardado', e.message, true); });
         }
         window.addEventListener('pagehide', function () {
@@ -422,6 +443,66 @@
                 });
         });
     }
+
+    // ---------- Fase 6B: sincronización automática de esta solicitud ----------
+    var bannerCambioEstado = null;
+    function avisoCambioEstado(estadoNuevo) {
+        if (bannerCambioEstado) return;
+        bannerCambioEstado = document.createElement('div');
+        bannerCambioEstado.className = 'repo-toast';
+        bannerCambioEstado.style.position = 'static';
+        bannerCambioEstado.style.margin = '0 0 14px';
+        var etiquetas = { pendiente: 'Pendiente', en_preparacion: 'En preparación', enviado: 'Enviado', recibido: 'Recibido', cancelada: 'Cancelada' };
+        bannerCambioEstado.innerHTML =
+            '<span class="badge-reposicion b-' + estadoNuevo + '">' + (etiquetas[estadoNuevo] || estadoNuevo) + '</span>' +
+            '<div class="repo-toast-cuerpo"><strong>Esta solicitud cambió de estado en otro equipo.</strong>' +
+            '<div class="texto-tenue">Actualiza la página para ver los datos más recientes.</div></div>' +
+            '<button type="button" class="btn">Actualizar</button>';
+        bannerCambioEstado.querySelector('button').addEventListener('click', function () { window.location.reload(); });
+        var cab = document.querySelector('.cab-modulo');
+        if (cab && cab.parentNode) cab.parentNode.insertBefore(bannerCambioEstado, cab.nextSibling);
+    }
+
+    function aplicarSincronizacion(patch) {
+        if (!patch || patch.id !== solicitudId) return;
+        if (patch.version === window.REPO_SYNC_VIGILAR.version) return;
+        window.REPO_SYNC_VIGILAR.version = patch.version;
+        if (patch.estado !== datos.estado) { avisoCambioEstado(patch.estado); return; }
+
+        var itemsPorId = {};
+        (patch.items || []).forEach(function (it) { itemsPorId[it.id] = it; });
+
+        if (datos.prepEditable) {
+            Array.prototype.forEach.call(document.querySelectorAll('#tablaPreparacionBody tr[data-item-id]'), function (tr) {
+                var it = itemsPorId[tr.dataset.itemId];
+                var input = tr.querySelector('.repo-prep-cantidad');
+                if (!it || tr.dataset.guardando || document.activeElement === input) return;
+                input.dataset.base = it.cantidad_enviada;
+                input.value = numTxt(it.cantidad_enviada);
+                pintarFilaPrep(tr, it);
+            });
+            if (patch.resumen_preparacion) { resumen = patch.resumen_preparacion; actualizarProgreso(); }
+        }
+        if (datos.recEditable) {
+            Array.prototype.forEach.call(document.querySelectorAll('#tablaRecepcionBody tr[data-item-id]'), function (tr) {
+                var it = itemsPorId[tr.dataset.itemId];
+                var input = tr.querySelector('.repo-rec-cantidad');
+                if (!it || tr.dataset.guardando || document.activeElement === input) return;
+                input.dataset.base = it.cantidad_recibida;
+                input.value = numTxt(it.cantidad_recibida);
+                pintarFilaRec(tr, it);
+            });
+            var obsRec = $('recObservacion');
+            if (obsRec && document.activeElement !== obsRec && !obsPendiente) {
+                obsRec.value = patch.observacion_recepcion || '';
+            }
+        }
+    }
+
+    document.addEventListener('repo-novedades', function (e) {
+        var j = e.detail;
+        if (j && j.solicitud) aplicarSincronizacion(j.solicitud);
+    });
 
     // ---------- Fase 5: embebido en el POS ----------
     // Si no hay ninguna ventana secundaria propia abierta (Cancelar,

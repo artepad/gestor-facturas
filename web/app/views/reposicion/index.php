@@ -97,7 +97,7 @@ $urlTab = function (string $t) use ($negocioId, $embebido) {
 <html lang="es">
 <head>
     <meta charset="utf-8">
-    <title>Reposición de productos</title>
+    <title>Solicitar productos</title>
     <?php $cssV = @filemtime(__DIR__ . '/../../../assets/estilo.css') ?: time(); ?>
     <link rel="stylesheet" href="assets/estilo.css?v=<?= $cssV ?>">
     <?php $temaCssV = @filemtime(__DIR__ . '/../../../assets/pos-temas.css') ?: time(); ?>
@@ -106,7 +106,15 @@ $urlTab = function (string $t) use ($negocioId, $embebido) {
 <body data-tema="<?= e($temaPos) ?>" class="repo-embebido">
     <script>window.REPO_EMBEBIDO = true;</script>
 <?php else: ?>
-<?php cabecera_dashboard($usuario, 'reposicion', 'Reposición de productos'); ?>
+<?php cabecera_dashboard($usuario, 'reposicion', 'Solicitar productos'); ?>
+<?php if ($negocioId): ?>
+<script>
+  // Fase 6A: acá SÍ hay un negocio concreto elegido (a diferencia del resto
+  // del panel, que agrega todos los visibles) -- se aplica antes de que el
+  // motor de sondeo arranque (ver assets/reposicion_notificaciones.js).
+  if (window.REPO_NOTIF) window.REPO_NOTIF.negocioId = <?= (int)$negocioId ?>;
+</script>
+<?php endif; ?>
 <?php endif; ?>
 
     <div class="contenido">
@@ -114,7 +122,7 @@ $urlTab = function (string $t) use ($negocioId, $embebido) {
         <div class="cab-modulo modulo-turquesa">
             <div class="cab-modulo-tit">
                 <span class="modulo-badge"><?= icono('reposicion') ?></span>
-                <h2>Reposición de productos</h2>
+                <h2>Solicitar productos</h2>
             </div>
             <div class="cab-modulo-der">
                 <?php if (count($negocios) > 1): ?>
@@ -169,7 +177,13 @@ $urlTab = function (string $t) use ($negocioId, $embebido) {
              app/views/pos/index.php) -- no se duplican acá. -->
         <nav class="repo-tabs">
             <?php foreach ($TABS_TIT as $t => $titulo): ?>
-                <a class="repo-tab <?= $tab === $t ? 'activo' : '' ?>" href="<?= e($urlTab($t)) ?>"><?= e($titulo) ?></a>
+                <a class="repo-tab <?= $tab === $t ? 'activo' : '' ?>" href="<?= e($urlTab($t)) ?>">
+                    <?= e($titulo) ?>
+                    <?php if ($t === 'recibidas' || $t === 'realizadas'): ?>
+                        <span class="repo-tab-contador" data-contador="<?= e($t) ?>"
+                              <?= ($contadorAccion[$t] ?? 0) > 0 ? '' : 'hidden' ?>><?= (int)($contadorAccion[$t] ?? 0) ?></span>
+                    <?php endif; ?>
+                </a>
             <?php endforeach; ?>
         </nav>
         <?php endif; ?>
@@ -302,6 +316,7 @@ $urlTab = function (string $t) use ($negocioId, $embebido) {
                     'negocioEntregaId' => (int)$negocioEntrega['id'],
                     'negocioEntregaNombre' => $negocioEntrega['nombre'],
                     'solicitudId' => (int)($borrador['id'] ?? 0),
+                    'version' => (int)($borrador['version'] ?? 0),
                     'csrfToken' => $csrfToken,
                     'nProductos' => (int)$resumenBorrador['n_productos'],
                     'etiquetasUnidad' => Reposicion::ETIQUETAS_UNIDAD,
@@ -402,9 +417,9 @@ $urlTab = function (string $t) use ($negocioId, $embebido) {
                                 <th class="col-ocultar-movil">Fecha</th>
                                 <th class="col-num">Productos</th><th>Estado</th><th></th>
                             </tr></thead>
-                            <tbody>
+                            <tbody id="repoListaBody">
                             <?php foreach ($lista as $s): ?>
-                                <tr>
+                                <tr data-solicitud-id="<?= (int)$s['id'] ?>">
                                     <td class="texto-tenue">#<?= (int)$s['id'] ?></td>
                                     <td><?= e($s['negocio_solicitante_nombre']) ?></td>
                                     <td><?= e($s['negocio_entrega_nombre']) ?></td>
@@ -441,6 +456,19 @@ $urlTab = function (string $t) use ($negocioId, $embebido) {
                     <?php endif; ?>
                 </div>
             <?php endif; ?>
+            <script type="application/json" id="repoListaDatos"><?= json_encode([
+                'tab' => $tab,
+                'negocioId' => $negocioId,
+                'negocioFiltro' => $negocioFiltro,
+                'estado' => $estado,
+                'desde' => $desde,
+                'hasta' => $hasta,
+                'buscar' => $buscar,
+                'pagina' => $pagina,
+                'embebido' => $embebido,
+                'etiquetasEstado' => Reposicion::ETIQUETAS_ESTADO,
+            ], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP) ?></script>
+            <script src="assets/reposicion_lista.js"></script>
             <?php if ($embebido): ?><script src="assets/reposicion_embebido.js"></script><?php endif; ?>
         <?php endif; ?>
 

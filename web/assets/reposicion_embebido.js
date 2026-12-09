@@ -22,6 +22,22 @@
  *    tiene nada pendiente (ej. Recibidas/Realizadas), se responde ok de inmediato.
  *  - iframe -> padre: {tipo:'reposicion-cerrar'} cuando Escape no cerró
  *    ninguna ventana secundaria propia (ver reposicion.js/reposicion_detalle.js).
+ *
+ * Fase 6B (sincronización en vivo, reutilizando el mismo sondeo de Fase 6A
+ * -- "una única consulta" cuando está embebido, como pidió el dueño):
+ *  - iframe -> padre: {tipo:'reposicion-vigilar', solicitudId, version, lista}
+ *    se manda UNA vez al cargar, si la página de adentro dejó
+ *    window.REPO_SYNC_VIGILAR (el "pedido actual"/una solicitud abierta en
+ *    reposicion.js/reposicion_detalle.js) o window.REPO_SYNC_LISTA (una
+ *    pestaña Recibidas/Realizadas/Todas en reposicion_lista.js). El padre
+ *    (ver pos/index.php) guarda esto y lo manda en SU PROPIO sondeo -- el
+ *    iframe nunca arranca un sondeo propio.
+ *  - padre -> iframe: {tipo:'reposicion-novedades', datos} reenvía tal cual
+ *    la respuesta completa que el padre ya recibió de su sondeo (mismo
+ *    objeto que consume avisarIframe() en reposicion_notificaciones.js) --
+ *    se reparte como un evento local 'repo-novedades' para que
+ *    reposicion.js/reposicion_detalle.js/reposicion_lista.js lo consuman
+ *    con el mismo código que usan cuando sondean ellos mismos (standalone).
  */
 (function () {
     'use strict';
@@ -32,17 +48,34 @@
     }
 
     window.addEventListener('message', function (e) {
-        if (!mensajeValido(e) || !e.data || e.data.tipo !== 'reposicion-flush') return;
-        var flush = (typeof window.REPO_FLUSH === 'function') ? window.REPO_FLUSH() : Promise.resolve();
-        Promise.resolve(flush).then(function () {
-            window.parent.postMessage({ tipo: 'reposicion-flush-resultado', ok: true }, window.location.origin);
-        }).catch(function (err) {
-            window.parent.postMessage({
-                tipo: 'reposicion-flush-resultado', ok: false,
-                error: (err && err.message) || 'No se pudo guardar un cambio pendiente.'
-            }, window.location.origin);
-        });
+        if (!mensajeValido(e) || !e.data) return;
+        if (e.data.tipo === 'reposicion-flush') {
+            var flush = (typeof window.REPO_FLUSH === 'function') ? window.REPO_FLUSH() : Promise.resolve();
+            Promise.resolve(flush).then(function () {
+                window.parent.postMessage({ tipo: 'reposicion-flush-resultado', ok: true }, window.location.origin);
+            }).catch(function (err) {
+                window.parent.postMessage({
+                    tipo: 'reposicion-flush-resultado', ok: false,
+                    error: (err && err.message) || 'No se pudo guardar un cambio pendiente.'
+                }, window.location.origin);
+            });
+            return;
+        }
+        if (e.data.tipo === 'reposicion-novedades') {
+            document.dispatchEvent(new CustomEvent('repo-novedades', { detail: e.data.datos }));
+        }
     });
+
+    if (window.REPO_SYNC_VIGILAR) {
+        window.parent.postMessage({
+            tipo: 'reposicion-vigilar',
+            solicitudId: window.REPO_SYNC_VIGILAR.solicitudId,
+            version: window.REPO_SYNC_VIGILAR.version
+        }, window.location.origin);
+    }
+    if (window.REPO_SYNC_LISTA) {
+        window.parent.postMessage({ tipo: 'reposicion-vigilar', lista: true }, window.location.origin);
+    }
 
     // Si ningún modal propio consumió el Escape primero (ver el comentario
     // de cabecera), se le pide al POS que cierre el modal principal.

@@ -566,6 +566,11 @@ body[data-tema="alta_visibilidad"] .pos-modal-btns .btn,
 body[data-tema="alta_visibilidad"] .pos-modal-btns .grande { font-size: 17px; padding: 12px 20px; }
 body[data-tema="alta_visibilidad"] .mov-icono { width: 38px; height: 38px; }
 body[data-tema="alta_visibilidad"] .campo-peso-signo { font-size: 16px; }
+/* El padding genérico de los inputs de modal de este tema (arriba) resetea
+   las 4 esquinas y, por especificidad, le gana al padding-left reservado
+   para el chip del $ en Entrada/Salida de efectivo (ver .campo-peso en
+   estilo.css) — tapaba los primeros dígitos del monto. Se repone acá. */
+body[data-tema="alta_visibilidad"] .campo-peso input[type=text] { padding-left: 46px; }
 
 /* ---------- Cobrar (todas las formas de pago) ---------- */
 body[data-tema="alta_visibilidad"] .cobrar-total { font-size: 46px; }

@@ -34,6 +34,12 @@ html { height: 100%; }
    en móvil.) */
 body { display: flex; flex-direction: column; height: 100vh; height: 100dvh;
   overflow: hidden; }
+/* Reposición embebida en el iframe del POS (Fase 5): esta vista no pasa por
+   cabecera_dashboard(), así que no existe el .main-scroll que le da el
+   scroll al resto del panel -- sin este override heredaba el overflow:
+   hidden de arriba y el contenido que no entraba en el iframe quedaba
+   inalcanzable (botones de más abajo nunca visibles). */
+body.repo-embebido { display: block; height: auto; overflow: visible; }
 
 /* Barras superiores (conservadas del diseño de escritorio) */
 .franja { height: 5px; background: var(--verde); flex-shrink: 0; }
@@ -221,6 +227,8 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh;
 }
 .negocio-card .acciones { display: flex; gap: 8px; flex-wrap: wrap; margin-top: auto; }
 .btn.sm { padding: 7px 12px; font-size: 13px; }
+.btn.turquesa { background: #0d9488; }
+.btn.turquesa:hover { background: #0b7d73; }
 .btn.verde { background: var(--verde-ok); }
 .btn.verde:hover { background: #1e8449; }
 .cab-acciones { display: flex; justify-content: space-between;
@@ -514,18 +522,22 @@ tr:hover td { background: #eef5ff; }
   .tabla-caja th, .tabla-caja td { padding: 7px 4px; font-size: 13px; }
   .tabla-caja input { width: 100%; min-width: 54px; }
 }
-/* Gestor de etiquetas: 14 campos en dos columnas (espejo de la hoja A4) */
+/* Gestor de etiquetas: 14 campos en dos columnas (espejo de la hoja A4).
+   Color de identidad de la página: turquesa, el mismo tono que ya usa la
+   familia de Productos (.modulo-turquesa) — aplicado moderado: cabecera,
+   buscador, numeración y foco de los campos. */
 .et-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px 28px; }
 .et-fila { display: flex; align-items: center; gap: 10px; }
-.et-n { width: 22px; flex-shrink: 0; text-align: right; font-size: 12px;
-  color: var(--texto-tenue); font-variant-numeric: tabular-nums; }
+.et-n { width: 24px; height: 24px; flex-shrink: 0; display: flex; align-items: center;
+  justify-content: center; border-radius: 50%; background: #0d9488; color: #fff;
+  font-size: 11.5px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .et-fila .et-nombre { flex: 1; min-width: 0; height: 40px; padding: 0 12px;
   border: 1px solid var(--borde); border-radius: 8px; font: inherit; }
 .et-precio-wrap { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
 .et-precio-wrap .et-peso { color: var(--texto-sec); }
 .et-fila .et-precio { width: 92px; height: 40px; padding: 0 10px; border: 1px solid var(--borde);
   border-radius: 8px; font: inherit; text-align: right; }
-.et-fila input:focus { outline: none; border-color: var(--azul); box-shadow: 0 0 0 3px rgba(21,101,192,.10); }
+.et-fila input:focus { outline: none; border-color: #0d9488; box-shadow: 0 0 0 3px rgba(13,148,136,.12); }
 .et-fila-nueva input { background: #fffbe6; transition: background .9s ease; }
 .et-acciones { margin-top: 4px; }
 
@@ -580,17 +592,9 @@ tr:hover td { background: #eef5ff; }
 
 /* Tarjeta de estado del catálogo */
 .bd-estado { display: flex; align-items: center; gap: 12px; }
-.bd-punto { width: 14px; height: 14px; border-radius: 50%; flex-shrink: 0; }
 .bd-estado-txt { display: flex; flex-direction: column; gap: 2px; }
 .bd-estado-txt strong { font-size: 15px; }
 .bd-sub { font-size: 12.5px; color: var(--texto-sec); }
-.bd-ok      .bd-punto { background: var(--verde-ok); }
-.bd-naranja .bd-punto { background: #e67e22; }
-.bd-rojo    .bd-punto { background: var(--rojo); }
-.bd-vacio   .bd-punto { background: var(--texto-tenue); }
-.bd-ok      .bd-estado-txt strong { color: #1e7e44; }
-.bd-naranja .bd-estado-txt strong { color: #b9690e; }
-.bd-rojo    .bd-estado-txt strong { color: var(--rojo); }
 
 /* Fila de carga (archivo + botón / confirmar + botón) */
 .bd-carga { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
@@ -693,33 +697,29 @@ tr:hover td { background: #eef5ff; }
 .conflicto-extra { margin-top: 8px; }
 
 /* Buscador del Gestor de Etiquetas */
-.et-panel { display: flex; flex-direction: column; gap: 16px; }
+.et-panel { display: flex; flex-direction: column; gap: 16px; border-top: 4px solid #0d9488; }
 .et-buscar-fila { display: flex; gap: 12px; align-items: center; }
-.et-negocio-sel { height: 46px; flex-shrink: 0; padding: 0 12px; border: 1px solid var(--borde);
-  border-radius: 10px; font: inherit; font-size: 14px; background: #fff; }
 .et-hint { margin: 0; font-size: 13px; color: var(--texto-sec); }
-.et-hint-grande { flex: 1; }
 .et-buscar { position: relative; flex: 1; display: flex; align-items: center; }
 .et-buscar-ic { position: absolute; left: 14px; top: 50%; transform: translateY(-50%);
-  color: var(--texto-tenue); display: flex; pointer-events: none; }
+  color: #0d9488; display: flex; pointer-events: none; }
 .et-buscar-ic .ic { width: 18px; height: 18px; }
-.et-buscar input { width: 100%; height: 46px; padding: 0 14px 0 42px; border: 1px solid var(--borde);
+.et-buscar input { width: 100%; height: 46px; padding: 0 14px 0 42px; border: 1.5px solid #bfe6e2;
   border-radius: 10px; font: inherit; font-size: 16px; }   /* 16px evita el zoom de iOS */
-.et-buscar input:focus { outline: none; border-color: var(--azul); box-shadow: 0 0 0 3px rgba(21,101,192,.12); }
+.et-buscar input:focus { outline: none; border-color: #0d9488; box-shadow: 0 0 0 3px rgba(13,148,136,.12); }
 .et-resultados { position: absolute; top: calc(100% + 4px); left: 0; right: 0; z-index: 30;
   background: #fff; border: 1px solid var(--borde); border-radius: 8px; box-shadow: 0 6px 20px rgba(0,0,0,.12);
   max-height: 320px; overflow-y: auto; }
 .et-res { display: grid; grid-template-columns: 110px 1fr auto; gap: 10px; align-items: center;
   padding: 9px 12px; cursor: pointer; border-bottom: 1px solid #eef1f4; }
 .et-res:last-child { border-bottom: none; }
-.et-res:hover { background: #eef5ff; }
+.et-res:hover { background: #e6f7f5; }
 .er-cod { font-size: 12px; color: var(--texto-tenue); font-variant-numeric: tabular-nums; }
 .er-nom { font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .er-precio { font-size: 13.5px; font-weight: 700; color: var(--verde-ok); white-space: nowrap; }
 .et-res-vacio { padding: 12px; color: var(--texto-tenue); font-size: 13px; text-align: center; }
 @media (max-width: 640px) {
   .et-buscar-fila { flex-direction: column; align-items: stretch; }
-  .et-negocio-sel { width: 100%; }
   .et-grid { grid-template-columns: 1fr; }
 }
 
@@ -2838,6 +2838,33 @@ a.stat-card:hover { box-shadow: 0 4px 14px rgba(0,0,0,.09); transform: translate
 .badge-reposicion.b-enviado        { background: var(--pos-pat-morado-bg, #ecdcf5); color: var(--pos-pat-morado-fg, #5a2a7a); }
 .badge-reposicion.b-recibido       { background: var(--pos-pat-verde-bg, #e8f8ef); color: var(--pos-pat-verde-fg, #1e7e44); }
 .badge-reposicion.b-cancelada      { background: var(--pos-pat-rojo-bg, #fdecea); color: var(--pos-pat-rojo-fg, var(--rojo)); }
+
+/* Fase 6A: contador de tareas pendientes de Reposición, reusado en varios
+   lugares (menú "Opciones" del POS, submenú "Reposición de productos",
+   pestañas Recibidas/Realizadas) — [data-contador] lo llena/oculta
+   assets/reposicion_notificaciones.js. Oculto en 0 (atributo "hidden"). */
+.badge-contador { display: inline-flex; align-items: center; justify-content: center;
+  min-width: 18px; height: 18px; padding: 0 5px; margin-left: 4px;
+  border-radius: 999px; background: var(--pos-rojo, #e74c3c); color: #fff;
+  font-size: 11px; font-weight: 700; line-height: 1; vertical-align: 2px; }
+
+/* Avisos discretos (toasts) de Reposición: esquina inferior derecha, nunca
+   tapan el código de barras ni los controles principales. Mismo criterio
+   visual que .pos-toast pero propio (varios pueden convivir, uno por
+   evento, apilados). */
+.repo-toasts { position: fixed; right: 16px; bottom: 16px; z-index: 9000;
+  display: flex; flex-direction: column; gap: 8px; max-width: 360px; }
+.repo-toast { display: flex; align-items: center; gap: 10px; background: var(--pos-surface, #fff);
+  border: 1px solid var(--pos-borde, var(--borde)); border-radius: 10px; padding: 10px 12px;
+  box-shadow: 0 4px 16px rgba(0,0,0,.18); animation: repoToastEntra .18s ease-out; }
+.repo-toast-cuerpo { flex: 1; min-width: 0; }
+.repo-toast-cuerpo strong { display: block; font-size: 13px; color: var(--pos-texto, var(--texto)); }
+.repo-toast-cuerpo .texto-tenue { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.repo-toast-ver { border: none; background: var(--pos-turquesa, #0d9488); color: #fff; font-size: 12px;
+  font-weight: 600; padding: 6px 10px; border-radius: 6px; cursor: pointer; white-space: nowrap; }
+.repo-toast-cerrar { border: none; background: transparent; color: var(--pos-texto-tenue, var(--texto-tenue));
+  font-size: 18px; line-height: 1; cursor: pointer; padding: 0 2px; }
+@keyframes repoToastEntra { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
 
 /* Tarjetas de contador por estado (cabecera del módulo): mismo .stat-card
    genérico de Inventario/Ingresos, con un acento de color propio por

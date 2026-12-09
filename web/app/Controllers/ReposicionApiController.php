@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace App\Controllers;
 
+use App\Core\Database;
 use App\Core\Request;
 use App\Core\Session;
 use App\Models\Producto;
@@ -39,6 +40,8 @@ final class ReposicionApiController
         $esPost = Request::metodo() === 'POST';
 
         try {
+            $idsVisibles = array_map(fn($n) => (int)$n['id'], \negocios_visibles($usuario));
+
             // ---------- Buscar productos (solo lectura) ----------
             // Junta dos fuentes en un solo resultado, sin duplicar ningún
             // catálogo: el catálogo general (con código) y "Consultar
@@ -67,6 +70,116 @@ final class ReposicionApiController
                 \responder_json(['ok' => true, 'resultados' => array_merge($catalogo, $sinCodigo)]);
             }
 
+            // ---------- Novedades de notificaciones (Fase 6A, solo lectura) ----------
+            // Alimenta el sondeo cada ~5s del navegador: eventos nuevos desde
+            // "desde_id" (para los avisos discretos), cuántos quedan sin
+            // marcar como vistos, y los contadores de TAREAS pendientes de
+            // acción (distinto de "no leídos" — ver Reposicion::contadorAccion()).
+            // negocio_id es opcional: sin él, se agrega sobre TODOS los
+            // negocios visibles del usuario (así se usa desde el layout
+            // compartido, que no tiene un negocio "activo" como el POS).
+            //
+            // Fase 6B (mismo request, sin sondeos aparte — ver CLAUDE.md/web):
+            // "vigilar_solicitud"+"version_conocida" devuelven una foto nueva
+            // de ESA solicitud si su version cambió (refresca en vivo el
+            // "Pedido actual"/la preparación/la recepción que el navegador
+            // tenga abierta); "vigilar_lista=1" agrega los cambios de estado
+            // de cualquier solicitud del negocio (sin importar qué lado la
+            // generó) para refrescar las pestañas Recibidas/Realizadas/Todas.
+            if ($accion === 'novedades') {
+                $negocioId = (int)Request::get('negocio_id');
+                $negocioIds = ($negocioId > 0 && in_array($negocioId, $idsVisibles, true)) ? [$negocioId] : $idsVisibles;
+                $desdeId = max(0, (int)Request::get('desde_id'));
+
+                $solicitudPatch = null;
+                $solicitudVigilada = (int)Request::get('vigilar_solicitud');
+                if ($solicitudVigilada > 0) {
+                    $sol = Reposicion::porId($solicitudVigilada);
+                    $autorizado = $sol && ($sol['estado'] === 'borrador'
+                        ? in_array((int)$sol['negocio_solicitante_id'], $idsVisibles, true)
+                        : (in_array((int)$sol['negocio_solicitante_id'], $idsVisibles, true)
+                            || in_array((int)$sol['negocio_entrega_id'], $idsVisibles, true)));
+                    if ($autorizado) {
+                        $versionConocida = max(0, (int)Request::get('version_conocida'));
+                        if ((int)$sol['version'] !== $versionConocida) {
+                            $solicitudPatch = Reposicion::snapshotDetalle($solicitudVigilada);
+                        }
+                    }
+                }
+
+                $eventosLista = null;
+                if (Request::get('vigilar_lista') === '1') {
+                    $eventosLista = array_map(fn($e) => [
+                        'solicitud_id' => (int)$e['solicitud_id'],
+                        'estado_nuevo' => $e['estado_nuevo'],
+                    ], Reposicion::eventosDesde($idsVisibles, $desdeId));
+                }
+
+                \responder_json([
+                    'ok' => true,
+                    'servidor_max_id' => Reposicion::maxEventoId(),
+                    'eventos' => array_map(fn($e) => [
+                        'id'                     => (int)$e['id'],
+                        'solicitud_id'           => (int)$e['solicitud_id'],
+                        'estado_nuevo'           => $e['estado_nuevo'],
+                        'negocio_origen_nombre'  => $e['negocio_origen_nombre'],
+                        'usuario_nombre'         => $e['usuario_nombre'],
+                        'n_productos'            => (int)$e['n_productos'],
+                        'creado_en'              => $e['creado_en'],
+                    ], Reposicion::eventosNuevos($negocioIds, $desdeId)),
+                    'no_leidos'   => Reposicion::contarNoLeidos($negocioIds, (int)$usuario['id']),
+                    'contadores'  => Reposicion::contadorAccion($negocioIds),
+                    'solicitud'   => $solicitudPatch,
+                    'eventos_lista' => $eventosLista,
+                ]);
+            }
+
+            // ---------- Tabla de un listado (Recibidas/Realizadas/Todas), solo lectura ----------
+            // Fase 6B: refresca en vivo la página activa de la tabla cuando
+            // el sondeo de arriba detecta un cambio relevante en
+            // "eventos_lista" — nunca se pide sola cada 5s, solo cuando algo
+            // realmente cambió (ver assets/reposicion_lista.js).
+            if ($accion === 'tabla_lista') {
+                $tab = Request::get('tab');
+                if (!in_array($tab, ['recibidas', 'realizadas', 'todas'], true)) {
+                    \responder_json(['error' => 'Pestaña inválida.'], 400);
+                }
+                $negocioId = (int)Request::get('negocio_id');
+                if ($negocioId > 0 && !in_array($negocioId, $idsVisibles, true)) {
+                    \responder_json(['error' => 'No tienes acceso a ese negocio.'], 403);
+                }
+                $pagina = max(1, (int)Request::get('p', '1'));
+                $filtros = [
+                    'perspectiva'    => $tab,
+                    'negocio_id'     => $negocioId,
+                    'negocio_filtro' => (int)Request::get('negocio_filtro'),
+                    'estado'         => Request::get('estado'),
+                    'desde'          => Request::get('desde'),
+                    'hasta'          => Request::get('hasta'),
+                    'buscar'         => Request::get('buscar'),
+                    'pagina'         => $pagina,
+                    'por_pagina'     => 20,
+                ];
+                $total = Reposicion::contarListado($filtros);
+                $paginas = max(1, (int)ceil($total / 20));
+                $filtros['pagina'] = min($pagina, $paginas);
+                \responder_json([
+                    'ok' => true,
+                    'total' => $total,
+                    'paginas' => $paginas,
+                    'pagina' => $filtros['pagina'],
+                    'filas' => array_map(fn($s) => [
+                        'id'                          => (int)$s['id'],
+                        'negocio_solicitante_nombre'  => $s['negocio_solicitante_nombre'],
+                        'negocio_entrega_nombre'      => $s['negocio_entrega_nombre'],
+                        'usuario_solicitante_nombre'  => $s['usuario_solicitante_nombre'],
+                        'creado_en'                   => $s['creado_en'],
+                        'n_productos'                 => (int)$s['n_productos'],
+                        'estado'                      => $s['estado'],
+                    ], Reposicion::listado($filtros)),
+                ]);
+            }
+
             if (!$esPost) {
                 \responder_json(['error' => 'Método no permitido.'], 405);
             }
@@ -77,7 +190,15 @@ final class ReposicionApiController
                 \responder_json(['error' => 'La sesión del navegador se venció. Recarga la página.'], 403);
             }
 
-            $idsVisibles = array_map(fn($n) => (int)$n['id'], \negocios_visibles($usuario));
+            // ---------- Marcar una notificación como vista (Fase 6A) ----------
+            if ($accion === 'marcar_visto') {
+                $eventoId = (int)($datos['evento_id'] ?? 0);
+                $ok = Reposicion::marcarVisto($eventoId, (int)$usuario['id'], $idsVisibles);
+                if (!$ok) {
+                    \responder_json(['error' => 'No tienes acceso a esa notificación.'], 403);
+                }
+                \responder_json(['ok' => true]);
+            }
 
             // ---------- Agregar un producto al borrador ----------
             if ($accion === 'agregar') {
@@ -198,8 +319,8 @@ final class ReposicionApiController
                 if (!in_array((int)$solicitud['negocio_solicitante_id'], $idsVisibles, true)) {
                     \responder_json(['error' => 'No tienes acceso a ese negocio.'], 403);
                 }
-                Reposicion::guardarObservacion($solicitudId, (string)($datos['texto'] ?? ''));
-                \responder_json(['ok' => true]);
+                $version = Reposicion::guardarObservacion($solicitudId, (string)($datos['texto'] ?? ''));
+                \responder_json(['ok' => true, 'version' => $version]);
             }
 
             // ---------- Enviar la solicitud ----------
@@ -338,8 +459,8 @@ final class ReposicionApiController
                 if (!in_array((int)$solicitud['negocio_solicitante_id'], $idsVisibles, true)) {
                     \responder_json(['error' => 'No tienes acceso a ese negocio.'], 403);
                 }
-                Reposicion::guardarObservacionRecepcion($solicitudId, (string)($datos['texto'] ?? ''));
-                \responder_json(['ok' => true]);
+                $version = Reposicion::guardarObservacionRecepcion($solicitudId, (string)($datos['texto'] ?? ''));
+                \responder_json(['ok' => true, 'version' => $version]);
             }
 
             // ---------- Confirmar recepción ----------
@@ -413,6 +534,7 @@ final class ReposicionApiController
                 'usuario_nombre'      => $item['usuario_nombre'] ?? '—',
             ] : null,
             'resumen' => $r['resumen'] ?? ['n_productos' => 0, 'por_unidad' => []],
+            'version' => $r['version'] ?? null,
         ];
     }
 
@@ -427,6 +549,7 @@ final class ReposicionApiController
                 'preparado'         => (bool)$item['preparado'],
             ] : null,
             'resumen' => $r['resumen'] ?? ['n_total' => 0, 'n_revisados' => 0, 'n_completos' => 0, 'n_parciales' => 0, 'n_sin_disponibilidad' => 0],
+            'version' => $r['version'] ?? null,
         ];
     }
 
@@ -440,6 +563,7 @@ final class ReposicionApiController
                 'cantidad_recibida'  => $item['cantidad_recibida'] !== null ? (string)$item['cantidad_recibida'] : null,
             ] : null,
             'resumen' => $r['resumen'] ?? ['n_total' => 0, 'n_diferencias' => 0],
+            'version' => $r['version'] ?? null,
         ];
     }
 

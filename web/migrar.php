@@ -41,6 +41,16 @@ function agregar_columna(PDO $pdo, string $tabla, string $col, string $def): voi
     echo "  + $tabla.$col agregada\n";
 }
 
+function quitar_columna(PDO $pdo, string $tabla, string $col): void
+{
+    if (!tiene_columna($pdo, $tabla, $col)) {
+        echo "  - $tabla.$col ya no existe\n";
+        return;
+    }
+    $pdo->exec("ALTER TABLE $tabla DROP COLUMN $col");
+    echo "  + $tabla.$col eliminada\n";
+}
+
 /** Devuelve true si la tabla existe en la base actual. */
 function tiene_tabla(PDO $pdo, string $tabla): bool
 {
@@ -1274,5 +1284,23 @@ echo "\n[Reposicion: preparacion, envio y recepcion — Fase 4]\n";
 // (ver CREATE TABLE reposicion_items arriba); solo falta la nota propia de
 // la recepcion, separada de observacion_general (que es del solicitante).
 agregar_columna($pdo, 'reposicion_solicitudes', 'observacion_recepcion', "VARCHAR(255) NULL");
+
+echo "\n[Reposicion: notificaciones, persistencia y contadores — Fase 6A]\n";
+agregar_columna($pdo, 'usuarios', 'reposicion_sonido', "TINYINT(1) NOT NULL DEFAULT 0");
+$pdo->exec("CREATE TABLE IF NOT EXISTS reposicion_evento_visto (
+    evento_id   INT NOT NULL,
+    usuario_id  INT NOT NULL,
+    visto_en    TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (evento_id, usuario_id),
+    FOREIGN KEY (evento_id)  REFERENCES reposicion_eventos(id) ON DELETE CASCADE,
+    FOREIGN KEY (usuario_id) REFERENCES usuarios(id) ON DELETE CASCADE
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+echo "  ~ tabla reposicion_evento_visto lista\n";
+
+echo "\n[Reposicion: sincronizacion automatica de borradores y solicitudes — Fase 6B]\n";
+agregar_columna($pdo, 'reposicion_solicitudes', 'version', "INT NOT NULL DEFAULT 1");
+
+echo "\n[Reposicion: ajustes de interfaz — se quita el sonido de avisos]\n";
+quitar_columna($pdo, 'usuarios', 'reposicion_sonido');
 
 echo "\nListo. Migraciones aplicadas.\n";

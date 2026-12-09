@@ -24,24 +24,16 @@ final class EtiquetasController extends BaseController
     public function formulario(array $parametros = []): void
     {
         $usuario = $this->exigirPermiso('herramientas');
-        require_once dirname(__DIR__, 2) . '/lib/auth.php'; // negocios_visibles(), puede_ver_negocio()
-        require_once dirname(__DIR__, 2) . '/lib/ui.php';   // icono()
-
-        $negocios = \negocios_visibles($usuario);
-        $negocioId = Request::entero('negocio');
-        if ($negocioId && !\puede_ver_negocio($usuario, $negocioId)) $negocioId = 0;
-        if (!$negocioId && $negocios) $negocioId = (int)$negocios[0]['id'];
+        require_once dirname(__DIR__, 2) . '/lib/ui.php'; // icono()
 
         $totalP = Producto::contar();
-        $ultima = Producto::ultimaCarga();
-        $estado = Producto::estadoActualizacion($ultima['cargado_en'] ?? null);
 
         // Precarga de la primera fila al venir desde "Crear etiqueta" del catálogo.
         $preNombre = Request::get('nombre');
         $prePrecio = preg_replace('/[^\d]/', '', Request::get('precio'));
 
         View::render('etiquetas/formulario', compact(
-            'usuario', 'negocios', 'negocioId', 'totalP', 'estado', 'preNombre', 'prePrecio'
+            'usuario', 'totalP', 'preNombre', 'prePrecio'
         ) + ['FILAS' => self::FILAS]);
     }
 
@@ -65,22 +57,14 @@ final class EtiquetasController extends BaseController
 
     /**
      * Endpoint JSON del autocompletar (código de barras o nombre). Lo
-     * consume el buscador de herramienta_etiquetas.php. Igual que el código
-     * viejo: la falta de sesión/permiso redirige (vía exigirPermiso, como
-     * cualquier pantalla), y solo el negocio inválido responde JSON 403.
+     * consume el buscador de herramienta_etiquetas.php. Catálogo compartido
+     * entre negocios: no hay distinción por negocio que validar.
      */
     public function buscarJson(array $parametros = []): void
     {
-        $usuario = $this->exigirPermiso('herramientas');
-        require_once dirname(__DIR__, 2) . '/lib/db.php';   // responder_json()
-        require_once dirname(__DIR__, 2) . '/lib/auth.php'; // puede_ver_negocio()
+        $this->exigirPermiso('herramientas');
+        require_once dirname(__DIR__, 2) . '/lib/db.php'; // responder_json()
 
-        $negocioId = Request::entero('negocio_id');
-        $q = Request::get('q');
-        if (!$negocioId || !\puede_ver_negocio($usuario, $negocioId)) {
-            \responder_json(['error' => 'Negocio no válido'], 403);
-        }
-
-        \responder_json(['productos' => Producto::buscar($q, 20)]);
+        \responder_json(['productos' => Producto::buscar(Request::get('q'), 20)]);
     }
 }

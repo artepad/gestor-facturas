@@ -895,6 +895,12 @@ CREATE TABLE IF NOT EXISTS reposicion_solicitudes (
   observacion_recepcion  VARCHAR(255) NULL,
   creado_en              TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   actualizado_en         TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  -- Fase 6B: contador que sube en CADA cambio (productos, cantidades,
+  -- observacion, estado) para que el sondeo automatico sepa "¿cambio algo
+  -- en esta solicitud desde la ultima vez que la mire?" sin depender de
+  -- relojes de distintos equipos (dos cambios en el mismo segundo si
+  -- distinguen con un entero, no con una marca de tiempo).
+  version                INT NOT NULL DEFAULT 1,
   -- Columna generada + indice UNIQUE: la traba real (a nivel de base de
   -- datos, no solo de pantalla) para que nunca existan dos borradores
   -- abiertos a la vez para el mismo par de negocios -- mismo patron ya
@@ -977,4 +983,20 @@ CREATE TABLE IF NOT EXISTS reposicion_eventos (
   FOREIGN KEY (usuario_id)   REFERENCES usuarios(id) ON DELETE SET NULL,
   FOREIGN KEY (negocio_id)   REFERENCES negocios(id) ON DELETE SET NULL,
   INDEX idx_reposicion_evento_solicitud (solicitud_id, creado_en)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Fase 6A: que notificaciones ya revisó cada usuario (nunca por computador:
+-- dos vendedoras en el mismo PC, en turnos distintos, no se "leen" los avisos
+-- la una a la otra). Clave compuesta evita duplicados sin necesitar un
+-- INSERT...ON DUPLICATE KEY aparte -- un INSERT IGNORE alcanza. Nunca se
+-- borra manualmente: ON DELETE CASCADE de ambos lados la limpia sola si se
+-- elimina el evento (no pasa, reposicion_eventos nunca se borra a mano) o el
+-- usuario.
+CREATE TABLE IF NOT EXISTS reposicion_evento_visto (
+  evento_id   INT NOT NULL,
+  usuario_id  INT NOT NULL,
+  visto_en    TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (evento_id, usuario_id),
+  FOREIGN KEY (evento_id)  REFERENCES reposicion_eventos(id) ON DELETE CASCADE,
+  FOREIGN KEY (usuario_id) REFERENCES usuarios(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

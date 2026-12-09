@@ -25,6 +25,18 @@
     var datos = JSON.parse(cajaDatos.textContent || '{}');
     var solicitudId = datos.solicitudId || 0;
 
+    // Fase 6B: le dice al sondeo de assets/reposicion_notificaciones.js (el
+    // mismo de Fase 6A, reutilizado -- nunca uno aparte) qué solicitud
+    // mirar y en qué version la conoce esta pantalla. Se actualiza solo con
+    // cada guardado propio exitoso (ver fijarVigilancia() más abajo), para
+    // no disparar un parchado innecesario de algo que ya se sabe.
+    window.REPO_SYNC_VIGILAR = { solicitudId: solicitudId, version: datos.version || 0 };
+    function fijarVigilancia(id, version) {
+        solicitudId = id;
+        window.REPO_SYNC_VIGILAR.solicitudId = id;
+        if (version != null) window.REPO_SYNC_VIGILAR.version = version;
+    }
+
     function $(id) { return document.getElementById(id); }
 
     // ---------- Llamada al servidor ----------
@@ -171,11 +183,13 @@
             return;
         }
         if (nueva === parseFloat(base)) return; // no cambió nada, no hay nada que guardar
+        tr.dataset.guardando = '1'; // Fase 6B: mientras esto está en vuelo, el sondeo no toca esta fila
         return api('cantidad', { item_id: tr.dataset.itemId, cantidad: nueva, cantidad_base: base })
             .then(function (j) {
                 actualizarFila(tr, j.item);
                 pintarResumen(j.resumen);
                 mostrarGuardado('Guardado.');
+                fijarVigilancia(solicitudId, j.version);
             })
             .catch(function (e) {
                 if (e.payload && e.payload.conflicto && e.payload.item) {
@@ -183,7 +197,8 @@
                     pintarResumen(e.payload.resumen);
                 }
                 mostrarGuardado(e.message, true, true);
-            });
+            })
+            .then(function () { delete tr.dataset.guardando; });
     }
 
     function eliminarFila(tr) {
@@ -192,6 +207,7 @@
                 tr.remove();
                 pintarResumen(j.resumen);
                 mostrarGuardado('Producto quitado.');
+                fijarVigilancia(solicitudId, j.version);
             })
             .catch(function (e) { mostrarGuardado(e.message, true, true); });
     }
@@ -289,7 +305,7 @@
 
     /** Después de agregar cualquier cosa (con o sin código): refresca fila/totales/observación y vuelve el foco al buscador. */
     function trasAgregar(j, nombre) {
-        solicitudId = j.solicitud_id;
+        fijarVigilancia(j.solicitud_id, j.version);
         insertarOActualizarFila(j.item);
         pintarResumen(j.resumen);
         var obs = $('repoObservacion');
@@ -333,7 +349,7 @@
         clearTimeout(tObs);
         if (!obsInput || !solicitudId || !obsPendiente) return Promise.resolve();
         return api('observacion', { solicitud_id: solicitudId, texto: obsInput.value })
-            .then(function () { obsPendiente = false; mostrarGuardado('Observación guardada.'); })
+            .then(function (j) { obsPendiente = false; mostrarGuardado('Observación guardada.'); fijarVigilancia(solicitudId, j.version); })
             .catch(function (e) { mostrarGuardado(e.message, true, true); });
     }
 
@@ -412,6 +428,66 @@
                 mostrarGuardado(e.message, true, true);
                 cerrarEnvio();
             });
+    });
+
+    // ---------- Fase 6B: sincronización automática del borrador ----------
+    // Reacciona a 'repo-novedades' (lo dispara reposicion_notificaciones.js
+    // en cada sondeo, sea el de esta misma página o el relevado desde el
+    // POS vía assets/reposicion_embebido.js) con el "parche" de esta
+    // solicitud, solo cuando su version cambió respecto a lo que ya se
+    // tenía (ver Reposicion::snapshotDetalle() / ReposicionApiController).
+    var bannerEnviadoOtro = null;
+    function avisoEnviadoPorOtro() {
+        if (bannerEnviadoOtro) return;
+        bannerEnviadoOtro = document.createElement('div');
+        bannerEnviadoOtro.className = 'repo-toast';
+        bannerEnviadoOtro.style.position = 'static';
+        bannerEnviadoOtro.style.margin = '0 0 14px';
+        bannerEnviadoOtro.innerHTML =
+            '<span class="badge-reposicion b-enviado">Enviado</span>' +
+            '<div class="repo-toast-cuerpo"><strong>Este pedido ya fue enviado desde otro equipo.</strong>' +
+            '<div class="texto-tenue">Si tenías productos o cantidades sin guardar, revísalos: no se trasladaron automáticamente al nuevo pedido.</div></div>' +
+            '<button type="button" class="btn">Actualizar</button>';
+        bannerEnviadoOtro.querySelector('button').addEventListener('click', function () { window.location.reload(); });
+        var cab = document.querySelector('.repo-armar-cab');
+        if (cab && cab.parentNode) cab.parentNode.insertBefore(bannerEnviadoOtro, cab.nextSibling);
+        // Deja de ofrecer edición sobre un borrador que ya no existe como tal.
+        q.disabled = true;
+        $('btnAgregarSinCodigo') && ($('btnAgregarSinCodigo').disabled = true);
+        $('btnEnviarSolicitud') && ($('btnEnviarSolicitud').disabled = true);
+        document.querySelectorAll('#repoTablaBody .repo-cant-input, #repoTablaBody .repo-btn-eliminar')
+            .forEach(function (el) { el.disabled = true; });
+        if (obsInput) obsInput.disabled = true;
+    }
+
+    function aplicarSincronizacion(patch) {
+        if (!patch || patch.id !== solicitudId) return;
+        if (patch.version === window.REPO_SYNC_VIGILAR.version) return;
+        window.REPO_SYNC_VIGILAR.version = patch.version;
+        if (patch.estado !== 'borrador') { avisoEnviadoPorOtro(); return; }
+
+        var tbody = $('repoTablaBody');
+        var idsNuevos = {};
+        (patch.items || []).forEach(function (it) { idsNuevos[it.id] = true; });
+        Array.prototype.forEach.call(tbody.querySelectorAll('tr[data-item-id]'), function (tr) {
+            var enEdicion = tr.dataset.guardando || document.activeElement === tr.querySelector('.repo-cant-input');
+            if (enEdicion) return; // se resuelve solo al guardar (ver guardarCantidad(): conflicto 409 ya conocido)
+            if (!idsNuevos[tr.dataset.itemId]) tr.remove();
+        });
+        (patch.items || []).forEach(function (it) {
+            var fila = tbody.querySelector('tr[data-item-id="' + it.id + '"]');
+            if (fila && (fila.dataset.guardando || document.activeElement === fila.querySelector('.repo-cant-input'))) return;
+            insertarOActualizarFila(it);
+        });
+        pintarResumen(patch.resumen_borrador);
+        if (obsInput && document.activeElement !== obsInput && !obsPendiente) {
+            obsInput.value = patch.observacion_general || '';
+        }
+    }
+
+    document.addEventListener('repo-novedades', function (e) {
+        var j = e.detail;
+        if (j && j.solicitud) aplicarSincronizacion(j.solicitud);
     });
 
     // ---------- Fase 5: embebido en el POS ----------

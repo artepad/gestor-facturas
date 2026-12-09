@@ -113,6 +113,28 @@ function cabecera_dashboard(array $usuario, string $activo = 'facturas', string 
 </head>
 <body<?= $temaPos !== null ? ' data-tema="' . htmlspecialchars($temaPos) . '"' : '' ?>>
     <?php
+    // Fase 6A: notificaciones/contadores de Reposición en TODO el panel, vía
+    // este layout compartido (no solo pos.php/reposicion.php). Agregado por
+    // defecto (sin negocio_id: suma todos los negocios visibles) — una
+    // página como reposicion.php, que sí tiene un negocio concreto elegido,
+    // sobreescribe negocioId más abajo en su propio contenido, ANTES de que
+    // el motor arranque (se dispara en DOMContentLoaded, al final de la
+    // página — ver assets/reposicion_notificaciones.js). Nunca se carga
+    // dentro del iframe embebido del POS: esa vista no pasa por acá.
+    if (puede($usuario, 'reposicion')):
+        $jsRepoV = @filemtime(__DIR__ . '/../assets/reposicion_notificaciones.js') ?: time();
+        ?>
+    <script>
+      window.REPO_NOTIF = {
+        usuarioId: <?= (int)$usuario['id'] ?>,
+        csrfToken: <?= json_encode(\App\Core\Session::tokenCsrf()) ?>,
+        negocioId: null,
+        ultimoEventoId: <?= (int)\App\Models\Reposicion::maxEventoId() ?>
+      };
+    </script>
+    <script src="assets/reposicion_notificaciones.js?v=<?= $jsRepoV ?>"></script>
+    <?php endif; ?>
+    <?php
     $item = function (string $id, string $txt, string $href) use ($activo) {
         $cls = 'nav-item' . ($activo === $id ? ' activo' : '');
         return "<a class=\"$cls\" href=\"$href\" title=\"$txt\">"
@@ -170,7 +192,11 @@ function cabecera_dashboard(array $usuario, string $activo = 'facturas', string 
                 <?php if (puede($usuario, 'usuarios')): ?><?= $sub('proveedores', 'Proveedores', 'proveedores.php', 'proveedores') ?><?php endif; ?>
                 <?php if (puede($usuario, 'productos')): ?><?= $sub('compras', 'Compras', 'compras.php', 'compras') ?><?php endif; ?>
                 <?php if (puede($usuario, 'productos')): ?><?= $sub('inventario', 'Inventario', 'inventario.php', 'inventario') ?><?php endif; ?>
-                <?php if (puede($usuario, 'reposicion')): ?><?= $sub('reposicion', 'Reposición de productos', 'reposicion.php', 'reposicion') ?><?php endif; ?>
+                <?php if (puede($usuario, 'reposicion')): ?>
+                  <a class="subnav-item<?= $activo === 'reposicion' ? ' activo' : '' ?>" href="reposicion.php">
+                    <?= icono('reposicion') ?><span class="txt">Solicitar productos</span><span class="badge-contador" data-contador="general" hidden></span>
+                  </a>
+                <?php endif; ?>
               </div>
             </div>
           <?php endif; ?>

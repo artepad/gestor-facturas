@@ -232,6 +232,22 @@ final class Reposicion
         return ['n_productos' => $nProductos, 'por_unidad' => $porUnidad];
     }
 
+    /**
+     * Fase 6B: sube reposicion_solicitudes.version en 1 y devuelve el valor
+     * nuevo. Se llama al final de CUALQUIER mutación sobre la solicitud o
+     * sus items (productos, cantidades, observación, estado) para que el
+     * sondeo automático (ver estadoYVersion()/snapshotDetalle() más abajo)
+     * sepa que hay algo nuevo que traer sin comparar el contenido entero
+     * cada vez. Un entero que solo sube evita el problema de comparar
+     * relojes de distintos equipos (dos cambios en el mismo segundo sí se
+     * distinguen con un contador, no con una marca de tiempo).
+     */
+    private static function tocarVersion(int $solicitudId): int
+    {
+        Database::consultar("UPDATE reposicion_solicitudes SET version = version + 1 WHERE id = ?", [$solicitudId]);
+        return (int)Database::valor("SELECT version FROM reposicion_solicitudes WHERE id = ?", [$solicitudId]);
+    }
+
     private static function num(float|string $v): string
     {
         return rtrim(rtrim(number_format((float)$v, 3, ',', '.'), '0'), ',');
@@ -326,8 +342,9 @@ final class Reposicion
                 'Agregó ' . self::num($cantidad) . ' x "' . $producto['nombre'] . '" al pedido #' . $solicitudId,
                 null, 'reposicion_solicitud', $solicitudId);
 
+            $version = self::tocarVersion($solicitudId);
             if ($propia) $pdo->commit();
-            return ['solicitud_id' => $solicitudId, 'item' => $item, 'resumen' => self::resumenBorrador($solicitudId)];
+            return ['solicitud_id' => $solicitudId, 'item' => $item, 'resumen' => self::resumenBorrador($solicitudId), 'version' => $version];
         } catch (\Throwable $e) {
             if ($propia && $pdo->inTransaction()) $pdo->rollBack();
             throw $e;
@@ -388,8 +405,9 @@ final class Reposicion
                     . '" (sin código) al pedido #' . $solicitudId,
                 null, 'reposicion_solicitud', $solicitudId);
 
+            $version = self::tocarVersion($solicitudId);
             if ($propia) $pdo->commit();
-            return ['solicitud_id' => $solicitudId, 'item' => $item, 'resumen' => self::resumenBorrador($solicitudId)];
+            return ['solicitud_id' => $solicitudId, 'item' => $item, 'resumen' => self::resumenBorrador($solicitudId), 'version' => $version];
         } catch (\Throwable $e) {
             if ($propia && $pdo->inTransaction()) $pdo->rollBack();
             throw $e;
@@ -430,7 +448,8 @@ final class Reposicion
             \cambios_json(['cantidad' => $cantidadBase], ['cantidad' => $cantidadNueva], ['cantidad']),
             'reposicion_solicitud', (int)$item['solicitud_id']);
 
-        return ['ok' => true, 'item' => $fresco, 'resumen' => self::resumenBorrador((int)$item['solicitud_id'])];
+        $version = self::tocarVersion((int)$item['solicitud_id']);
+        return ['ok' => true, 'item' => $fresco, 'resumen' => self::resumenBorrador((int)$item['solicitud_id']), 'version' => $version];
     }
 
     /** Quita una línea del borrador. */
@@ -446,18 +465,19 @@ final class Reposicion
             'Quitó "' . $item['nombre'] . '" (cantidad ' . self::num($item['cantidad_solicitada']) . ' ' . $etiquetaUnidad . ') del pedido #' . $solicitudId,
             null, 'reposicion_solicitud', $solicitudId);
 
-        return ['solicitud_id' => $solicitudId, 'resumen' => self::resumenBorrador($solicitudId)];
+        $version = self::tocarVersion($solicitudId);
+        return ['solicitud_id' => $solicitudId, 'resumen' => self::resumenBorrador($solicitudId), 'version' => $version];
     }
 
-    /** Guarda (o borra, si viene vacío) la observación general del borrador. Devuelve si alcanzó a guardarla. */
-    public static function guardarObservacion(int $solicitudId, string $texto): bool
+    /** Guarda (o borra, si viene vacío) la observación general del borrador. Devuelve la versión nueva, o null si no se pudo aplicar. */
+    public static function guardarObservacion(int $solicitudId, string $texto): ?int
     {
         $texto = mb_substr(trim($texto), 0, 255);
         $filas = Database::consultar(
             "UPDATE reposicion_solicitudes SET observacion_general = ? WHERE id = ? AND estado = 'borrador'",
             [$texto !== '' ? $texto : null, $solicitudId]
         );
-        return $filas > 0;
+        return $filas > 0 ? self::tocarVersion($solicitudId) : null;
     }
 
     /**
@@ -512,8 +532,9 @@ final class Reposicion
                     . ' (' . count($items) . ' producto(s) distinto(s))',
                 null, 'reposicion_solicitud', $solicitudId);
 
+            $version = self::tocarVersion($solicitudId);
             if ($propia) $pdo->commit();
-            return ['solicitud_id' => $solicitudId, 'negocio_entrega_nombre' => $entrega['nombre'] ?? ''];
+            return ['solicitud_id' => $solicitudId, 'negocio_entrega_nombre' => $entrega['nombre'] ?? '', 'version' => $version];
         } catch (\Throwable $e) {
             if ($propia && $pdo->inTransaction()) $pdo->rollBack();
             throw $e;
@@ -564,8 +585,9 @@ final class Reposicion
                 'Inició la preparación de la solicitud #' . $solicitudId,
                 null, 'reposicion_solicitud', $solicitudId);
 
+            $version = self::tocarVersion($solicitudId);
             if ($propia) $pdo->commit();
-            return ['solicitud_id' => $solicitudId];
+            return ['solicitud_id' => $solicitudId, 'version' => $version];
         } catch (\Throwable $e) {
             if ($propia && $pdo->inTransaction()) $pdo->rollBack();
             throw $e;
@@ -634,7 +656,8 @@ final class Reposicion
                 . ' en ' . self::num($cantidadNueva) . ' ' . $etiquetaUnidad . ' (de ' . self::num($item['cantidad_solicitada']) . ' solicitados)',
             null, 'reposicion_solicitud', (int)$item['solicitud_id']);
 
-        return ['ok' => true, 'item' => $fresco, 'resumen' => self::resumenPreparacion((int)$item['solicitud_id'])];
+        $version = self::tocarVersion((int)$item['solicitud_id']);
+        return ['ok' => true, 'item' => $fresco, 'resumen' => self::resumenPreparacion((int)$item['solicitud_id']), 'version' => $version];
     }
 
     /** Marca/desmarca el casillero "revisado" de una línea, independiente de la cantidad. */
@@ -646,7 +669,8 @@ final class Reposicion
             [$revisado ? 1 : 0, $usuario['id'] ?? null, $itemId]
         );
         $fresco = Database::uno("SELECT * FROM reposicion_items WHERE id = ?", [$itemId]);
-        return ['item' => $fresco, 'resumen' => self::resumenPreparacion((int)$item['solicitud_id'])];
+        $version = self::tocarVersion((int)$item['solicitud_id']);
+        return ['item' => $fresco, 'resumen' => self::resumenPreparacion((int)$item['solicitud_id']), 'version' => $version];
     }
 
     /**
@@ -695,8 +719,9 @@ final class Reposicion
                 'Confirmó el envío de la solicitud #' . $solicitudId . ' (' . $nota . ')',
                 null, 'reposicion_solicitud', $solicitudId);
 
+            $version = self::tocarVersion($solicitudId);
             if ($propia) $pdo->commit();
-            return ['solicitud_id' => $solicitudId, 'resumen' => $resumen];
+            return ['solicitud_id' => $solicitudId, 'resumen' => $resumen, 'version' => $version];
         } catch (\Throwable $e) {
             if ($propia && $pdo->inTransaction()) $pdo->rollBack();
             throw $e;
@@ -732,7 +757,8 @@ final class Reposicion
                 . '" en el pedido #' . $item['solicitud_id'] . ' (' . self::num($baseActual) . ' esperado)',
             null, 'reposicion_solicitud', (int)$item['solicitud_id']);
 
-        return ['ok' => true, 'item' => $fresco, 'resumen' => self::resumenRecepcion((int)$item['solicitud_id'])];
+        $version = self::tocarVersion((int)$item['solicitud_id']);
+        return ['ok' => true, 'item' => $fresco, 'resumen' => self::resumenRecepcion((int)$item['solicitud_id']), 'version' => $version];
     }
 
     /** Cuántas líneas quedaron con una diferencia entre lo enviado y lo recibido. */
@@ -752,15 +778,15 @@ final class Reposicion
         return $out;
     }
 
-    /** Guarda (o borra, si viene vacío) la nota propia de la recepción. Nunca toca observacion_general. */
-    public static function guardarObservacionRecepcion(int $solicitudId, string $texto): bool
+    /** Guarda (o borra, si viene vacío) la nota propia de la recepción. Nunca toca observacion_general. Devuelve la versión nueva, o null si no se pudo aplicar. */
+    public static function guardarObservacionRecepcion(int $solicitudId, string $texto): ?int
     {
         $texto = mb_substr(trim($texto), 0, 255);
         $filas = Database::consultar(
             "UPDATE reposicion_solicitudes SET observacion_recepcion = ? WHERE id = ? AND estado = 'enviado'",
             [$texto !== '' ? $texto : null, $solicitudId]
         );
-        return $filas > 0;
+        return $filas > 0 ? self::tocarVersion($solicitudId) : null;
     }
 
     /**
@@ -807,8 +833,9 @@ final class Reposicion
                 'Confirmó la recepción de la solicitud #' . $solicitudId . ' (' . $nota . ')',
                 null, 'reposicion_solicitud', $solicitudId);
 
+            $version = self::tocarVersion($solicitudId);
             if ($propia) $pdo->commit();
-            return ['solicitud_id' => $solicitudId, 'resumen' => $resumen];
+            return ['solicitud_id' => $solicitudId, 'resumen' => $resumen, 'version' => $version];
         } catch (\Throwable $e) {
             if ($propia && $pdo->inTransaction()) $pdo->rollBack();
             throw $e;
@@ -861,8 +888,9 @@ final class Reposicion
                 'Canceló la solicitud #' . $solicitudId . ': ' . $motivo,
                 null, 'reposicion_solicitud', $solicitudId);
 
+            $version = self::tocarVersion($solicitudId);
             if ($propia) $pdo->commit();
-            return ['solicitud_id' => $solicitudId];
+            return ['solicitud_id' => $solicitudId, 'version' => $version];
         } catch (\Throwable $e) {
             if ($propia && $pdo->inTransaction()) $pdo->rollBack();
             throw $e;
@@ -938,7 +966,220 @@ final class Reposicion
             \cambios_json([$columna => $valorAnterior], [$columna => $cantidadNueva], [$columna]),
             'reposicion_solicitud', (int)$item['solicitud_id']);
 
-        return ['item' => $fresco];
+        $version = self::tocarVersion((int)$item['solicitud_id']);
+        return ['item' => $fresco, 'version' => $version];
+    }
+
+    // ================= Fase 6A: notificaciones, persistencia y contadores =================
+
+    /**
+     * "IF(...) IN (?,...)" que identifica el negocio DESTINATARIO de un
+     * evento (el que NO generó la transición, el que necesita enterarse):
+     * si el evento lo generó el negocio que entrega, el destinatario es el
+     * solicitante, y viceversa. Reutilizado por las tres consultas de abajo
+     * para no duplicar este criterio tres veces.
+     */
+    private static function condicionDestino(array $negocioIds): array
+    {
+        $ph = implode(',', array_fill(0, count($negocioIds), '?'));
+        return [
+            "IF(ev.negocio_id = s.negocio_entrega_id, s.negocio_solicitante_id, s.negocio_entrega_id) IN ($ph)",
+            $negocioIds,
+        ];
+    }
+
+    private const SELECT_EVENTO_NOTIF = "
+        SELECT ev.id, ev.solicitud_id, ev.estado_nuevo, ev.usuario_nombre, ev.nota, ev.creado_en,
+               no.nombre AS negocio_origen_nombre,
+               (SELECT COUNT(*) FROM reposicion_items i WHERE i.solicitud_id = s.id) AS n_productos
+          FROM reposicion_eventos ev
+          JOIN reposicion_solicitudes s ON s.id = ev.solicitud_id
+          LEFT JOIN negocios no ON no.id = ev.negocio_id";
+
+    /** El id de evento más alto que existe hoy (línea base para un cliente que recién carga la página). */
+    public static function maxEventoId(): int
+    {
+        return (int)(Database::valor("SELECT MAX(id) FROM reposicion_eventos") ?? 0);
+    }
+
+    /**
+     * Eventos nuevos (de los 5 que importan notificar: nunca correcciones)
+     * desde $desdeId, para los negocios dados como DESTINATARIOS. Alimenta
+     * los avisos discretos (toasts) del navegador — nunca la lista completa
+     * de no leídos, esa es contarNoLeidos().
+     */
+    public static function eventosNuevos(array $negocioIds, int $desdeId, int $limite = 30): array
+    {
+        if (!$negocioIds) return [];
+        [$cond, $params] = self::condicionDestino($negocioIds);
+        return Database::todos(
+            self::SELECT_EVENTO_NOTIF . " WHERE ev.es_correccion = 0 AND ev.id > ? AND $cond
+              ORDER BY ev.id LIMIT $limite",
+            array_merge([$desdeId], $params)
+        );
+    }
+
+    /**
+     * Cuántas notificaciones (de los negocios dados) este usuario todavía no
+     * marcó como vistas. Es un conteo aparte de los "pendientes de acción"
+     * (contadorAccion()): un aviso visto sigue siendo una tarea pendiente
+     * mientras la solicitud lo siga requiriendo, y una tarea resuelta no dejó
+     * de haber sido notificada en su momento — son dos cosas independientes.
+     */
+    public static function contarNoLeidos(array $negocioIds, int $usuarioId): int
+    {
+        if (!$negocioIds) return 0;
+        [$cond, $params] = self::condicionDestino($negocioIds);
+        return (int)Database::valor(
+            "SELECT COUNT(*) FROM reposicion_eventos ev
+               JOIN reposicion_solicitudes s ON s.id = ev.solicitud_id
+              WHERE ev.es_correccion = 0 AND $cond
+                AND NOT EXISTS (SELECT 1 FROM reposicion_evento_visto v WHERE v.evento_id = ev.id AND v.usuario_id = ?)",
+            array_merge($params, [$usuarioId])
+        );
+    }
+
+    /**
+     * Marca un evento como visto por este usuario (idempotente: INSERT
+     * IGNORE contra la llave primaria compuesta). Antes verifica que el
+     * evento realmente pertenezca a un negocio que este usuario puede ver,
+     * para que la tabla de "vistos" nunca termine registrando algo a lo que
+     * el usuario no tenía acceso. Devuelve false si no estaba autorizado
+     * (el llamador responde 403 en ese caso).
+     */
+    public static function marcarVisto(int $eventoId, int $usuarioId, array $negocioIdsPermitidos): bool
+    {
+        if (!$negocioIdsPermitidos) return false;
+        [$cond, $params] = self::condicionDestino($negocioIdsPermitidos);
+        $autorizado = Database::valor(
+            "SELECT ev.id FROM reposicion_eventos ev JOIN reposicion_solicitudes s ON s.id = ev.solicitud_id
+              WHERE ev.id = ? AND $cond",
+            array_merge([$eventoId], $params)
+        );
+        if (!$autorizado) return false;
+        Database::consultar(
+            "INSERT IGNORE INTO reposicion_evento_visto (evento_id, usuario_id) VALUES (?, ?)",
+            [$eventoId, $usuarioId]
+        );
+        return true;
+    }
+
+    /**
+     * Contadores de TAREAS PENDIENTES (no de notificaciones) para los
+     * negocios dados: solicitudes que de verdad requieren una acción del
+     * negocio dado, ahora mismo. Distinto de contadoresPorEstado(), que es
+     * simétrico (cuenta por estado sin importar qué lado tiene que actuar) y
+     * alimenta las tarjetas de resumen del módulo independiente — este
+     * método alimenta los contadores de la Fase 6A (Opciones del POS,
+     * submenú, pestañas Recibidas/Realizadas).
+     */
+    public static function contadorAccion(array $negocioIds): array
+    {
+        if (!$negocioIds) {
+            return ['pendientes_preparar' => 0, 'en_preparacion' => 0, 'por_confirmar_recepcion' => 0,
+                'recibidas' => 0, 'realizadas' => 0, 'general' => 0];
+        }
+        $ph = implode(',', array_fill(0, count($negocioIds), '?'));
+        $fila = Database::uno(
+            "SELECT
+                SUM(CASE WHEN negocio_entrega_id IN ($ph) AND estado = 'pendiente' THEN 1 ELSE 0 END) AS pendientes_preparar,
+                SUM(CASE WHEN negocio_entrega_id IN ($ph) AND estado = 'en_preparacion' THEN 1 ELSE 0 END) AS en_preparacion,
+                SUM(CASE WHEN negocio_solicitante_id IN ($ph) AND estado = 'enviado' THEN 1 ELSE 0 END) AS por_confirmar_recepcion
+               FROM reposicion_solicitudes
+              WHERE estado IN ('pendiente', 'en_preparacion', 'enviado')",
+            array_merge($negocioIds, $negocioIds, $negocioIds)
+        );
+        $pp = (int)($fila['pendientes_preparar'] ?? 0);
+        $ep = (int)($fila['en_preparacion'] ?? 0);
+        $pr = (int)($fila['por_confirmar_recepcion'] ?? 0);
+        return [
+            'pendientes_preparar' => $pp, 'en_preparacion' => $ep, 'por_confirmar_recepcion' => $pr,
+            'recibidas' => $pp + $ep, 'realizadas' => $pr, 'general' => $pp + $ep + $pr,
+        ];
+    }
+
+    // ================= Fase 6B: sincronización automática de borradores y solicitudes =================
+
+    /**
+     * Lectura mínima (2 columnas) para que el sondeo automático decida
+     * barato si hace falta pedir el detalle completo: si `version` no
+     * cambió respecto a lo que el navegador ya tiene, no hay nada que
+     * traer. Null si la solicitud ya no existe.
+     */
+    public static function estadoYVersion(int $solicitudId): ?array
+    {
+        $fila = Database::uno("SELECT id, estado, version FROM reposicion_solicitudes WHERE id = ?", [$solicitudId]);
+        return $fila ? ['id' => (int)$fila['id'], 'estado' => $fila['estado'], 'version' => (int)$fila['version']] : null;
+    }
+
+    /**
+     * "Foto" completa de una solicitud para refrescar en vivo la pantalla
+     * que la tenga abierta (el "Pedido actual" compartido, la preparación o
+     * la recepción) sin recargar la página — alimenta reposicion.js/
+     * reposicion_detalle.js vía el sondeo ya existente de Fase 6A (ver
+     * ReposicionApiController::index, accion=novedades, parámetros
+     * vigilar_solicitud/version_conocida). Trae SIEMPRE las tres cantidades
+     * de cada línea: cada pantalla usa solo las que le sirven, así un mismo
+     * método cubre los tres casos sin triplicar código casi idéntico.
+     */
+    public static function snapshotDetalle(int $solicitudId): ?array
+    {
+        $solicitud = Database::uno(
+            "SELECT id, estado, version, observacion_general, observacion_recepcion,
+                    usuario_solicitante_id, negocio_solicitante_id, negocio_entrega_id
+               FROM reposicion_solicitudes WHERE id = ?",
+            [$solicitudId]
+        );
+        if (!$solicitud) return null;
+        $items = Database::todos(
+            "SELECT id, producto_id, codigo, nombre, cantidad_solicitada, cantidad_enviada,
+                    cantidad_recibida, preparado, unidad_medida
+               FROM reposicion_items WHERE solicitud_id = ? ORDER BY id",
+            [$solicitudId]
+        );
+        return [
+            'id' => (int)$solicitud['id'],
+            'estado' => $solicitud['estado'],
+            'version' => (int)$solicitud['version'],
+            'observacion_general' => $solicitud['observacion_general'],
+            'observacion_recepcion' => $solicitud['observacion_recepcion'],
+            'items' => $items,
+            'resumen_borrador' => self::resumenBorrador($solicitudId),
+            'resumen_preparacion' => self::resumenPreparacion($solicitudId),
+            'resumen_recepcion' => self::resumenRecepcion($solicitudId),
+        ];
+    }
+
+    /**
+     * Eventos de cambio de estado (nunca correcciones) de cualquier
+     * solicitud donde el negocio dado participe, sin importar de qué lado
+     * (a diferencia de eventosNuevos(), que solo mira al DESTINATARIO de la
+     * notificación): alimenta el refresco en vivo de las pestañas
+     * Recibidas/Realizadas/Todas, que también deben actualizarse para quien
+     * generó el cambio, no solo para el otro negocio.
+     */
+    public static function eventosDesde(array $negocioIds, int $desdeId, int $limite = 60): array
+    {
+        if (!$negocioIds) return [];
+        $ph = implode(',', array_fill(0, count($negocioIds), '?'));
+        return Database::todos(
+            "SELECT ev.id, ev.solicitud_id, ev.estado_nuevo
+               FROM reposicion_eventos ev
+               JOIN reposicion_solicitudes s ON s.id = ev.solicitud_id
+              WHERE ev.es_correccion = 0 AND ev.id > ?
+                AND (s.negocio_solicitante_id IN ($ph) OR s.negocio_entrega_id IN ($ph))
+              ORDER BY ev.id LIMIT $limite",
+            array_merge([$desdeId], $negocioIds, $negocioIds)
+        );
+    }
+
+    /** Las filas (ya con nombres de negocio resueltos) de los ids dados, para parchar en vivo una tabla de listado. */
+    public static function filasPorIds(array $ids): array
+    {
+        $ids = array_values(array_unique(array_map('intval', $ids)));
+        if (!$ids) return [];
+        $ph = implode(',', array_fill(0, count($ids), '?'));
+        return Database::todos(self::SELECT_CABECERA . " WHERE s.id IN ($ph) ORDER BY s.id DESC", $ids);
     }
 
     /** Arma el WHERE + parámetros compartido por listado()/contarListado(). */
