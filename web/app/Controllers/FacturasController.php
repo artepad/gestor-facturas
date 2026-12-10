@@ -6,6 +6,7 @@ namespace App\Controllers;
 use App\Core\Request;
 use App\Core\Session;
 use App\Core\View;
+use App\Models\Configuracion;
 use App\Models\Factura;
 
 /**
@@ -66,10 +67,12 @@ final class FacturasController extends BaseController
         }
 
         $csrfToken = Session::tokenCsrf();
+        $iaActivada = Configuracion::iaActivada();
 
         View::render('facturas/panel', compact(
             'usuario', 'negocios', 'fNegocio', 'fProveedor', 'fDesde', 'fHasta', 'fTexto',
-            'facturas', 'proveedores', 'viendo', 'csrfToken', 'pagina', 'porPag', 'total', 'paginas'
+            'facturas', 'proveedores', 'viendo', 'csrfToken', 'pagina', 'porPag', 'total', 'paginas',
+            'iaActivada'
         ));
     }
 
@@ -141,7 +144,7 @@ final class FacturasController extends BaseController
                     \registrar_auditoria(
                         \App\Core\Database::pdo(), $usuario, 'facturas', 'editar_factura', null,
                         "Editó la factura {$f['numero_factura']} de {$f['proveedor']}",
-                        \cambios_json($f, $campos, array_keys($campos)), 'factura', $id
+                        \cambios_json($f, $campos, array_keys($campos)), 'factura', $id, (int)$f['negocio_id']
                     );
                     \redirigir('factura.php?id=' . $id);
                 }
@@ -150,7 +153,7 @@ final class FacturasController extends BaseController
                 \registrar_auditoria(
                     \App\Core\Database::pdo(), $usuario, 'facturas', 'eliminar_factura', null,
                     "Eliminó la factura {$f['numero_factura']} de {$f['proveedor']} (" . \clp((float)$f['total']) . ")",
-                    json_encode($f, JSON_UNESCAPED_UNICODE), 'factura', $id
+                    json_encode($f, JSON_UNESCAPED_UNICODE), 'factura', $id, (int)$f['negocio_id']
                 );
                 \redirigir('panel_facturas.php');
             }

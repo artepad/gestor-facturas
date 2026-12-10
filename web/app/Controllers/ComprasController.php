@@ -74,7 +74,7 @@ final class ComprasController extends BaseController
                     \registrar_auditoria(\App\Core\Database::pdo(), $usuario, 'productos', 'compra', null,
                         'Registró una compra de ' . $r['cargados'] . ' producto(s)'
                         . ($r['total'] > 0 ? ' por ' . \clp($r['total']) : ''),
-                        null, 'compra', $r['id']);
+                        null, 'compra', $r['id'], $neg);
                     $aviso = 'Compra registrada: ' . $r['cargados'] . ' producto(s)'
                            . (Inventario::controla($neg) ? ' sumados al stock.' : ' (el inventario está apagado, no se movió stock).')
                            . ($r['no_encontrados'] ? ' No están en el catálogo: '

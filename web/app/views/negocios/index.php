@@ -39,14 +39,12 @@ require_once dirname(__DIR__, 3) . '/lib/ui.php';
                     <?php endif; ?>
 
                     <div class="nfact">
-                        <?= (int)$n['n_facturas'] ?> factura(s) ·
-                        <?= (int)$n['n_maquinas'] ?> PC(s) vinculado(s)
+                        <?= (int)$n['n_facturas'] ?> factura(s)
                     </div>
 
                     <div class="acciones">
                         <a class="btn sm" href="panel_facturas.php?negocio=<?= (int)$n['id'] ?>">Ver facturas</a>
                         <a class="btn sm gris" href="negocio_form.php?id=<?= (int)$n['id'] ?>">Editar</a>
-                        <a class="btn sm verde" href="negocio_tokens.php?id=<?= (int)$n['id'] ?>">Tokens (PCs)</a>
                     </div>
                 </div>
             <?php endforeach; ?>

@@ -104,7 +104,8 @@ final class CajaController extends BaseController
             CajaSesion::abrir($usuario, $negocioId, $caja, $fondo, $tipo);
             \registrar_auditoria(\App\Core\Database::pdo(), $usuario, 'ventas', 'abrir_caja', null,
                 'Abrió la caja ' . ($caja !== '' ? $caja : '(sin nombre)')
-                . ($tipo === 'express' ? ' (Express, sin efectivo)' : ' con fondo ' . \clp($fondo)));
+                . ($tipo === 'express' ? ' (Express, sin efectivo)' : ' con fondo ' . \clp($fondo)),
+                null, 'negocio', $negocioId, $negocioId);
         } catch (\Throwable $e) {
             Session::flash('error', $e->getMessage());
             \redirigir('caja.php');
@@ -141,7 +142,8 @@ final class CajaController extends BaseController
             }
             CajaSesion::registrarMovimiento($usuario, (int)$sesion['id'], $tipo, $monto, $motivo);
             \registrar_auditoria(\App\Core\Database::pdo(), $usuario, 'ventas', 'movimiento_caja', null,
-                ucfirst($tipo) . ' de efectivo por ' . \clp($monto) . ($motivo !== '' ? " ($motivo)" : ''));
+                ucfirst($tipo) . ' de efectivo por ' . \clp($monto) . ($motivo !== '' ? " ($motivo)" : ''),
+                null, 'caja_sesion', (int)$sesion['id'], (int)$sesion['negocio_id']);
         } catch (\Throwable $e) {
             Session::flash('error', $e->getMessage());
         }
@@ -171,7 +173,8 @@ final class CajaController extends BaseController
             $r = CajaSesion::cerrar($usuario, (int)$sesion['id'], $contado, $nota);
             \registrar_auditoria(\App\Core\Database::pdo(), $usuario, 'ventas', 'cerrar_caja', null,
                 'Cerró la caja. Esperado ' . \clp($r['efectivo_esperado']) . ', contado ' . \clp($contado)
-                . ', diferencia ' . \clp($r['diferencia']));
+                . ', diferencia ' . \clp($r['diferencia']),
+                null, 'caja_sesion', (int)$sesion['id'], (int)$sesion['negocio_id']);
             \redirigir('caja.php?cerrada=' . (int)($r['corte_id'] ?? 0));
         } catch (\Throwable $e) {
             Session::flash('error', $e->getMessage());
@@ -225,7 +228,8 @@ final class CajaController extends BaseController
                 "Cerró la caja de $cajero ({$sesion['negocio_nombre']}"
                 . ($sesion['caja'] ? ", {$sesion['caja']}" : '') . '). Esperado '
                 . \clp($r['efectivo_esperado']) . ', contado ' . \clp($contado)
-                . ', diferencia ' . \clp($r['diferencia']));
+                . ', diferencia ' . \clp($r['diferencia']),
+                null, 'caja_sesion', $sesionId, (int)$sesion['negocio_id']);
             \redirigir('caja.php?cerrada=' . (int)($r['corte_id'] ?? 0));
         } catch (\Throwable $e) {
             Session::flash('error', $e->getMessage());

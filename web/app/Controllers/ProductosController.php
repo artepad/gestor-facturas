@@ -79,7 +79,7 @@ final class ProductosController extends BaseController
                         $nuevoEstado ? 'activar_producto' : 'desactivar_producto', null,
                         ($nuevoEstado ? 'Reactivó' : 'Marcó como inactivo') . ' el producto '
                         . $antes['nombre'] . ' (' . $antes['codigo'] . ')',
-                        null, 'producto', $id
+                        null, 'producto', $id, null, true
                     );
                 } catch (\Throwable $e) {
                     Session::flash('error', $e->getMessage());
@@ -187,7 +187,7 @@ final class ProductosController extends BaseController
                     \registrar_auditoria(Database::pdo(), $usuario, 'productos', 'importar_catalogo', null,
                         "Importó un catálogo: {$resumen['nuevos']} producto(s) nuevo(s), {$resumen['actualizados']} actualizado(s)"
                         . ($detalleAud ? ' (' . implode('; ', $detalleAud) . ')' : '') . '.',
-                        null, 'producto_importacion', $id);
+                        null, 'producto_importacion', $id, null, true);
                 } catch (\Throwable $e) {
                     Session::flash('error', $e->getMessage());
                 }
@@ -476,7 +476,8 @@ final class ProductosController extends BaseController
         if (!$r['reutilizado']) {
             require_once dirname(__DIR__, 2) . '/lib/auditoria.php';
             \registrar_auditoria(Database::pdo(), $usuario, 'productos', 'crear_proveedor',
-                null, 'Creó el proveedor ' . $r['nombre'] . ' (desde Nuevo/Editar producto)', null, 'proveedor', $r['id']);
+                null, 'Creó el proveedor ' . $r['nombre'] . ' (desde Nuevo/Editar producto)', null, 'proveedor', $r['id'],
+                null, true);
         }
         \responder_json($r);
     }
@@ -507,7 +508,8 @@ final class ProductosController extends BaseController
         }
         require_once dirname(__DIR__, 2) . '/lib/auditoria.php';
         \registrar_auditoria(Database::pdo(), $usuario, 'productos', 'crear_categoria',
-            null, 'Creó la categoría ' . $nombre . ' (desde Nuevo/Editar producto)', null, 'categoria', $id);
+            null, 'Creó la categoría ' . $nombre . ' (desde Nuevo/Editar producto)', null, 'categoria', $id,
+            null, true);
         \responder_json(['id' => $id, 'nombre' => $nombre]);
     }
 
@@ -540,7 +542,7 @@ final class ProductosController extends BaseController
                         if ($accion === 'crear') {
                             $nid = Producto::crearCategoria($nombre);
                             \registrar_auditoria(Database::pdo(), $usuario, 'productos', 'crear_categoria',
-                                null, 'Creó la categoría ' . $nombre, null, 'categoria', $nid);
+                                null, 'Creó la categoría ' . $nombre, null, 'categoria', $nid, null, true);
                         } else {
                             $actual = Producto::categoriaPorId($cid);
                             if (!$actual) {
@@ -551,7 +553,7 @@ final class ProductosController extends BaseController
                                     null, 'Renombró la categoría "' . $actual['nombre'] . '" a "' . $nombre . '"',
                                     json_encode(['categoria' => ['antes' => $actual['nombre'], 'despues' => $nombre]],
                                         JSON_UNESCAPED_UNICODE),
-                                    'categoria', $cid);
+                                    'categoria', $cid, null, true);
                             }
                         }
                     } catch (\PDOException $e) {
@@ -570,7 +572,7 @@ final class ProductosController extends BaseController
                         \registrar_auditoria(Database::pdo(), $usuario, 'productos',
                             $actual['activo'] ? 'desactivar_categoria' : 'activar_categoria', null,
                             ($actual['activo'] ? 'Desactivó' : 'Activó') . ' la categoría ' . $actual['nombre'],
-                            null, 'categoria', $cid);
+                            null, 'categoria', $cid, null, true);
                     }
                 }
             } elseif ($accion === 'eliminar') {
@@ -585,7 +587,7 @@ final class ProductosController extends BaseController
                     } else {
                         Producto::eliminarCategoria($cid);
                         \registrar_auditoria(Database::pdo(), $usuario, 'productos', 'eliminar_categoria',
-                            null, 'Eliminó la categoría ' . $actual['nombre'], null, 'categoria', $cid);
+                            null, 'Eliminó la categoría ' . $actual['nombre'], null, 'categoria', $cid, null, true);
                     }
                 }
             }
@@ -719,7 +721,7 @@ final class ProductosController extends BaseController
                             "Unificó los catálogos de {$unifAntes['negocio_a_nombre']} y {$unifAntes['negocio_b_nombre']}: "
                             . "{$resumen['nuevos']} producto(s) nuevo(s), {$resumen['actualizados']} actualizado(s)."
                             . $detalleExtra,
-                            null, 'producto_unificacion', $id);
+                            null, 'producto_unificacion', $id, null, true);
                     }
                 } catch (\Throwable $e) {
                     Session::flash('error', $e->getMessage());

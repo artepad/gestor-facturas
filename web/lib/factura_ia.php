@@ -174,6 +174,59 @@ function factura_ia_llamar(array $cfgIa, string $prompt, array $herramienta, arr
     throw new RuntimeException('El servicio de IA no devolvió los datos esperados.');
 }
 
+/**
+ * Prueba de conexión con la API de Claude (Configuración → Inteligencia
+ * artificial): no hay un "ping" gratuito en la API de Mensajes, así que esto
+ * hace una llamada real mínima (sin PDF, sin herramienta forzada,
+ * `max_tokens` bajo) solo para confirmar que la clave y el modelo
+ * funcionan. Nunca se le pasa ni se devuelve la clave en el detalle.
+ */
+function factura_ia_probar_conexion(array $cfgIa): array
+{
+    $payload = [
+        'model' => $cfgIa['modelo'],
+        'max_tokens' => 8,
+        'messages' => [['role' => 'user', 'content' => 'Responde solo con la palabra OK.']],
+    ];
+    $contexto = stream_context_create([
+        'http' => [
+            'method' => 'POST',
+            'header' => implode("\r\n", [
+                'Content-Type: application/json',
+                'x-api-key: ' . $cfgIa['api_key'],
+                'anthropic-version: 2023-06-01',
+            ]),
+            'content' => json_encode($payload, JSON_UNESCAPED_UNICODE),
+            'timeout' => 30,
+            'ignore_errors' => true,
+        ],
+    ]);
+    $crudo = @file_get_contents('https://api.anthropic.com/v1/messages', false, $contexto);
+    if ($crudo === false) {
+        return ['ok' => false, 'detalle' => 'No se pudo contactar al servicio de IA: '
+            . (error_get_last()['message'] ?? 'motivo desconocido')];
+    }
+    $codigo = 0;
+    foreach ($http_response_header ?? [] as $cabecera) {
+        if (preg_match('#^HTTP/\S+\s+(\d+)#', $cabecera, $m)) {
+            $codigo = (int)$m[1];
+        }
+    }
+    $respuesta = json_decode($crudo, true);
+    if ($codigo !== 200 || !is_array($respuesta)) {
+        $msg = is_array($respuesta) ? ($respuesta['error']['message'] ?? null) : null;
+        return ['ok' => false, 'detalle' => $msg ?? "El servicio de IA respondió con un error (HTTP $codigo)."];
+    }
+    $texto = '';
+    foreach ($respuesta['content'] ?? [] as $bloque) {
+        if (($bloque['type'] ?? '') === 'text') {
+            $texto = trim((string)$bloque['text']);
+            break;
+        }
+    }
+    return ['ok' => true, 'detalle' => 'Conexión correcta' . ($texto !== '' ? " (respuesta: \"$texto\")" : '') . '.'];
+}
+
 const FACTURA_IA_HERRAMIENTA = [
     'name' => 'registrar_factura',
     'description' => 'Registra los datos de cabecera extraídos de una factura comercial chilena.',

@@ -54,8 +54,12 @@
 // podra consultar el historial de solicitudes entre ambos negocios (la
 // consulta es universal, solo las acciones que cambian algo estan acotadas
 // por negocio). Ver tambien web/CLAUDE.md.
+// 'configuracion' (2026-12-10) = modulo "Configuracion" (IA, respaldos,
+// auditoria, info del sistema), dentro de Administracion. Solo admin --
+// mismo criterio que 'avisos': nadie mas administra claves API ni genera
+// respaldos de la BD.
 const PERMISOS = [
-    'admin'          => ['ventas', 'facturas', 'fiados', 'ingresos', 'gastos', 'productos', 'herramientas', 'negocios', 'usuarios', 'avisos', 'reposicion'],
+    'admin'          => ['ventas', 'facturas', 'fiados', 'ingresos', 'gastos', 'productos', 'herramientas', 'negocios', 'usuarios', 'avisos', 'reposicion', 'configuracion'],
     'vendedor'       => ['ventas', 'facturas', 'fiados', 'productos', 'herramientas', 'gastos_registrar', 'reposicion'],
     'representante'  => ['portal_proveedor'],
 ];

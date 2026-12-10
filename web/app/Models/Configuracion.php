@@ -1,0 +1,127 @@
+<?php
+declare(strict_types=1);
+
+namespace App\Models;
+
+use App\Core\Database;
+
+/**
+ * Configuración global del sistema (fila única, id=1 — ver lib/esquema.sql).
+ * Hoy solo cubre Inteligencia artificial (Fase 3 del módulo Configuración);
+ * Respaldos/Auditoría de las fases siguientes no necesitan fila propia acá.
+ */
+final class Configuracion
+{
+    private static function fila(): array
+    {
+        $fila = Database::uno('SELECT * FROM configuracion WHERE id = 1');
+        return $fila ?? [
+            'ia_activada' => 1, 'ia_modelo' => null,
+            'ia_api_key_cifrada' => null, 'ia_api_key_iv' => null, 'ia_api_key_tag' => null,
+            'ia_ultima_prueba_en' => null, 'ia_ultima_prueba_ok' => null, 'ia_ultima_prueba_detalle' => null,
+        ];
+    }
+
+    /**
+     * Configuración de IA lista para usar: si hay una clave propia guardada
+     * (cifrada en la BD) se descifra y se usa esa + su modelo; si no, se
+     * cae a config.php['anthropic'] tal cual (compatibilidad hacia atrás,
+     * cero cambios de comportamiento mientras nadie configure nada nuevo
+     * desde esta pantalla).
+     *
+     * @return array{activada: bool, modelo: string, api_key: string, usa_clave_propia: bool,
+     *               ultima_prueba_en: ?string, ultima_prueba_ok: ?bool, ultima_prueba_detalle: ?string}
+     */
+    public static function obtenerIa(array $config): array
+    {
+        $fila = self::fila();
+        $anthropicConfig = $config['anthropic'] ?? [];
+
+        $usaClavePropia = !empty($fila['ia_api_key_cifrada']);
+        if ($usaClavePropia) {
+            require_once dirname(__DIR__, 2) . '/lib/cifrado.php';
+            $claveCruda = \clave_cifrado_desde_config($config);
+            $apiKey = \descifrar_secreto(
+                $fila['ia_api_key_cifrada'], $fila['ia_api_key_iv'], $fila['ia_api_key_tag'], $claveCruda
+            );
+        } else {
+            $apiKey = (string)($anthropicConfig['api_key'] ?? '');
+        }
+
+        return [
+            'activada' => (bool)$fila['ia_activada'],
+            'modelo' => $fila['ia_modelo'] ?: (string)($anthropicConfig['modelo'] ?? 'claude-haiku-4-5-20251001'),
+            'api_key' => $apiKey,
+            'usa_clave_propia' => $usaClavePropia,
+            'ultima_prueba_en' => $fila['ia_ultima_prueba_en'],
+            'ultima_prueba_ok' => $fila['ia_ultima_prueba_ok'] === null ? null : (bool)$fila['ia_ultima_prueba_ok'],
+            'ultima_prueba_detalle' => $fila['ia_ultima_prueba_detalle'],
+        ];
+    }
+
+    /** Solo si la IA de "Agregar factura" está habilitada -- consulta barata, sin descifrar nada. */
+    public static function iaActivada(): bool
+    {
+        $fila = self::fila();
+        return (bool)$fila['ia_activada'];
+    }
+
+    private static function asegurarFila(): void
+    {
+        Database::consultar(
+            'INSERT IGNORE INTO configuracion (id, ia_activada) VALUES (1, 1)'
+        );
+    }
+
+    /** Cifra y guarda una clave nueva, ya validada (probada con éxito) por el Controlador. */
+    public static function guardarApiKey(string $apiKeyPlano, array $config, int $usuarioId): void
+    {
+        self::asegurarFila();
+        require_once dirname(__DIR__, 2) . '/lib/cifrado.php';
+        $claveCruda = \clave_cifrado_desde_config($config);
+        $partes = \cifrar_secreto($apiKeyPlano, $claveCruda);
+        Database::consultar(
+            'UPDATE configuracion
+                SET ia_api_key_cifrada = ?, ia_api_key_iv = ?, ia_api_key_tag = ?,
+                    actualizado_por = ?, actualizado_en = NOW()
+              WHERE id = 1',
+            [$partes['cifrado'], $partes['iv'], $partes['tag'], $usuarioId]
+        );
+    }
+
+    public static function guardarModelo(string $modelo, int $usuarioId): void
+    {
+        self::asegurarFila();
+        Database::consultar(
+            'UPDATE configuracion SET ia_modelo = ?, actualizado_por = ?, actualizado_en = NOW() WHERE id = 1',
+            [$modelo, $usuarioId]
+        );
+    }
+
+    public static function setActivada(bool $activada, int $usuarioId): void
+    {
+        self::asegurarFila();
+        Database::consultar(
+            'UPDATE configuracion SET ia_activada = ?, actualizado_por = ?, actualizado_en = NOW() WHERE id = 1',
+            [$activada ? 1 : 0, $usuarioId]
+        );
+    }
+
+    /** Nunca recibe la clave: solo el resultado (ok/no) y un detalle corto, legible, sin secretos. */
+    public static function registrarPruebaIa(bool $ok, string $detalle): void
+    {
+        self::asegurarFila();
+        Database::consultar(
+            'UPDATE configuracion
+                SET ia_ultima_prueba_en = NOW(), ia_ultima_prueba_ok = ?, ia_ultima_prueba_detalle = ?
+              WHERE id = 1',
+            [$ok ? 1 : 0, mb_substr($detalle, 0, 255)]
+        );
+    }
+
+    /** Facturas que entraron por el camino de IA (origen='web') -- ver web/CLAUDE.md. */
+    public static function contarFacturasProcesadasPorIa(): int
+    {
+        return (int)Database::valor("SELECT COUNT(*) FROM facturas WHERE origen = 'web'");
+    }
+}

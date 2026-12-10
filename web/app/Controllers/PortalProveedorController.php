@@ -73,8 +73,11 @@ final class PortalProveedorController extends BaseController
                 $error = 'Las dos contraseñas nuevas no coinciden.';
             } else {
                 Usuario::cambiarClavePropia((int)$usuario['id'], password_hash($nueva, PASSWORD_DEFAULT));
+                $proveedor = !empty($datosUsuario['proveedor_id']) ? Compra::proveedorPorId((int)$datosUsuario['proveedor_id']) : null;
+                $negocioProveedor = $proveedor && $proveedor['negocio_id'] !== null ? (int)$proveedor['negocio_id'] : null;
                 \registrar_auditoria(\App\Core\Database::pdo(), $usuario, 'productos', 'cambiar_clave_representante',
-                    null, 'Cambió su propia contraseña desde el portal', null, 'usuario', (int)$usuario['id']);
+                    null, 'Cambió su propia contraseña desde el portal', null, 'usuario', (int)$usuario['id'],
+                    $negocioProveedor, $proveedor !== null && $negocioProveedor === null);
                 \redirigir('portal_proveedor_clave.php?msg=1');
             }
         }

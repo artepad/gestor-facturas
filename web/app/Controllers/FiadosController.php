@@ -98,13 +98,13 @@ final class FiadosController extends BaseController
                             $nid = Cliente::crearFiado($id, $fecha, $monto, $texto);
                             \registrar_auditoria(\App\Core\Database::pdo(), $usuario, 'fiados', 'crear_fiado', $id,
                                 "Registró fiado de " . \clp($monto) . " a $nombreCliente" . ($texto ? " ($texto)" : ''),
-                                null, 'fiado', $nid);
+                                null, 'fiado', $nid, (int)$cliente['negocio_id']);
                             break;
                         case 'nuevo_abono':
                             $nid = Cliente::crearAbono($id, $fecha, $monto, $texto);
                             \registrar_auditoria(\App\Core\Database::pdo(), $usuario, 'fiados', 'crear_abono', $id,
                                 "Registró abono de " . \clp($monto) . " de $nombreCliente" . ($texto ? " ($texto)" : ''),
-                                null, 'abono', $nid);
+                                null, 'abono', $nid, (int)$cliente['negocio_id']);
                             break;
                         case 'editar_fiado':
                             $ant = Cliente::fiadoPorId($refId, $id);
@@ -112,7 +112,7 @@ final class FiadosController extends BaseController
                             if ($ant) \registrar_auditoria(\App\Core\Database::pdo(), $usuario, 'fiados', 'editar_fiado', $id,
                                 "Editó fiado de $nombreCliente (" . \clp((float)$ant['monto']) . " → " . \clp($monto) . ")",
                                 \cambios_json($ant, ['fecha' => $fecha, 'monto' => $monto, 'descripcion' => $texto], ['fecha', 'monto', 'descripcion']),
-                                'fiado', $refId);
+                                'fiado', $refId, (int)$cliente['negocio_id']);
                             break;
                         case 'editar_abono':
                             $ant = Cliente::abonoPorId($refId, $id);
@@ -120,7 +120,7 @@ final class FiadosController extends BaseController
                             if ($ant) \registrar_auditoria(\App\Core\Database::pdo(), $usuario, 'fiados', 'editar_abono', $id,
                                 "Editó abono de $nombreCliente (" . \clp((float)$ant['monto']) . " → " . \clp($monto) . ")",
                                 \cambios_json($ant, ['fecha' => $fecha, 'monto' => $monto, 'nota' => $texto], ['fecha', 'monto', 'nota']),
-                                'abono', $refId);
+                                'abono', $refId, (int)$cliente['negocio_id']);
                             break;
                     }
                     \redirigir('cliente.php?id=' . $id);
@@ -131,7 +131,7 @@ final class FiadosController extends BaseController
                 Cliente::eliminarFiado($refId, $id);
                 if ($reg) \registrar_auditoria(\App\Core\Database::pdo(), $usuario, 'fiados', 'eliminar_fiado', $id,
                     "Eliminó fiado de " . \clp((float)$reg['monto']) . " de $nombreCliente (" . \fecha_dmy($reg['fecha']) . ")",
-                    json_encode($reg, JSON_UNESCAPED_UNICODE), 'fiado', $refId);
+                    json_encode($reg, JSON_UNESCAPED_UNICODE), 'fiado', $refId, (int)$cliente['negocio_id']);
                 \redirigir('cliente.php?id=' . $id);
             } elseif ($accion === 'eliminar_abono') {
                 $refId = Request::entero('ref_id');
@@ -139,11 +139,12 @@ final class FiadosController extends BaseController
                 Cliente::eliminarAbono($refId, $id);
                 if ($reg) \registrar_auditoria(\App\Core\Database::pdo(), $usuario, 'fiados', 'eliminar_abono', $id,
                     "Eliminó abono de " . \clp((float)$reg['monto']) . " de $nombreCliente (" . \fecha_dmy($reg['fecha']) . ")",
-                    json_encode($reg, JSON_UNESCAPED_UNICODE), 'abono', $refId);
+                    json_encode($reg, JSON_UNESCAPED_UNICODE), 'abono', $refId, (int)$cliente['negocio_id']);
                 \redirigir('cliente.php?id=' . $id);
             } elseif ($accion === 'eliminar_cliente') {
                 \registrar_auditoria(\App\Core\Database::pdo(), $usuario, 'fiados', 'eliminar_cliente', $id,
-                    "Eliminó al cliente $nombreCliente y todo su historial de fiados/abonos", null, 'cliente', $id);
+                    "Eliminó al cliente $nombreCliente y todo su historial de fiados/abonos", null, 'cliente', $id,
+                    (int)$cliente['negocio_id']);
                 Cliente::eliminar($id);   // cascada borra historial
                 \redirigir('fiados.php');
             }
@@ -242,11 +243,11 @@ final class FiadosController extends BaseController
                     // Al editar no se permite cambiar de negocio (evita fugas entre negocios).
                     Cliente::actualizar($id, $datos);
                     \registrar_auditoria(\App\Core\Database::pdo(), $usuario, 'fiados', 'editar_cliente', $id,
-                        "Editó los datos del cliente $nombreCliente", null, 'cliente', $id);
+                        "Editó los datos del cliente $nombreCliente", null, 'cliente', $id, $datos['negocio_id']);
                 } else {
                     $id = Cliente::crear($datos);
                     \registrar_auditoria(\App\Core\Database::pdo(), $usuario, 'fiados', 'crear_cliente', $id,
-                        "Creó al cliente $nombreCliente", null, 'cliente', $id);
+                        "Creó al cliente $nombreCliente", null, 'cliente', $id, $datos['negocio_id']);
                 }
                 \redirigir('cliente.php?id=' . $id);
             }

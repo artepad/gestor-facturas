@@ -72,16 +72,6 @@ CREATE TABLE IF NOT EXISTS usuario_negocio (
   FOREIGN KEY (negocio_id) REFERENCES negocios(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
-CREATE TABLE IF NOT EXISTS maquinas (
-  id          INT AUTO_INCREMENT PRIMARY KEY,
-  negocio_id  INT NOT NULL,
-  nombre      VARCHAR(150),
-  token_hash  CHAR(64) NOT NULL UNIQUE,          -- sha256 del token de la maquina
-  ultima_sync TIMESTAMP NULL,
-  creado_en   TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-  FOREIGN KEY (negocio_id) REFERENCES negocios(id) ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
-
 CREATE TABLE IF NOT EXISTS facturas (
   id             INT AUTO_INCREMENT PRIMARY KEY,
   uuid_local     CHAR(36) NOT NULL UNIQUE,       -- mismo UUID que genera el PC (idempotencia)
@@ -119,16 +109,6 @@ CREATE TABLE IF NOT EXISTS detalle_factura (
   afecto_iva      TINYINT(1) DEFAULT 1,
   precio_sugerido DECIMAL(14,2),
   FOREIGN KEY (factura_id) REFERENCES facturas(id) ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
-
-CREATE TABLE IF NOT EXISTS sync_log (
-  id           INT AUTO_INCREMENT PRIMARY KEY,
-  maquina_id   INT,
-  accion       VARCHAR(20),
-  factura_uuid CHAR(36),
-  exito        TINYINT(1),
-  error        TEXT,
-  ts           TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- ===== Modulo Fiados (web-nativo, no participa de la sincronizacion) =====
@@ -182,19 +162,35 @@ CREATE TABLE IF NOT EXISTS abonos (
 -- legible aunque el usuario se elimine. cliente_id es un entero suelto (sin FK):
 -- si el cliente se borra, la fila de auditoria se conserva con su descripcion.
 CREATE TABLE IF NOT EXISTS auditoria (
-  id             INT AUTO_INCREMENT PRIMARY KEY,
-  usuario_id     INT NULL,
-  usuario_nombre VARCHAR(120) NULL,
-  rol            VARCHAR(20) NULL,
-  modulo         VARCHAR(30) NOT NULL,
-  accion         VARCHAR(40) NOT NULL,
-  cliente_id     INT NULL,
-  descripcion    VARCHAR(255) NULL,
-  detalle        TEXT NULL,
-  creado_en      TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  id              INT AUTO_INCREMENT PRIMARY KEY,
+  usuario_id      INT NULL,
+  usuario_nombre  VARCHAR(120) NULL,
+  rol             VARCHAR(20) NULL,
+  modulo          VARCHAR(30) NOT NULL,
+  accion          VARCHAR(40) NOT NULL,
+  cliente_id      INT NULL,
+  descripcion     VARCHAR(255) NULL,
+  detalle         TEXT NULL,
+  referencia_tipo VARCHAR(20) NULL,
+  referencia_id   INT NULL,
+  -- Negocio al que corresponde la accion, cuando aplica (NULL = no se sabe
+  -- o no aplica a uno en particular -- ver alcance_global). Agregada
+  -- 2026-12-10 junto con el modulo Configuracion (ver web/CLAUDE.md).
+  negocio_id      INT NULL,
+  -- Distingue, cuando negocio_id es NULL, una accion realmente global (el
+  -- sistema completo, ej. un respaldo o la clave de la IA) de una donde
+  -- simplemente no se pudo determinar el negocio ("Sin especificar").
+  -- Si negocio_id SI tiene valor, alcance_global siempre debe ser 0 --
+  -- registrar_auditoria() lo fuerza para que nunca queden en contradiccion.
+  -- Agregada 2026-12-10 (Fase 5 de Configuracion/Auditoria, Etapa 1).
+  alcance_global  TINYINT(1) NOT NULL DEFAULT 0,
+  creado_en       TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   FOREIGN KEY (usuario_id) REFERENCES usuarios(id) ON DELETE SET NULL,
+  FOREIGN KEY (negocio_id) REFERENCES negocios(id) ON DELETE SET NULL,
   INDEX idx_aud_modulo (modulo, creado_en),
-  INDEX idx_aud_cliente (cliente_id)
+  INDEX idx_aud_cliente (cliente_id),
+  INDEX idx_aud_ref (referencia_tipo, referencia_id),
+  INDEX idx_aud_negocio (negocio_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- ===== Modulo Ingresos (cortes de caja que envia Eleventa por correo) =====
@@ -999,4 +995,28 @@ CREATE TABLE IF NOT EXISTS reposicion_evento_visto (
   PRIMARY KEY (evento_id, usuario_id),
   FOREIGN KEY (evento_id)  REFERENCES reposicion_eventos(id) ON DELETE CASCADE,
   FOREIGN KEY (usuario_id) REFERENCES usuarios(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Modulo Configuracion (2026-12-10): fila unica (id=1) con la configuracion
+-- global de Inteligencia Artificial. La clave de la API nunca se guarda en
+-- claro: se cifra con AES-256-GCM (lib/cifrado.php) y se guardan los TRES
+-- componentes por separado (cifrado + iv + tag), usando la clave de
+-- config.php['clave_cifrado'] (gitignored, nunca en esta tabla). Mientras
+-- ia_api_key_cifrada quede NULL, el sistema sigue usando config.php
+-- ['anthropic'] tal cual (compatibilidad hacia atras, ver
+-- App\Models\Configuracion::obtenerIa()).
+CREATE TABLE IF NOT EXISTS configuracion (
+  id                     INT PRIMARY KEY DEFAULT 1,
+  ia_activada            TINYINT(1) NOT NULL DEFAULT 1,
+  ia_modelo              VARCHAR(80) NULL,
+  ia_api_key_cifrada     TEXT NULL,
+  ia_api_key_iv          VARCHAR(32) NULL,
+  ia_api_key_tag         VARCHAR(32) NULL,
+  ia_ultima_prueba_en      TIMESTAMP NULL,
+  ia_ultima_prueba_ok      TINYINT(1) NULL,
+  ia_ultima_prueba_detalle VARCHAR(255) NULL,
+  actualizado_por        INT NULL,
+  actualizado_en         TIMESTAMP NULL,
+  FOREIGN KEY (actualizado_por) REFERENCES usuarios(id) ON DELETE SET NULL,
+  CONSTRAINT chk_configuracion_fila_unica CHECK (id = 1)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

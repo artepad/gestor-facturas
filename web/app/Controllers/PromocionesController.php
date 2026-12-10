@@ -55,7 +55,9 @@ final class PromocionesController extends BaseController
             if ($accion === 'eliminar' && $id) {
                 Promocion::eliminar($id);
                 \registrar_auditoria(\App\Core\Database::pdo(), $usuario, 'productos', 'eliminar_promocion', null,
-                    'Eliminó la promoción ' . $original['nombre'], null, 'promocion', $id);
+                    'Eliminó la promoción ' . $original['nombre'], null, 'promocion', $id,
+                    $original['negocio_id'] !== null ? (int)$original['negocio_id'] : null,
+                    $original['negocio_id'] === null);
                 \redirigir('promociones.php?msg=eliminada');
             }
 
@@ -111,11 +113,15 @@ final class PromocionesController extends BaseController
                     \registrar_auditoria(\App\Core\Database::pdo(), $usuario, 'productos', 'editar_promocion', null,
                         'Editó la promoción ' . $d['nombre'],
                         \cambios_json($original, $datos, ['nombre','tipo','cantidad','valor','activo','desde','hasta']),
-                        'promocion', $id);
+                        'promocion', $id,
+                        $datos['negocio_id'] !== null ? (int)$datos['negocio_id'] : null,
+                        $datos['negocio_id'] === null);
                 } else {
                     $id = Promocion::crear($datos, (int)$usuario['id']);
                     \registrar_auditoria(\App\Core\Database::pdo(), $usuario, 'productos', 'crear_promocion', null,
-                        'Creó la promoción ' . $d['nombre'], null, 'promocion', $id);
+                        'Creó la promoción ' . $d['nombre'], null, 'promocion', $id,
+                        $datos['negocio_id'] !== null ? (int)$datos['negocio_id'] : null,
+                        $datos['negocio_id'] === null);
                 }
                 \redirigir('promociones.php?msg=guardada');
             }

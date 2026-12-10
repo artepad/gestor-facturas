@@ -84,6 +84,10 @@ final class GastosController extends BaseController
         $negocios = \negocios_visibles($usuario);
         $idsVisibles = array_map(fn($n) => (int)$n['id'], $negocios);
         $categorias = Gasto::categorias(true);
+        $nombreCategoria = function (int $cid) use ($categorias): string {
+            foreach ($categorias as $c) { if ((int)$c['id'] === $cid) return $c['nombre']; }
+            return '—';
+        };
         $volverA = $puedeGestionar ? 'gastos.php' : 'home.php';
 
         $id = Request::entero('id');
@@ -100,11 +104,13 @@ final class GastosController extends BaseController
             'descripcion'  => '',
         ];
 
+        $montoOriginal = null; // monto crudo del gasto, antes de formatearlo para el <input>
         if ($id) {
             $gasto = Gasto::porId($id);
             if (!$gasto || !\puede_ver_negocio($usuario, (int)$gasto['negocio_id'])) {
                 \redirigir($volverA);
             }
+            $montoOriginal = (float)$gasto['monto'];
             $gasto['monto'] = number_format((float)$gasto['monto'], 0, ',', '.');
         }
 
@@ -116,6 +122,11 @@ final class GastosController extends BaseController
 
             if ($accion === 'eliminar' && $id && $puedeGestionar) {
                 Gasto::eliminar($id);
+                require_once dirname(__DIR__, 2) . '/lib/auditoria.php';
+                \registrar_auditoria(\App\Core\Database::pdo(), $usuario, 'gastos', 'eliminar_gasto', null,
+                    'Eliminó el gasto de ' . \clp($montoOriginal) . ' en ' . $nombreCategoria((int)$gasto['categoria_id'])
+                        . ' del ' . \fecha_dmy($gasto['fecha']),
+                    null, 'gasto', $id, (int)$gasto['negocio_id']);
                 \redirigir('gastos.php');
             }
 
@@ -138,11 +149,32 @@ final class GastosController extends BaseController
                 $error = 'Ingresa un monto válido mayor a 0.';
             } else {
                 $datos['descripcion'] = $datos['descripcion'] !== '' ? $datos['descripcion'] : null;
+                require_once dirname(__DIR__, 2) . '/lib/auditoria.php';
                 if ($id && $puedeGestionar) {
+                    $antesFmt = [
+                        'categoria'    => $nombreCategoria((int)$gasto['categoria_id']),
+                        'fecha'        => $gasto['fecha'],
+                        'descripcion'  => $gasto['descripcion'],
+                    ];
+                    $despuesFmt = [
+                        'categoria'    => $nombreCategoria($datos['categoria_id']),
+                        'fecha'        => $datos['fecha'],
+                        'descripcion'  => $datos['descripcion'],
+                    ];
+                    $detalle = \cambios_json($antesFmt, $despuesFmt, ['categoria', 'fecha', 'descripcion']);
+                    $descAud = 'Editó el gasto en ' . $despuesFmt['categoria'];
+                    if (abs($montoOriginal - $datos['monto']) > 0.001) {
+                        $descAud .= ' (' . \clp($montoOriginal) . ' → ' . \clp($datos['monto']) . ')';
+                    }
                     Gasto::actualizar($id, $datos);
+                    \registrar_auditoria(\App\Core\Database::pdo(), $usuario, 'gastos', 'editar_gasto', null,
+                        $descAud, $detalle, 'gasto', $id, (int)$gasto['negocio_id']);
                     \redirigir('gastos.php');
                 } else {
-                    Gasto::crear($datos, (int)$usuario['id']);
+                    $nuevoId = Gasto::crear($datos, (int)$usuario['id']);
+                    \registrar_auditoria(\App\Core\Database::pdo(), $usuario, 'gastos', 'crear_gasto', null,
+                        'Registró un gasto de ' . \clp($datos['monto']) . ' en ' . $nombreCategoria($datos['categoria_id']),
+                        null, 'gasto', $nuevoId, $datos['negocio_id']);
                     \redirigir($puedeGestionar ? 'gastos.php' : 'gasto_form.php?guardado=1');
                 }
             }
@@ -169,6 +201,9 @@ final class GastosController extends BaseController
             $accion = Request::post('accion');
             $cid = Request::entero('id');
             $nombre = Request::post('nombre');
+            $actual = null;
+            foreach (Gasto::categorias(false) as $c) { if ((int)$c['id'] === $cid) $actual = $c; }
+            require_once dirname(__DIR__, 2) . '/lib/auditoria.php';
 
             if ($accion === 'crear' || $accion === 'renombrar') {
                 if ($nombre === '') {
@@ -177,20 +212,33 @@ final class GastosController extends BaseController
                     try {
                         if ($accion === 'crear') {
                             Gasto::crearCategoria($nombre);
-                        } else {
+                            $nuevoId = (int)\App\Core\Database::pdo()->lastInsertId();
+                            \registrar_auditoria(\App\Core\Database::pdo(), $usuario, 'gastos', 'crear_categoria_gasto',
+                                null, 'Creó la categoría de gasto ' . $nombre, null, 'categoria_gasto', $nuevoId, null, true);
+                        } elseif ($actual) {
                             Gasto::renombrarCategoria($cid, $nombre);
+                            \registrar_auditoria(\App\Core\Database::pdo(), $usuario, 'gastos', 'renombrar_categoria_gasto',
+                                null, 'Renombró la categoría de gasto "' . $actual['nombre'] . '" a "' . $nombre . '"',
+                                \cambios_json(['nombre' => $actual['nombre']], ['nombre' => $nombre], ['nombre']),
+                                'categoria_gasto', $cid, null, true);
                         }
                     } catch (\PDOException $e) {
                         $error = 'Ya existe una categoría con ese nombre.';
                     }
                 }
-            } elseif ($accion === 'toggle') {
+            } elseif ($accion === 'toggle' && $actual) {
                 Gasto::toggleCategoria($cid);
-            } elseif ($accion === 'eliminar') {
+                \registrar_auditoria(\App\Core\Database::pdo(), $usuario, 'gastos',
+                    $actual['activo'] ? 'desactivar_categoria_gasto' : 'activar_categoria_gasto', null,
+                    ($actual['activo'] ? 'Desactivó' : 'Activó') . ' la categoría de gasto ' . $actual['nombre'],
+                    null, 'categoria_gasto', $cid, null, true);
+            } elseif ($accion === 'eliminar' && $actual) {
                 if (Gasto::usosDeCategoria($cid) > 0) {
                     $error = 'Esa categoría tiene gastos asociados; desactívala en lugar de borrarla.';
                 } else {
                     Gasto::eliminarCategoria($cid);
+                    \registrar_auditoria(\App\Core\Database::pdo(), $usuario, 'gastos', 'eliminar_categoria_gasto', null,
+                        'Eliminó la categoría de gasto ' . $actual['nombre'], null, 'categoria_gasto', $cid, null, true);
                 }
             }
             if ($error === '') \redirigir('categorias_gasto.php');

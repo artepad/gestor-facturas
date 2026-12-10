@@ -51,7 +51,7 @@ final class InventarioController extends BaseController
                     $on = isset($_POST['encender']);
                     Inventario::fijarControl($neg, $on);
                     \registrar_auditoria(\App\Core\Database::pdo(), $usuario, 'productos', 'control_stock', null,
-                        ($on ? 'Encendió' : 'Apagó') . ' el control de inventario del negocio', null, 'negocio', $neg);
+                        ($on ? 'Encendió' : 'Apagó') . ' el control de inventario del negocio', null, 'negocio', $neg, $neg);
                     \redirigir('inventario.php?negocio_id=' . $neg . '&msg=' . ($on ? 'on' : 'off'));
                 }
 
@@ -82,7 +82,7 @@ final class InventarioController extends BaseController
                         ($tipo === 'merma' ? 'Merma de ' : 'Ajuste de ') . $prod['nombre'] .
                         ': ' . ($delta > 0 ? '+' : '') . rtrim(rtrim(number_format($delta, 3, ',', '.'), '0'), ',') .
                         ' → quedan ' . rtrim(rtrim(number_format($nuevo, 3, ',', '.'), '0'), ',') .
-                        ' · ' . $motivo, null, 'producto', $pid);
+                        ' · ' . $motivo, null, 'producto', $pid, $neg);
                     \redirigir('inventario.php?negocio_id=' . $neg . '&q=' . urlencode($prod['codigo']) . '&msg=ajuste');
                 }
 
@@ -119,7 +119,7 @@ final class InventarioController extends BaseController
                         $ok++;
                     }
                     \registrar_auditoria(\App\Core\Database::pdo(), $usuario, 'productos', 'conteo_inventario', null,
-                        "Cargó un conteo de inventario: $ok producto(s)", null, 'negocio', $neg);
+                        "Cargó un conteo de inventario: $ok producto(s)", null, 'negocio', $neg, $neg);
                     $aviso = "Conteo cargado: $ok producto(s) actualizado(s)."
                            . ($malos ? ' No se reconocieron: ' . implode(', ', array_slice($malos, 0, 8))
                                . (count($malos) > 8 ? ' y ' . (count($malos) - 8) . ' más' : '') . '.' : '');

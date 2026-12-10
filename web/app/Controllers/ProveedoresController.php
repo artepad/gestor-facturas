@@ -49,7 +49,7 @@ final class ProveedoresController extends BaseController
                     // la ficha (ProveedoresController::ficha(), 'actualizar_proveedor').
                     $id = Compra::crearProveedor($negocioId, $nombre, Request::post('rut') ?: null, null, null);
                     \registrar_auditoria(\App\Core\Database::pdo(), $usuario, 'productos', 'crear_proveedor', null,
-                        'Creó el proveedor ' . $nombre, null, 'proveedor', $id);
+                        'Creó el proveedor ' . $nombre, null, 'proveedor', $id, $negocioId, $negocioId === null);
                     \redirigir('proveedores.php?msg=proveedor');
                 }
             } catch (\Throwable $e) {
@@ -109,7 +109,8 @@ final class ProveedoresController extends BaseController
                     );
                     $detalle = \cambios_json($proveedor, $despues, ['nombre', 'rut', 'telefono', 'correo', 'negocio_id']);
                     \registrar_auditoria(\App\Core\Database::pdo(), $usuario, 'productos', 'editar_proveedor', null,
-                        'Editó los datos del proveedor ' . $nombre, $detalle, 'proveedor', $id);
+                        'Editó los datos del proveedor ' . $nombre, $detalle, 'proveedor', $id,
+                        $negocioId, $negocioId === null);
                     \redirigir('proveedor.php?id=' . $id . '&msg=editado');
                 }
 
@@ -118,7 +119,9 @@ final class ProveedoresController extends BaseController
                     $accionAud = $proveedor['activo'] ? 'desactivar_proveedor' : 'activar_proveedor';
                     \registrar_auditoria(\App\Core\Database::pdo(), $usuario, 'productos', $accionAud, null,
                         ($proveedor['activo'] ? 'Desactivó' : 'Activó') . ' al proveedor ' . $proveedor['nombre'],
-                        null, 'proveedor', $id);
+                        null, 'proveedor', $id,
+                        $proveedor['negocio_id'] !== null ? (int)$proveedor['negocio_id'] : null,
+                        $proveedor['negocio_id'] === null);
                     \redirigir('proveedor.php?id=' . $id);
                 }
 
@@ -132,7 +135,9 @@ final class ProveedoresController extends BaseController
                     $codigoProveedor = trim(Request::post('codigo_proveedor'));
                     Compra::asignarProducto($id, $productoId, $codigoProveedor !== '' ? $codigoProveedor : null);
                     \registrar_auditoria(\App\Core\Database::pdo(), $usuario, 'productos', 'asignar_producto_proveedor', null,
-                        'Asignó ' . $producto['nombre'] . ' al proveedor ' . $proveedor['nombre'], null, 'producto', $productoId);
+                        'Asignó ' . $producto['nombre'] . ' al proveedor ' . $proveedor['nombre'], null, 'producto', $productoId,
+                        $proveedor['negocio_id'] !== null ? (int)$proveedor['negocio_id'] : null,
+                        $proveedor['negocio_id'] === null);
                     \redirigir('proveedor.php?id=' . $id);
                 }
 
@@ -140,7 +145,9 @@ final class ProveedoresController extends BaseController
                     $productoId = Request::entero('producto_id');
                     Compra::quitarProducto($id, $productoId);
                     \registrar_auditoria(\App\Core\Database::pdo(), $usuario, 'productos', 'quitar_producto_proveedor', null,
-                        'Quitó un producto del proveedor ' . $proveedor['nombre'], null, 'producto', $productoId);
+                        'Quitó un producto del proveedor ' . $proveedor['nombre'], null, 'producto', $productoId,
+                        $proveedor['negocio_id'] !== null ? (int)$proveedor['negocio_id'] : null,
+                        $proveedor['negocio_id'] === null);
                     \redirigir('proveedor.php?id=' . $id);
                 }
 
@@ -172,13 +179,17 @@ final class ProveedoresController extends BaseController
                                 Usuario::actualizarRepresentante($repId, $email, $nombreRep, $id, $telefonoRep);
                             }
                             \registrar_auditoria(\App\Core\Database::pdo(), $usuario, 'productos', 'editar_representante', null,
-                                'Editó al representante ' . $nombreRep . ' de ' . $proveedor['nombre'], null, 'usuario', $repId);
+                                'Editó al representante ' . $nombreRep . ' de ' . $proveedor['nombre'], null, 'usuario', $repId,
+                                $proveedor['negocio_id'] !== null ? (int)$proveedor['negocio_id'] : null,
+                                $proveedor['negocio_id'] === null);
                         } else {
                             $repId = Usuario::crearRepresentante(
                                 $email, $nombreRep, password_hash($clave, PASSWORD_DEFAULT), $id, $telefonoRep
                             );
                             \registrar_auditoria(\App\Core\Database::pdo(), $usuario, 'productos', 'crear_representante', null,
-                                'Creó al representante ' . $nombreRep . ' de ' . $proveedor['nombre'], null, 'usuario', $repId);
+                                'Creó al representante ' . $nombreRep . ' de ' . $proveedor['nombre'], null, 'usuario', $repId,
+                                $proveedor['negocio_id'] !== null ? (int)$proveedor['negocio_id'] : null,
+                                $proveedor['negocio_id'] === null);
                         }
                         Usuario::reasignarNegocios($repId, $negociosSel);
                     } catch (\Throwable $e) {
@@ -198,7 +209,9 @@ final class ProveedoresController extends BaseController
                     Usuario::toggleActivoRepresentante($repId);
                     $accionAud = $rep['activo'] ? 'desactivar_representante' : 'activar_representante';
                     \registrar_auditoria(\App\Core\Database::pdo(), $usuario, 'productos', $accionAud, null,
-                        ($rep['activo'] ? 'Desactivó' : 'Activó') . ' al representante ' . $rep['nombre'], null, 'usuario', $repId);
+                        ($rep['activo'] ? 'Desactivó' : 'Activó') . ' al representante ' . $rep['nombre'], null, 'usuario', $repId,
+                        $proveedor['negocio_id'] !== null ? (int)$proveedor['negocio_id'] : null,
+                        $proveedor['negocio_id'] === null);
                     \redirigir('proveedor.php?id=' . $id);
                 }
 
@@ -208,7 +221,9 @@ final class ProveedoresController extends BaseController
                     if (!$rep) throw new \RuntimeException('Ese representante no existe para este proveedor.');
                     Usuario::eliminar($repId);
                     \registrar_auditoria(\App\Core\Database::pdo(), $usuario, 'productos', 'eliminar_representante', null,
-                        'Eliminó al representante ' . $rep['nombre'], null, 'usuario', $repId);
+                        'Eliminó al representante ' . $rep['nombre'], null, 'usuario', $repId,
+                        $proveedor['negocio_id'] !== null ? (int)$proveedor['negocio_id'] : null,
+                        $proveedor['negocio_id'] === null);
                     \redirigir('proveedor.php?id=' . $id);
                 }
             } catch (\Throwable $e) {

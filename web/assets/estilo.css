@@ -641,6 +641,7 @@ tr:hover td { background: #eef5ff; }
 /* Unificar catálogos: estado de la corrida + decisión por producto */
 .badge-aplicada  { background: #eafaf1; color: #1e7e44; }
 .badge-revisando { background: #fff4e5; color: #b9690e; }
+.badge-error     { background: #fdecea; color: var(--rojo); }
 .resolver-botones { display: flex; flex-wrap: wrap; gap: 6px; }
 .resolver-personalizado { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .resolver-personalizado input { font: inherit; padding: 6px 8px; border: 1px solid var(--borde);
@@ -1025,14 +1026,9 @@ tr:hover td { background: #eef5ff; }
 .mensaje-exito { background: #e8f5e9; color: #1a7a3a; border: 1px solid #c8e6c9;
   border-radius: 6px; padding: 10px 12px; font-size: 13px; margin-bottom: 16px; }
 
-/* ===== Tokens (PCs) ===== */
+/* ===== Panel de éxito (confirmaciones) ===== */
 .panel.exito { border-color: var(--verde-ok); }
 .panel.exito h2 { color: #1a7a3a; }
-.token-aviso { font-size: 13px; color: var(--texto-sec); }
-.token-box { background: #0f1b2d; color: #7ee787; padding: 14px 16px;
-  border-radius: 8px; font-family: Consolas, monospace; font-size: 15px;
-  word-break: break-all; }
-.token-oculto { color: var(--texto-tenue); }
 
 /* Utilidades y variantes ===== */
 .btn.rojo { background: var(--rojo); }
@@ -2616,6 +2612,7 @@ a.stat-card:hover { box-shadow: 0 4px 14px rgba(0,0,0,.09); transform: translate
 }
 .btn-agregar-factura:hover { background: #ca6510; }
 .btn-agregar-factura:active { transform: scale(.97); }
+.btn-agregar-factura.deshabilitado { opacity: .55; cursor: not-allowed; }
 .btn-agregar-factura .ic { width: 17px; height: 17px; }
 
 /* Botón "pastilla" de cabecera genérico (2026-11-14): misma estética que
@@ -2975,3 +2972,57 @@ tr.repo-fila-diferencia, tr.repo-fila-diferencia td     { background: var(--pos-
   color: var(--texto-tenue); cursor: pointer; border-radius: 5px; vertical-align: middle; }
 .repo-corregir:hover { background: var(--pos-surface-2, #eef1f6); color: var(--texto); }
 .repo-corregir .ic { width: 14px; height: 14px; }
+
+/* ===== Configuración: Información del sistema ===== */
+/* Grid genérico etiqueta/valor, reusable por futuras pantallas de
+   diagnóstico/resumen (no exclusivo de Configuración, por eso sin prefijo). */
+.info-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 14px 24px; }
+.info-grid .info-label { display: block; font-size: 12px; color: var(--texto-sec); }
+.info-grid .info-valor { display: block; font-size: 15px; margin-top: 2px; font-weight: 600; }
+.info-bloques { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr));
+  gap: 16px; align-items: start; }
+.info-bloques .panel { margin-bottom: 0; }
+.info-bloques h3 { margin: 0 0 14px; font-size: 15px; display: flex; align-items: center; gap: 8px; }
+.info-bloques h3 .ic { width: 18px; height: 18px; color: var(--azul); }
+
+/* ===== Configuración: Inteligencia artificial =====
+   Mismos componentes que el resto de Configuración (.cab-acciones,
+   .info-bloques, .panel, .info-grid, .panel.exito/.error -- ver
+   "Información del sistema" más arriba): tarjetas de alto natural, sin
+   grilla forzada, para que no queden espacios vacíos. Dos retoques mínimos,
+   solo para esta pantalla: botones secundarios más chicos/discretos
+   (.btn.ia-chico) y el botón "Guardar modelo" en naranjo, único guiño a
+   Claude (.btn.ia-acento). */
+.ia-estado-pill { display: inline-flex; align-items: center; gap: 7px;
+  font-size: 13px; font-weight: 600; padding: 4px 11px; border-radius: 20px; }
+.ia-estado-pill.on  { background: #eafaf1; color: #1e7e44; }
+.ia-estado-pill.off { background: #fdecea; color: var(--rojo); }
+.ia-estado-pill .dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.ia-clave-actual { font-family: 'Cascadia Code', Consolas, monospace; font-size: 13px;
+  background: var(--fondo); border: 1px solid var(--borde); border-radius: 6px;
+  padding: 6px 9px; display: inline-block; }
+.btn.ia-acento { background: #cc785c; }
+.btn.ia-acento:hover { background: #ab5b40; }
+.btn.ia-chico { padding: 5px 12px; font-size: 12.5px; font-weight: 500; }
+.ia-acciones { display: flex; gap: 8px; margin-top: 14px; flex-wrap: wrap; }
+
+/* ===== Configuración: Auditoría =====
+   Mismos componentes genéricos del resto de Configuración (.panel-filtros,
+   .tabla-wrap, .badge-carga, .lista-cambios -- este último ya existía para
+   historial_productos.php, reusado tal cual) y .modal-confirmar-datos
+   (ya usado en caja/index.php). La columna "Detalle" combina un resumen
+   recortado (para entender el registro de un vistazo, sin abrir nada) con
+   el botón que abre el popup completo (.btn-ver-corte, reusado tal cual
+   salvo que acá es un <button>, no un <a>, porque abre un popup en vez de
+   navegar). Dentro del popup, la descripción va primero y destacada
+   (.aud-detalle-destacado): es el dato que de verdad importa del registro,
+   el resto (fecha/usuario/negocio/módulo/acción) es metadato de apoyo. */
+.col-detalle { max-width: 280px; }
+.detalle-fila { display: flex; align-items: center; gap: 8px; }
+.detalle-resumen { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis;
+  white-space: nowrap; font-size: 13px; color: var(--texto-sec); }
+button.btn-ver-corte { border: none; cursor: pointer; font: inherit; flex: none; }
+.aud-detalle-destacado { margin: 0 0 14px; padding: 12px 14px; font-size: 14.5px; font-weight: 600;
+  line-height: 1.45; color: var(--texto); background: var(--fondo);
+  border-left: 4px solid var(--azul); border-radius: 6px; }

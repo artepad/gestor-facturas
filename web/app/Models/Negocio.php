@@ -22,8 +22,7 @@ final class Negocio
         return Database::todos(
             "SELECT n.*,
                     (SELECT COUNT(*) FROM facturas f
-                      WHERE f.negocio_id = n.id AND f.eliminada_en IS NULL) AS n_facturas,
-                    (SELECT COUNT(*) FROM maquinas m WHERE m.negocio_id = n.id) AS n_maquinas
+                      WHERE f.negocio_id = n.id AND f.eliminada_en IS NULL) AS n_facturas
                FROM negocios n
               ORDER BY n.activo DESC, n.nombre"
         );
@@ -76,26 +75,6 @@ final class Negocio
             "UPDATE negocios SET nombre=?, rut=?, telefono=?, direccion=?, correo=?, activo=? WHERE id=?",
             [$d['nombre'], $d['rut'], $d['telefono'], $d['direccion'], $d['correo'], $d['activo'], $id]
         );
-    }
-
-    // ---- Máquinas y tokens (negocio_tokens.php) ----
-
-    public static function maquinasDe(int $negocioId): array
-    {
-        return Database::todos('SELECT * FROM maquinas WHERE negocio_id = ? ORDER BY id', [$negocioId]);
-    }
-
-    public static function crearMaquina(int $negocioId, string $nombre, string $tokenHash): void
-    {
-        Database::consultar(
-            'INSERT INTO maquinas (negocio_id, nombre, token_hash) VALUES (?,?,?)',
-            [$negocioId, $nombre, $tokenHash]
-        );
-    }
-
-    public static function eliminarMaquina(int $maquinaId, int $negocioId): void
-    {
-        Database::consultar('DELETE FROM maquinas WHERE id = ? AND negocio_id = ?', [$maquinaId, $negocioId]);
     }
 
     // ---- Panel de análisis de un negocio (negocio_panel.php) ----

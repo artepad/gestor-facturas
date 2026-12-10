@@ -30,6 +30,8 @@ final class UsuariosController extends BaseController
 
             if ($accion === 'guardar') {
                 $uid = Request::entero('id');
+                $esNuevo = !$uid;
+                $antes = $uid ? Usuario::porId($uid) : null;
                 $email = Request::post('email');
                 $nombre = Request::post('nombre');
                 $clave = (string)($_POST['clave'] ?? ''); // nunca se trimea una clave
@@ -71,12 +73,56 @@ final class UsuariosController extends BaseController
                         // PIN de la caja: cerrojo local del terminal, no una contraseña.
                         // Vacío = no se toca; "0" borra el PIN existente.
                         $pin = preg_replace('/\D/', '', $_POST['pin'] ?? '');
+                        $pinCambio = null; // null = no se tocó; 'borrado' | 'establecido'
                         if ($pin !== '') {
                             Usuario::actualizarPin($uid, \huella_pin($pin, $uid));
+                            $pinCambio = $pin === '0' ? 'borrado' : 'establecido';
                         }
                         // Reasignar negocios (los roles no-admin trabajan solo sus negocios)
+                        $negociosAntes = $antes ? Usuario::negociosIdsDe($uid) : [];
                         Usuario::reasignarNegocios($uid, $rol !== 'admin' ? $negociosSel : []);
                         $exito = 'Usuario guardado.';
+
+                        require_once dirname(__DIR__, 2) . '/lib/auditoria.php';
+                        if ($esNuevo) {
+                            \registrar_auditoria(\App\Core\Database::pdo(), $usuario, 'usuarios', 'crear_usuario', null,
+                                'Creó al usuario ' . $nombre . ' (' . $email . '), rol ' . \nombre_rol($rol),
+                                null, 'usuario', $uid, null, true);
+                            if ($pinCambio !== null) {
+                                \registrar_auditoria(\App\Core\Database::pdo(), $usuario, 'usuarios', 'establecer_pin_usuario', null,
+                                    'Estableció el PIN de caja de ' . $nombre, null, 'usuario', $uid, null, true);
+                            }
+                        } else {
+                            $antesFmt = [
+                                'email' => $antes['email'], 'nombre' => $antes['nombre'],
+                                'rol' => \nombre_rol($antes['rol']), 'color' => $antes['color'],
+                            ];
+                            $despuesFmt = [
+                                'email' => $email, 'nombre' => $nombre,
+                                'rol' => \nombre_rol($rol), 'color' => $color,
+                            ];
+                            $detalle = \cambios_json($antesFmt, $despuesFmt, ['email', 'nombre', 'rol', 'color']);
+                            sort($negociosAntes);
+                            $negociosDespues = $rol !== 'admin' ? $negociosSel : [];
+                            sort($negociosDespues);
+                            if ($negociosAntes !== $negociosDespues) {
+                                $cambios = $detalle ? json_decode($detalle, true) : [];
+                                $cambios['negocios'] = ['antes' => count($negociosAntes), 'despues' => count($negociosDespues)];
+                                $detalle = json_encode($cambios, JSON_UNESCAPED_UNICODE);
+                            }
+                            \registrar_auditoria(\App\Core\Database::pdo(), $usuario, 'usuarios', 'editar_usuario', null,
+                                'Editó al usuario ' . $nombre, $detalle, 'usuario', $uid, null, true);
+                            if ($clave !== '') {
+                                \registrar_auditoria(\App\Core\Database::pdo(), $usuario, 'usuarios', 'cambiar_clave_usuario', null,
+                                    'Cambió la contraseña de ' . $nombre, null, 'usuario', $uid, null, true);
+                            }
+                            if ($pinCambio !== null) {
+                                \registrar_auditoria(\App\Core\Database::pdo(), $usuario, 'usuarios',
+                                    $pinCambio === 'borrado' ? 'borrar_pin_usuario' : 'cambiar_pin_usuario', null,
+                                    ($pinCambio === 'borrado' ? 'Borró' : 'Cambió') . ' el PIN de caja de ' . $nombre,
+                                    null, 'usuario', $uid, null, true);
+                            }
+                        }
                     } catch (\Throwable $e) {
                         $error = str_contains($e->getMessage(), 'Duplicate')
                             ? 'Ya existe un usuario con ese correo.'
@@ -85,7 +131,8 @@ final class UsuariosController extends BaseController
                 }
             } elseif ($accion === 'eliminar') {
                 $uid = Request::entero('id');
-                $rolDel = Usuario::rolDe($uid);
+                $uDel = Usuario::porId($uid);
+                $rolDel = $uDel['rol'] ?? null;
                 if ($uid === (int)$usuario['id']) {
                     $error = 'No puedes eliminar tu propio usuario.';
                 } elseif ($rolDel === 'representante') {
@@ -96,8 +143,12 @@ final class UsuariosController extends BaseController
                     $error = 'Esta cuenta es de un representante de proveedor: elimínala desde Compras → Proveedores.';
                 } elseif ($rolDel === 'admin' && Usuario::contarAdmins() <= 1) {
                     $error = 'No puedes eliminar al único administrador.';
-                } else {
+                } elseif ($uDel) {
                     Usuario::eliminar($uid);
+                    require_once dirname(__DIR__, 2) . '/lib/auditoria.php';
+                    \registrar_auditoria(\App\Core\Database::pdo(), $usuario, 'usuarios', 'eliminar_usuario', null,
+                        'Eliminó al usuario ' . $uDel['nombre'] . ' (' . $uDel['email'] . '), rol ' . \nombre_rol($rolDel),
+                        null, 'usuario', $uid, null, true);
                     $exito = 'Usuario eliminado.';
                 }
             }

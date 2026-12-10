@@ -33,17 +33,37 @@ final class AvisosController extends BaseController
             $id = Request::entero('id');
             $aviso = $id ? Aviso::porId($id) : null;
 
-            if ($aviso && $accion === 'toggle_activo') {
-                $nuevoEstado = Request::post('nuevo') === '1';
-                Aviso::cambiarActivo($id, $nuevoEstado);
-                \registrar_auditoria(Database::pdo(), $usuario, 'avisos',
-                    $nuevoEstado ? 'activar' : 'desactivar', null,
-                    ($nuevoEstado ? 'Activó' : 'Desactivó') . ' el aviso "' . $aviso['titulo'] . '"',
-                    null, 'aviso', $id);
-            } elseif ($aviso && $accion === 'eliminar') {
-                Aviso::eliminar($id);
-                \registrar_auditoria(Database::pdo(), $usuario, 'avisos', 'eliminar', null,
-                    'Eliminó el aviso "' . $aviso['titulo'] . '"', null, 'aviso', $id);
+            if ($aviso && ($accion === 'toggle_activo' || $accion === 'eliminar')) {
+                // Mismo criterio de alcance que al crear/editar (ver formulario()),
+                // calculado sobre los destinatarios actuales del aviso.
+                $negociosTodos = Usuario::negociosTodos();
+                $idsAviso = Aviso::negociosIdsDe($id);
+                $nombresNegocios = array_column($negociosTodos, 'nombre', 'id');
+                $negocioIdAud = null;
+                $globalAud = false;
+                $sufijoDestinatarios = '';
+                if (count($idsAviso) === 1) {
+                    $negocioIdAud = (int)$idsAviso[0];
+                } elseif (count($negociosTodos) > 0 && count($idsAviso) === count($negociosTodos)) {
+                    $globalAud = true;
+                } elseif ($idsAviso) {
+                    $nombresSel = array_map(fn($nid) => $nombresNegocios[$nid] ?? "#$nid", $idsAviso);
+                    $sufijoDestinatarios = ' (destinatarios: ' . implode(', ', $nombresSel) . ')';
+                }
+
+                if ($accion === 'toggle_activo') {
+                    $nuevoEstado = Request::post('nuevo') === '1';
+                    Aviso::cambiarActivo($id, $nuevoEstado);
+                    \registrar_auditoria(Database::pdo(), $usuario,
+                        'avisos', $nuevoEstado ? 'activar' : 'desactivar', null,
+                        ($nuevoEstado ? 'Activó' : 'Desactivó') . ' el aviso "' . $aviso['titulo'] . '"' . $sufijoDestinatarios,
+                        null, 'aviso', $id, $negocioIdAud, $globalAud);
+                } else {
+                    Aviso::eliminar($id);
+                    \registrar_auditoria(Database::pdo(), $usuario, 'avisos', 'eliminar', null,
+                        'Eliminó el aviso "' . $aviso['titulo'] . '"' . $sufijoDestinatarios, null, 'aviso', $id,
+                        $negocioIdAud, $globalAud);
+                }
             }
             \redirigir($volverConFiltros);
         }
@@ -159,16 +179,36 @@ final class AvisosController extends BaseController
                     'fecha_hasta' => $tipoEnvio === 'recurrente' ? $fechaHasta : null,
                     'activo' => isset($_POST['activo']) ? 1 : 0,
                 ];
+                // Alcance para auditoria: un solo negocio -> especifico; TODOS
+                // los negocios existentes (no solo "varios") -> Global; varios
+                // pero no todos no se puede representar con un negocio_id
+                // unico -- queda "Sin especificar" pero se preserva la lista
+                // completa de destinatarios en la descripcion para no perder
+                // informacion (pedido explicito del dueño).
+                $nombresNegocios = array_column($negocios, 'nombre', 'id');
+                $negocioIdAud = null;
+                $globalAud = false;
+                $sufijoDestinatarios = '';
+                if (count($negociosSel) === 1) {
+                    $negocioIdAud = (int)$negociosSel[0];
+                } elseif (count($negocios) > 0 && count($negociosSel) === count($negocios)) {
+                    $globalAud = true;
+                } else {
+                    $nombresSel = array_map(fn($nid) => $nombresNegocios[$nid] ?? "#$nid", $negociosSel);
+                    $sufijoDestinatarios = ' (destinatarios: ' . implode(', ', $nombresSel) . ')';
+                }
+
                 if ($id) {
                     Aviso::actualizar($id, $datos, (int)$usuario['id']);
                     \registrar_auditoria(Database::pdo(), $usuario, 'avisos', 'editar', null,
-                        'Editó el aviso "' . $titulo . '"',
+                        'Editó el aviso "' . $titulo . '"' . $sufijoDestinatarios,
                         \cambios_json($original, $datos, ['titulo', 'mensaje', 'color', 'tipo_envio', 'duracion_min', 'activo']),
-                        'aviso', $id);
+                        'aviso', $id, $negocioIdAud, $globalAud);
                 } else {
                     $id = Aviso::crear($datos, (int)$usuario['id']);
                     \registrar_auditoria(Database::pdo(), $usuario, 'avisos', 'crear', null,
-                        'Creó el aviso "' . $titulo . '"', null, 'aviso', $id);
+                        'Creó el aviso "' . $titulo . '"' . $sufijoDestinatarios, null, 'aviso', $id,
+                        $negocioIdAud, $globalAud);
                 }
                 Aviso::reasignarNegocios($id, $negociosSel);
                 Aviso::guardarHorarios($id, $tipoEnvio === 'recurrente' ? $horarios : []);

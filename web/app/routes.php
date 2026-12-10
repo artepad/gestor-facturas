@@ -14,9 +14,10 @@ declare(strict_types=1);
  * según Request::metodo()). Para no cambiar ese comportamiento, acá se
  * registra cada ruta en los dos métodos con el helper `ambos()`.
  *
- * Quedan FUERA de esta tabla (siguen siendo archivos reales, servidos
- * directo por Apache, ver .htaccess): api/facturas.php y migrar.php —
- * ninguno es una pantalla de sesión.
+ * Queda FUERA de esta tabla (sigue siendo un archivo real, servido
+ * directo por Apache, ver .htaccess): migrar.php — no es una pantalla de
+ * sesión. (api/facturas.php, el otro que vivía acá, se retiró el
+ * 2026-12-10 junto con la sincronización por tokens — ver web/CLAUDE.md.)
  */
 
 use App\Controllers\AuthController;
@@ -24,6 +25,7 @@ use App\Controllers\AvisosController;
 use App\Controllers\CajaController;
 use App\Controllers\CatalogoController;
 use App\Controllers\ComprasController;
+use App\Controllers\ConfiguracionController;
 use App\Controllers\EtiquetasController;
 use App\Controllers\FacturaIaController;
 use App\Controllers\FacturasController;
@@ -78,8 +80,17 @@ $ambos('/factura_ia.php', [FacturaIaController::class, 'index']);
 // --- Negocios ---
 $ambos('/negocios.php', [NegociosController::class, 'index']);
 $ambos('/negocio_form.php', [NegociosController::class, 'formulario']);
-$ambos('/negocio_tokens.php', [NegociosController::class, 'tokens']);
 $ambos('/negocio_panel.php', [NegociosController::class, 'panel']);
+
+// --- Configuración (Administración) ---
+$ambos('/configuracion.php', [ConfiguracionController::class, 'index']);
+$ambos('/configuracion_info.php', [ConfiguracionController::class, 'info']);
+$ambos('/configuracion_ia.php', [ConfiguracionController::class, 'ia']);
+$ambos('/configuracion_respaldos.php', [ConfiguracionController::class, 'respaldos']);
+$ambos('/configuracion_respaldo_generar.php', [ConfiguracionController::class, 'respaldoGenerar']);
+$ambos('/configuracion_respaldo_descargar.php', [ConfiguracionController::class, 'respaldoDescargar']);
+$ambos('/configuracion_respaldo_eliminar.php', [ConfiguracionController::class, 'respaldoEliminar']);
+$ambos('/configuracion_auditoria.php', [ConfiguracionController::class, 'auditoria']);
 
 // --- Avisos (Recordatorios y avisos del POS) ---
 $ambos('/avisos.php', [AvisosController::class, 'index']);

@@ -5,6 +5,7 @@ namespace App\Controllers;
 
 use App\Core\Request;
 use App\Core\Session;
+use App\Models\Configuracion;
 use App\Models\Factura;
 
 /**
@@ -93,8 +94,13 @@ final class FacturaIaController
             throw new \RuntimeException('No se pudo guardar el archivo subido.');
         }
 
-        $cfgIa = \cargar_config()['anthropic'] ?? null;
-        if (!$cfgIa || !($cfgIa['api_key'] ?? '')) {
+        $cfgIa = Configuracion::obtenerIa(\cargar_config());
+        if (!$cfgIa['activada']) {
+            @unlink($destino);
+            throw new \RuntimeException('La lectura de facturas con IA está desactivada. '
+                . 'Actívala en Configuración → Inteligencia artificial.');
+        }
+        if (!$cfgIa['api_key']) {
             @unlink($destino);
             throw new \RuntimeException('Falta configurar la clave de la IA en el servidor.');
         }
@@ -191,6 +197,13 @@ final class FacturaIaController
             'notas' => $notas,
             'ruta_pdf' => $rutaRelativa,
         ], $negocioId, (int)$usuario['id']);
+
+        require_once dirname(__DIR__, 2) . '/lib/auditoria.php';
+        require_once dirname(__DIR__, 2) . '/lib/ui.php'; // clp()
+        \registrar_auditoria(\App\Core\Database::pdo(), $usuario, 'facturas', 'crear_factura_ia', null,
+            'Agregó la factura ' . ($numeroFactura ?: '(sin número)') . ' de ' . $proveedor
+                . ' por ' . \clp($total) . ' (leída con IA)',
+            null, 'factura', $facturaId, $negocioId);
 
         \responder_json(['ok' => true, 'factura_id' => $facturaId]);
     }

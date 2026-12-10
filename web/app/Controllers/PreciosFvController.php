@@ -88,10 +88,29 @@ final class PreciosFvController
                     'activo' => $activo,
                 ];
 
+                require_once dirname(__DIR__, 2) . '/lib/auditoria.php';
                 if ($id) {
                     PrecioFV::actualizar($id, $datos, (int)$usuario['id']);
+                    $antesFmt = [
+                        'nombre' => $existente['nombre'], 'unidad' => $existente['unidad'],
+                        'categoria' => $existente['categoria'], 'observacion' => $existente['observacion'],
+                    ];
+                    $despuesFmt = [
+                        'nombre' => $datos['nombre'], 'unidad' => $datos['unidad'],
+                        'categoria' => $datos['categoria'], 'observacion' => $datos['observacion'],
+                    ];
+                    $detalle = \cambios_json($antesFmt, $despuesFmt, ['nombre', 'unidad', 'categoria', 'observacion']);
+                    $descAud = 'Editó "' . $datos['nombre'] . '" en Frutas y Verduras';
+                    if (abs((float)$existente['precio'] - $datos['precio']) > 0.001) {
+                        $descAud .= ' (' . \clp($existente['precio']) . ' → ' . \clp($datos['precio']) . ')';
+                    }
+                    \registrar_auditoria(\App\Core\Database::pdo(), $usuario, 'ventas', 'editar_precio_fv', null,
+                        $descAud, $detalle, 'precio_fv', $id, null, true);
                 } else {
                     $id = PrecioFV::crear($datos, (int)$usuario['id']);
+                    \registrar_auditoria(\App\Core\Database::pdo(), $usuario, 'ventas', 'crear_precio_fv', null,
+                        'Agregó "' . $datos['nombre'] . '" a Frutas y Verduras (' . \clp($datos['precio']) . ')',
+                        null, 'precio_fv', $id, null, true);
                 }
 
                 // Si se reemplazó o se quitó la foto, borra la anterior del disco
@@ -109,6 +128,10 @@ final class PreciosFvController
                 $prod = PrecioFV::porId($id);
                 if (!$prod) throw new \RuntimeException('Ese producto ya no existe.');
                 PrecioFV::eliminar($id);
+                require_once dirname(__DIR__, 2) . '/lib/auditoria.php';
+                \registrar_auditoria(\App\Core\Database::pdo(), $usuario, 'ventas', 'eliminar_precio_fv', null,
+                    'Eliminó "' . $prod['nombre'] . '" de Frutas y Verduras (' . \clp($prod['precio']) . ')',
+                    null, 'precio_fv', $id, null, true);
                 if ($prod['imagen']) $this->borrarArchivoImagen($prod['imagen']);
                 \responder_json(['ok' => true]);
             }

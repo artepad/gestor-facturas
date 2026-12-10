@@ -1,0 +1,344 @@
+<?php
+declare(strict_types=1);
+
+namespace App\Controllers;
+
+use App\Core\Database;
+use App\Core\Request;
+use App\Core\View;
+use App\Models\Auditoria;
+use App\Models\Configuracion;
+use App\Models\Respaldo;
+use PDO;
+
+/**
+ * Configuración (Administración): módulo exclusivo de admin que centraliza
+ * Inteligencia artificial, Respaldos de seguridad, Auditoría e Información
+ * del sistema en 4 tarjetas independientes. Desarrollo por fases (ver
+ * web/CLAUDE.md) — Fase 1 solo deja la estructura (menú, permiso, landing);
+ * cada método se reemplaza por su implementación real en su propia fase sin
+ * tocar rutas ni el menú.
+ *   configuracion.php            -> index()      (landing, 4 tarjetas)
+ *   configuracion_info.php       -> info()       (Fase 2)
+ *   configuracion_ia.php         -> ia()         (Fase 3)
+ *   configuracion_respaldos.php  -> respaldos()  (Fase 4)
+ *   configuracion_auditoria.php  -> auditoria()  (Fase 5)
+ */
+final class ConfiguracionController extends BaseController
+{
+    public function index(array $parametros = []): void
+    {
+        $usuario = $this->exigirPermiso('configuracion');
+        require_once dirname(__DIR__, 2) . '/lib/ui.php'; // icono()
+
+        View::render('configuracion/index', compact('usuario'));
+    }
+
+    public function info(array $parametros = []): void
+    {
+        $usuario = $this->exigirPermiso('configuracion');
+        require_once dirname(__DIR__, 2) . '/lib/ui.php';      // icono(), formato_bytes()
+        require_once dirname(__DIR__, 2) . '/lib/version.php'; // VERSION_WEB, FECHA_VERSION_WEB
+
+        $pdo = Database::pdo();
+        $config = \cargar_config();
+
+        $esProduccion = !in_array($_SERVER['HTTP_HOST'] ?? '', ['localhost'], true)
+            && !str_starts_with($_SERVER['HTTP_HOST'] ?? '', '127.0.0.1');
+
+        $carpetaPdf = rtrim((string)($config['carpeta_pdf'] ?? ''), '/');
+        $carpetaRespaldos = dirname(__DIR__, 2) . '/documentos/respaldos';
+        $raizWeb = dirname(__DIR__, 2);
+
+        $general = [
+            'version'    => VERSION_WEB,
+            'fecha'      => FECHA_VERSION_WEB,
+            'entorno'    => $esProduccion ? 'Producción' : 'Local (desarrollo)',
+            'zona_horaria' => 'America/Santiago (UTC' . \desfase_horario_chile() . ')',
+            'php'        => PHP_VERSION,
+        ];
+
+        $servicios = [
+            'bd_conectada' => true, // si llegamos hasta acá, la conexión ya funcionó
+            'bd_motor'     => $this->motorBd($pdo),
+            'carpeta_facturas_existe'   => is_dir($carpetaPdf),
+            'carpeta_facturas_escribe'  => $carpetaPdf !== '' && is_dir($carpetaPdf) && is_writable($carpetaPdf),
+            'carpeta_respaldos_existe'  => is_dir($carpetaRespaldos),
+            'carpeta_respaldos_escribe' => is_dir($carpetaRespaldos) && is_writable($carpetaRespaldos),
+        ];
+
+        $espacioLibre = @disk_free_space($raizWeb);
+        $almacenamiento = [
+            'bd_tamano'         => $this->tamanoBaseDeDatos($pdo, $config['db']['nombre'] ?? ''),
+            'facturas_tamano'   => $this->tamanoCarpeta($carpetaPdf),
+            'respaldos_tamano'  => $this->tamanoCarpeta($carpetaRespaldos),
+            'espacio_libre'     => $espacioLibre !== false ? (int)$espacioLibre : null,
+        ];
+
+        $estadisticas = [
+            'negocios' => (int)Database::valor("SELECT COUNT(*) FROM negocios"),
+            'usuarios' => (int)Database::valor("SELECT COUNT(*) FROM usuarios"),
+            'productos' => (int)Database::valor("SELECT COUNT(*) FROM productos"),
+            'facturas' => (int)Database::valor("SELECT COUNT(*) FROM facturas WHERE eliminada_en IS NULL"),
+        ];
+
+        View::render('configuracion/info', compact('usuario', 'general', 'servicios', 'almacenamiento', 'estadisticas'));
+    }
+
+    public function ia(array $parametros = []): void
+    {
+        $usuario = $this->exigirPermiso('configuracion');
+        require_once dirname(__DIR__, 2) . '/lib/ui.php';
+        require_once dirname(__DIR__, 2) . '/lib/auditoria.php';
+        require_once dirname(__DIR__, 2) . '/lib/factura_ia.php';
+
+        $qs = http_build_query(array_diff_key($_GET, ['msg' => 1, 'detalle' => 1]));
+        $volver = 'configuracion_ia.php' . ($qs !== '' ? '?' . $qs : '');
+
+        if (Request::metodo() === 'POST') {
+            $this->verificarCsrf($volver);
+            $this->iaPost($usuario);
+        }
+
+        $config = \cargar_config();
+        $cfgIaCompleto = Configuracion::obtenerIa($config);
+        // Nunca se le pasa la clave completa a la vista -- solo una versión
+        // enmascarada, para que ni un error de la plantilla pueda exponerla.
+        $cfgIa = $cfgIaCompleto;
+        $cfgIa['api_key_mascara'] = $this->mascararClave($cfgIaCompleto['api_key']);
+        unset($cfgIa['api_key']);
+        $contadorIa = Configuracion::contarFacturasProcesadasPorIa();
+        $msg = Request::get('msg');
+        $detalleMsg = Request::get('detalle');
+
+        View::render('configuracion/ia', compact('usuario', 'cfgIa', 'contadorIa', 'msg', 'detalleMsg'));
+    }
+
+    private function mascararClave(string $apiKey): string
+    {
+        if ($apiKey === '') return 'Sin clave configurada';
+        if (strlen($apiKey) <= 10) return str_repeat('•', strlen($apiKey));
+        return substr($apiKey, 0, 7) . '••••••••' . substr($apiKey, -4);
+    }
+
+    private function iaPost(array $usuario): void
+    {
+        require_once dirname(__DIR__, 2) . '/lib/cifrado.php';
+        $config = \cargar_config();
+        $accion = Request::post('accion');
+        $pdo = Database::pdo();
+
+        if ($accion === 'guardar_modelo') {
+            $modelo = trim((string)Request::post('modelo'));
+            if ($modelo === '') {
+                \redirigir('configuracion_ia.php?msg=error&detalle=' . urlencode('Elige un modelo.'));
+            }
+            $anterior = Configuracion::obtenerIa($config)['modelo'];
+            Configuracion::guardarModelo($modelo, (int)$usuario['id']);
+            \registrar_auditoria($pdo, $usuario, 'configuracion', 'cambiar_modelo_ia', null,
+                'Cambió el modelo de IA', \cambios_json(['modelo' => $anterior], ['modelo' => $modelo], ['modelo']),
+                null, null, null, true);
+            \redirigir('configuracion_ia.php?msg=ok');
+        }
+
+        if ($accion === 'activar' || $accion === 'desactivar') {
+            $activar = $accion === 'activar';
+            Configuracion::setActivada($activar, (int)$usuario['id']);
+            \registrar_auditoria($pdo, $usuario, 'configuracion', $activar ? 'activar_ia' : 'desactivar_ia', null,
+                ($activar ? 'Activó' : 'Desactivó') . ' la lectura de facturas con IA',
+                null, null, null, null, true);
+            \redirigir('configuracion_ia.php?msg=ok');
+        }
+
+        if ($accion === 'probar_actual') {
+            $cfgIa = Configuracion::obtenerIa($config);
+            if (!$cfgIa['api_key']) {
+                \redirigir('configuracion_ia.php?msg=error&detalle=' . urlencode('No hay ninguna clave configurada.'));
+            }
+            $resultado = \factura_ia_probar_conexion(['modelo' => $cfgIa['modelo'], 'api_key' => $cfgIa['api_key']]);
+            Configuracion::registrarPruebaIa($resultado['ok'], $resultado['detalle']);
+            \registrar_auditoria($pdo, $usuario, 'configuracion', 'probar_conexion_ia', null,
+                'Probó la conexión con la IA: ' . ($resultado['ok'] ? 'OK' : 'falló'),
+                null, null, null, null, true);
+            \redirigir('configuracion_ia.php?msg=' . ($resultado['ok'] ? 'prueba_ok' : 'prueba_error')
+                . '&detalle=' . urlencode($resultado['detalle']));
+        }
+
+        if ($accion === 'guardar_clave') {
+            $claveNueva = trim((string)Request::post('api_key_nueva'));
+            if ($claveNueva === '') {
+                \redirigir('configuracion_ia.php?msg=error&detalle=' . urlencode('Pega la clave nueva primero.'));
+            }
+            // Validar ANTES de reemplazar: si la prueba falla, la clave anterior
+            // sigue intacta y activa -- nunca se pierde una clave que funcionaba
+            // por error al probar una que no (pedido explícito del dueño).
+            $modeloActual = Configuracion::obtenerIa($config)['modelo'];
+            $resultado = \factura_ia_probar_conexion(['modelo' => $modeloActual, 'api_key' => $claveNueva]);
+            if (!$resultado['ok']) {
+                Configuracion::registrarPruebaIa(false, $resultado['detalle']);
+                \registrar_auditoria($pdo, $usuario, 'configuracion', 'reemplazar_clave_ia_fallo', null,
+                    'Intentó reemplazar la clave de la API, la prueba de conexión falló (clave anterior sin cambios)',
+                    null, null, null, null, true);
+                \redirigir('configuracion_ia.php?msg=clave_error&detalle=' . urlencode($resultado['detalle']));
+            }
+            try {
+                Configuracion::guardarApiKey($claveNueva, $config, (int)$usuario['id']);
+            } catch (\RuntimeException $e) {
+                // Típicamente falta 'clave_cifrado' en config.php -- la prueba de
+                // conexión ya pasó, pero no hay cómo cifrar y guardar la clave.
+                \redirigir('configuracion_ia.php?msg=error&detalle=' . urlencode($e->getMessage()));
+            }
+            Configuracion::registrarPruebaIa(true, $resultado['detalle']);
+            \registrar_auditoria($pdo, $usuario, 'configuracion', 'reemplazar_clave_ia', null,
+                'Reemplazó la clave de la API de Claude (clave validada antes de guardar)',
+                null, null, null, null, true);
+            \redirigir('configuracion_ia.php?msg=clave_ok');
+        }
+
+        \redirigir('configuracion_ia.php');
+    }
+
+    public function respaldos(array $parametros = []): void
+    {
+        $usuario = $this->exigirPermiso('configuracion');
+        require_once dirname(__DIR__, 2) . '/lib/ui.php';
+
+        $items = Respaldo::listar();
+        $resumen = Respaldo::resumen();
+        $msg = Request::get('msg');
+        $detalleMsg = Request::get('detalle');
+
+        View::render('configuracion/respaldos', compact('usuario', 'items', 'resumen', 'msg', 'detalleMsg'));
+    }
+
+    public function respaldoGenerar(array $parametros = []): void
+    {
+        $usuario = $this->exigirPermiso('configuracion');
+        require_once dirname(__DIR__, 2) . '/lib/auditoria.php';
+        $this->verificarCsrf('configuracion_respaldos.php');
+
+        $incluirPdfs = Request::post('incluir_pdfs') === '1';
+        try {
+            $resultado = Respaldo::crear(\cargar_config(), (int)$usuario['id'], $incluirPdfs);
+            $detalle = 'Generó un respaldo manual: base de datos ('
+                . number_format($resultado['bd']['filas'], 0, ',', '.') . ' filas)'
+                . ($resultado['pdfs'] !== null
+                    ? ' + PDFs de facturas (' . number_format($resultado['pdfs']['archivos'], 0, ',', '.') . ' archivos)'
+                    : '') . '.';
+            \registrar_auditoria(Database::pdo(), $usuario, 'configuracion', 'generar_respaldo', null, $detalle,
+                null, null, null, null, true);
+            \redirigir('configuracion_respaldos.php?msg=ok');
+        } catch (\Throwable $e) {
+            error_log('Error al generar respaldo manual: ' . $e->getMessage());
+            \redirigir('configuracion_respaldos.php?msg=error&detalle=' . urlencode($e->getMessage()));
+        }
+    }
+
+    public function respaldoDescargar(array $parametros = []): void
+    {
+        $usuario = $this->exigirPermiso('configuracion');
+        require_once dirname(__DIR__, 2) . '/lib/auditoria.php';
+
+        $ruta = Respaldo::rutaSegura((string)Request::get('archivo'));
+        if ($ruta === null) {
+            http_response_code(404);
+            exit('Archivo no encontrado.');
+        }
+
+        \registrar_auditoria(Database::pdo(), $usuario, 'configuracion', 'descargar_respaldo', null,
+            'Descargó el respaldo ' . basename($ruta), null, null, null, null, true);
+
+        header('Content-Type: ' . (str_ends_with($ruta, '.zip') ? 'application/zip' : 'application/sql'));
+        header('Content-Disposition: attachment; filename="' . basename($ruta) . '"');
+        header('Content-Length: ' . filesize($ruta));
+        readfile($ruta);
+    }
+
+    public function respaldoEliminar(array $parametros = []): void
+    {
+        $usuario = $this->exigirPermiso('configuracion');
+        require_once dirname(__DIR__, 2) . '/lib/auditoria.php';
+        $this->verificarCsrf('configuracion_respaldos.php');
+
+        $archivo = (string)Request::post('archivo');
+        if (Respaldo::eliminar($archivo)) {
+            \registrar_auditoria(Database::pdo(), $usuario, 'configuracion', 'eliminar_respaldo', null,
+                'Eliminó el respaldo ' . basename($archivo), null, null, null, null, true);
+            \redirigir('configuracion_respaldos.php?msg=eliminado');
+        } else {
+            \redirigir('configuracion_respaldos.php?msg=error&detalle=' . urlencode('No se pudo eliminar ese archivo.'));
+        }
+    }
+
+    public function auditoria(array $parametros = []): void
+    {
+        $usuario = $this->exigirPermiso('configuracion');
+        require_once dirname(__DIR__, 2) . '/lib/ui.php';
+
+        $desde = preg_match('/^\d{4}-\d{2}-\d{2}$/', $_GET['desde'] ?? '') ? $_GET['desde'] : '';
+        $hasta = preg_match('/^\d{4}-\d{2}-\d{2}$/', $_GET['hasta'] ?? '') ? $_GET['hasta'] : '';
+        if ($desde && $hasta && $desde > $hasta) { [$desde, $hasta] = [$hasta, $desde]; }
+
+        $filtros = [
+            'q'       => Request::get('q'),
+            'modulo'  => Request::get('modulo'),
+            'usuario' => Request::entero('usuario'),
+            'negocio' => Request::get('negocio'),
+            'desde'   => $desde,
+            'hasta'   => $hasta,
+        ];
+
+        $pagina = max(1, Request::entero('p', 1));
+        $porPag = 40;
+
+        $total = Auditoria::contar($filtros);
+        $paginas = max(1, (int)ceil($total / $porPag));
+        $pagina = min($pagina, $paginas);
+
+        $filas = Auditoria::listar($filtros, $pagina, $porPag);
+        $modulos = Auditoria::modulosUsados();
+        $autores = Auditoria::autores();
+        $negocios = Auditoria::negociosUsados();
+
+        View::render('configuracion/auditoria', compact(
+            'usuario', 'filtros', 'pagina', 'porPag', 'total', 'paginas', 'filas', 'modulos', 'autores', 'negocios'
+        ));
+    }
+
+    /** "MySQL 8.0.30" / "MariaDB 10.4.32", tal como lo reporta el propio motor. */
+    private function motorBd(PDO $pdo): string
+    {
+        $version = (string)$pdo->getAttribute(PDO::ATTR_SERVER_VERSION);
+        $motor = stripos($version, 'mariadb') !== false ? 'MariaDB' : 'MySQL';
+        return trim($motor . ' ' . preg_replace('/-.*$/', '', $version));
+    }
+
+    /** Suma data_length+index_length de todas las tablas de la BD actual, en bytes. */
+    private function tamanoBaseDeDatos(PDO $pdo, string $nombreBd): ?int
+    {
+        if ($nombreBd === '') return null;
+        $st = $pdo->prepare(
+            'SELECT SUM(data_length + index_length) AS bytes
+               FROM information_schema.TABLES WHERE table_schema = ?'
+        );
+        $st->execute([$nombreBd]);
+        $bytes = $st->fetchColumn();
+        return $bytes !== null ? (int)$bytes : null;
+    }
+
+    /** Tamaño total de una carpeta (recursivo), en bytes. Null si no existe. */
+    private function tamanoCarpeta(string $carpeta): ?int
+    {
+        if ($carpeta === '' || !is_dir($carpeta)) return null;
+        $total = 0;
+        $it = new \RecursiveIteratorIterator(
+            new \RecursiveDirectoryIterator($carpeta, \FilesystemIterator::SKIP_DOTS)
+        );
+        foreach ($it as $archivo) {
+            if ($archivo->isFile()) {
+                $total += $archivo->getSize();
+            }
+        }
+        return $total;
+    }
+}

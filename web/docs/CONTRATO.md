@@ -1,5 +1,13 @@
 # CONTRATO.md — Puente entre la app de Python y la web
 
+> **⚠️ HISTÓRICO (desde 2026-12-10).** Este contrato se retiró por completo:
+> `api/facturas.php`, la pantalla "Tokens (PCs)" y las tablas `maquinas`/
+> `sync_log` ya no existen en `web/`. Toda carga de facturas pasa ahora por
+> el módulo Facturas de la propia web (subida directa + IA). Este documento
+> queda solo como registro de cómo funcionaba la sincronización, por si algún
+> día se retoma. La app de escritorio de Python (`src/`) sigue existiendo;
+> su retiro se evalúa aparte.
+
 Este documento define el **contrato de sincronización**: el acuerdo exacto sobre
 cómo el cliente de escritorio (Python, en `src/`) le envía facturas a la web
 (PHP, en `web/`). **Los dos lados deben respetar este documento.** Si cambiás algo

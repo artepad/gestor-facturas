@@ -35,9 +35,16 @@ function url_pagina_factura(int $n): string
                     <?= icono('negocios') ?>
                     Viendo: <strong><?= e($viendo) ?></strong>
                 </span>
+                <?php if ($iaActivada): ?>
                 <button type="button" class="btn-agregar-factura" id="btnAbrirAgregar">
                     <?= icono('subir') ?> Agregar factura
                 </button>
+                <?php else: ?>
+                <span class="btn-agregar-factura deshabilitado"
+                      title="La lectura de facturas con IA está desactivada. Un administrador puede activarla en Configuración → Inteligencia artificial.">
+                    <?= icono('subir') ?> Agregar factura
+                </span>
+                <?php endif; ?>
             </div>
         </div>
 

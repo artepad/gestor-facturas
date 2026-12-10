@@ -340,7 +340,7 @@ final class Reposicion
             require_once dirname(__DIR__, 2) . '/lib/auditoria.php';
             \registrar_auditoria($pdo, $usuario, 'reposicion', 'agregar_item_reposicion', null,
                 'Agregó ' . self::num($cantidad) . ' x "' . $producto['nombre'] . '" al pedido #' . $solicitudId,
-                null, 'reposicion_solicitud', $solicitudId);
+                null, 'reposicion_solicitud', $solicitudId, $negocioSolicitanteId);
 
             $version = self::tocarVersion($solicitudId);
             if ($propia) $pdo->commit();
@@ -403,7 +403,7 @@ final class Reposicion
             \registrar_auditoria($pdo, $usuario, 'reposicion', 'agregar_item_reposicion', null,
                 'Agregó ' . self::num($cantidad) . ' ' . $etiquetaUnidad . ' de "' . $nombre
                     . '" (sin código) al pedido #' . $solicitudId,
-                null, 'reposicion_solicitud', $solicitudId);
+                null, 'reposicion_solicitud', $solicitudId, $negocioSolicitanteId);
 
             $version = self::tocarVersion($solicitudId);
             if ($propia) $pdo->commit();
@@ -442,11 +442,13 @@ final class Reposicion
 
         $etiquetaUnidad = self::ETIQUETAS_UNIDAD[$item['unidad_medida'] ?? 'unidad'] ?? '';
         require_once dirname(__DIR__, 2) . '/lib/auditoria.php';
+        $solicitudItem = self::porId((int)$item['solicitud_id']);
         \registrar_auditoria(Database::pdo(), $usuario, 'reposicion', 'modificar_cantidad_reposicion', null,
             'Modificó la cantidad de "' . $item['nombre'] . '" en el pedido #' . $item['solicitud_id']
                 . ' de ' . self::num($cantidadBase) . ' a ' . self::num($cantidadNueva) . ' ' . $etiquetaUnidad,
             \cambios_json(['cantidad' => $cantidadBase], ['cantidad' => $cantidadNueva], ['cantidad']),
-            'reposicion_solicitud', (int)$item['solicitud_id']);
+            'reposicion_solicitud', (int)$item['solicitud_id'],
+            $solicitudItem ? (int)$solicitudItem['negocio_solicitante_id'] : null);
 
         $version = self::tocarVersion((int)$item['solicitud_id']);
         return ['ok' => true, 'item' => $fresco, 'resumen' => self::resumenBorrador((int)$item['solicitud_id']), 'version' => $version];
@@ -461,9 +463,11 @@ final class Reposicion
 
         $etiquetaUnidad = self::ETIQUETAS_UNIDAD[$item['unidad_medida'] ?? 'unidad'] ?? '';
         require_once dirname(__DIR__, 2) . '/lib/auditoria.php';
+        $solicitudItem = self::porId($solicitudId);
         \registrar_auditoria(Database::pdo(), $usuario, 'reposicion', 'eliminar_item_reposicion', null,
             'Quitó "' . $item['nombre'] . '" (cantidad ' . self::num($item['cantidad_solicitada']) . ' ' . $etiquetaUnidad . ') del pedido #' . $solicitudId,
-            null, 'reposicion_solicitud', $solicitudId);
+            null, 'reposicion_solicitud', $solicitudId,
+            $solicitudItem ? (int)$solicitudItem['negocio_solicitante_id'] : null);
 
         $version = self::tocarVersion($solicitudId);
         return ['solicitud_id' => $solicitudId, 'resumen' => self::resumenBorrador($solicitudId), 'version' => $version];
@@ -530,7 +534,7 @@ final class Reposicion
             \registrar_auditoria($pdo, $usuario, 'reposicion', 'enviar_solicitud_reposicion', null,
                 'Envió la solicitud #' . $solicitudId . ' a ' . ($entrega['nombre'] ?? '')
                     . ' (' . count($items) . ' producto(s) distinto(s))',
-                null, 'reposicion_solicitud', $solicitudId);
+                null, 'reposicion_solicitud', $solicitudId, (int)$solicitud['negocio_solicitante_id']);
 
             $version = self::tocarVersion($solicitudId);
             if ($propia) $pdo->commit();
@@ -583,7 +587,7 @@ final class Reposicion
             require_once dirname(__DIR__, 2) . '/lib/auditoria.php';
             \registrar_auditoria($pdo, $usuario, 'reposicion', 'iniciar_preparacion_reposicion', null,
                 'Inició la preparación de la solicitud #' . $solicitudId,
-                null, 'reposicion_solicitud', $solicitudId);
+                null, 'reposicion_solicitud', $solicitudId, (int)$solicitud['negocio_entrega_id']);
 
             $version = self::tocarVersion($solicitudId);
             if ($propia) $pdo->commit();
@@ -651,10 +655,12 @@ final class Reposicion
 
         $etiquetaUnidad = self::ETIQUETAS_UNIDAD[$item['unidad_medida'] ?? 'unidad'] ?? '';
         require_once dirname(__DIR__, 2) . '/lib/auditoria.php';
+        $solicitudItem = self::porId((int)$item['solicitud_id']);
         \registrar_auditoria(Database::pdo(), $usuario, 'reposicion', 'preparar_cantidad_reposicion', null,
             'Fijó la cantidad a enviar de "' . $item['nombre'] . '" en el pedido #' . $item['solicitud_id']
                 . ' en ' . self::num($cantidadNueva) . ' ' . $etiquetaUnidad . ' (de ' . self::num($item['cantidad_solicitada']) . ' solicitados)',
-            null, 'reposicion_solicitud', (int)$item['solicitud_id']);
+            null, 'reposicion_solicitud', (int)$item['solicitud_id'],
+            $solicitudItem ? (int)$solicitudItem['negocio_entrega_id'] : null);
 
         $version = self::tocarVersion((int)$item['solicitud_id']);
         return ['ok' => true, 'item' => $fresco, 'resumen' => self::resumenPreparacion((int)$item['solicitud_id']), 'version' => $version];
@@ -717,7 +723,7 @@ final class Reposicion
             require_once dirname(__DIR__, 2) . '/lib/auditoria.php';
             \registrar_auditoria($pdo, $usuario, 'reposicion', 'confirmar_envio_reposicion', null,
                 'Confirmó el envío de la solicitud #' . $solicitudId . ' (' . $nota . ')',
-                null, 'reposicion_solicitud', $solicitudId);
+                null, 'reposicion_solicitud', $solicitudId, (int)$solicitud['negocio_entrega_id']);
 
             $version = self::tocarVersion($solicitudId);
             if ($propia) $pdo->commit();
@@ -752,10 +758,12 @@ final class Reposicion
 
         $etiquetaUnidad = self::ETIQUETAS_UNIDAD[$item['unidad_medida'] ?? 'unidad'] ?? '';
         require_once dirname(__DIR__, 2) . '/lib/auditoria.php';
+        $solicitudItem = self::porId((int)$item['solicitud_id']);
         \registrar_auditoria(Database::pdo(), $usuario, 'reposicion', 'recibir_cantidad_reposicion', null,
             'Registró ' . self::num($cantidadNueva) . ' ' . $etiquetaUnidad . ' recibido(s) de "' . $item['nombre']
                 . '" en el pedido #' . $item['solicitud_id'] . ' (' . self::num($baseActual) . ' esperado)',
-            null, 'reposicion_solicitud', (int)$item['solicitud_id']);
+            null, 'reposicion_solicitud', (int)$item['solicitud_id'],
+            $solicitudItem ? (int)$solicitudItem['negocio_solicitante_id'] : null);
 
         $version = self::tocarVersion((int)$item['solicitud_id']);
         return ['ok' => true, 'item' => $fresco, 'resumen' => self::resumenRecepcion((int)$item['solicitud_id']), 'version' => $version];
@@ -831,7 +839,7 @@ final class Reposicion
             require_once dirname(__DIR__, 2) . '/lib/auditoria.php';
             \registrar_auditoria($pdo, $usuario, 'reposicion', 'confirmar_recepcion_reposicion', null,
                 'Confirmó la recepción de la solicitud #' . $solicitudId . ' (' . $nota . ')',
-                null, 'reposicion_solicitud', $solicitudId);
+                null, 'reposicion_solicitud', $solicitudId, (int)$solicitud['negocio_solicitante_id']);
 
             $version = self::tocarVersion($solicitudId);
             if ($propia) $pdo->commit();
@@ -886,7 +894,7 @@ final class Reposicion
             require_once dirname(__DIR__, 2) . '/lib/auditoria.php';
             \registrar_auditoria($pdo, $usuario, 'reposicion', 'cancelar_solicitud_reposicion', null,
                 'Canceló la solicitud #' . $solicitudId . ': ' . $motivo,
-                null, 'reposicion_solicitud', $solicitudId);
+                null, 'reposicion_solicitud', $solicitudId, $negocioId);
 
             $version = self::tocarVersion($solicitudId);
             if ($propia) $pdo->commit();
@@ -964,7 +972,7 @@ final class Reposicion
         \registrar_auditoria($pdo, $usuarioAdmin, 'reposicion', 'corregir_cantidad_reposicion', null,
             'Corrección excepcional en "' . $item['nombre'] . '" del pedido #' . $item['solicitud_id'] . ': ' . $motivo,
             \cambios_json([$columna => $valorAnterior], [$columna => $cantidadNueva], [$columna]),
-            'reposicion_solicitud', (int)$item['solicitud_id']);
+            'reposicion_solicitud', (int)$item['solicitud_id'], (int)$item['negocio_entrega_id']);
 
         $version = self::tocarVersion((int)$item['solicitud_id']);
         return ['item' => $fresco, 'version' => $version];

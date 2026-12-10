@@ -431,7 +431,7 @@ final class Producto
     {
         self::cargarLibAuditoria();
         \registrar_auditoria(Database::pdo(), $usuario, 'productos', $accion, null,
-            $descripcion, $detalle, 'producto', $refId);
+            $descripcion, $detalle, 'producto', $refId, null, true);
     }
 
     /** Qué campos cambiaron entre el producto original y los datos nuevos (para auditar una edición). */

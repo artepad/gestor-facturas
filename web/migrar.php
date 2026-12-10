@@ -1303,4 +1303,85 @@ agregar_columna($pdo, 'reposicion_solicitudes', 'version', "INT NOT NULL DEFAULT
 echo "\n[Reposicion: ajustes de interfaz — se quita el sonido de avisos]\n";
 quitar_columna($pdo, 'usuarios', 'reposicion_sonido');
 
+echo "\n[Modulo Configuracion: negocio_id en auditoria]\n";
+// Preparado de antemano (Fase 1 del modulo Configuracion, ver web/CLAUDE.md)
+// para que ninguna accion nueva de las Fases 3/4 nazca sin la posibilidad de
+// llevar negocio_id. Nullable y sin tocar ninguna fila existente: una fila
+// vieja o una accion global (ej. cambiar la clave de la IA) simplemente
+// queda en NULL, que es "no corresponde a un negocio".
+agregar_columna($pdo, 'auditoria', 'negocio_id', "INT NULL");
+if (!nombre_fk($pdo, 'auditoria', 'negocio_id')) {
+    $pdo->exec(
+        "ALTER TABLE auditoria ADD CONSTRAINT fk_auditoria_negocio
+           FOREIGN KEY (negocio_id) REFERENCES negocios(id) ON DELETE SET NULL"
+    );
+    echo "  + fk auditoria.negocio_id agregada\n";
+} else {
+    echo "  - fk auditoria.negocio_id ya existe\n";
+}
+if (!tiene_indice($pdo, 'auditoria', 'idx_aud_negocio')) {
+    $pdo->exec("ALTER TABLE auditoria ADD INDEX idx_aud_negocio (negocio_id)");
+    echo "  + indice idx_aud_negocio agregado\n";
+} else {
+    echo "  - indice idx_aud_negocio ya existe\n";
+}
+
+echo "\n[Retiro de la sincronizacion por tokens (PCs)]\n";
+// La app de escritorio de Python ya no sube facturas a la web: todo pasa por
+// el modulo Facturas (subida directa + IA). api/facturas.php, la pantalla de
+// Tokens (PCs) y los metodos del modelo que las usaban ya se borraron del
+// codigo; esto retira las dos tablas que solo ellos usaban. Nada mas depende
+// de "maquinas"/"sync_log" (no hay ninguna FK hacia ellas desde otra tabla).
+// Antes de correr esto en produccion hay que respaldar la BD (ver
+// documentos/respaldos/ en local, o scripts/respaldo_pdfs.php + un dump de
+// la BD en el servidor).
+foreach (['sync_log', 'maquinas'] as $tabla) {
+    if (tiene_tabla($pdo, $tabla)) {
+        $pdo->exec("DROP TABLE $tabla");
+        echo "  + tabla $tabla eliminada\n";
+    } else {
+        echo "  - tabla $tabla ya no existe\n";
+    }
+}
+
+echo "\n[Modulo Configuracion: Inteligencia artificial]\n";
+// Fila unica (id=1) con la configuracion global de IA -- ver lib/esquema.sql
+// para el detalle del cifrado AES-256-GCM. Mientras ia_api_key_cifrada
+// quede NULL, el sistema sigue usando config.php['anthropic'] tal cual
+// (cero cambios de comportamiento para quien no configure nada nuevo).
+$pdo->exec(
+    "CREATE TABLE IF NOT EXISTS configuracion (
+      id                       INT PRIMARY KEY DEFAULT 1,
+      ia_activada              TINYINT(1) NOT NULL DEFAULT 1,
+      ia_modelo                VARCHAR(80) NULL,
+      ia_api_key_cifrada       TEXT NULL,
+      ia_api_key_iv            VARCHAR(32) NULL,
+      ia_api_key_tag           VARCHAR(32) NULL,
+      ia_ultima_prueba_en      TIMESTAMP NULL,
+      ia_ultima_prueba_ok      TINYINT(1) NULL,
+      ia_ultima_prueba_detalle VARCHAR(255) NULL,
+      actualizado_por          INT NULL,
+      actualizado_en           TIMESTAMP NULL,
+      FOREIGN KEY (actualizado_por) REFERENCES usuarios(id) ON DELETE SET NULL,
+      CONSTRAINT chk_configuracion_fila_unica CHECK (id = 1)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4"
+);
+echo "  ~ tabla configuracion lista\n";
+$existeFila = (int)$pdo->query("SELECT COUNT(*) FROM configuracion WHERE id = 1")->fetchColumn();
+if ($existeFila === 0) {
+    $pdo->exec("INSERT INTO configuracion (id, ia_activada) VALUES (1, 1)");
+    echo "  + fila id=1 sembrada (ia_activada=1, sin clave propia todavia)\n";
+} else {
+    echo "  - fila id=1 ya existe\n";
+}
+
+echo "\n[Auditoria: alcance_global, para distinguir Global de Sin especificar]\n";
+// negocio_id ya existia pero quedaba NULL tanto para "accion global" como
+// para "no se pudo determinar" -- esta columna separa los dos casos (ver
+// web/CLAUDE.md, Configuracion -> Auditoria, Etapa 1 de la correccion de
+// negocio_id). Nullable no aplica aca: default 0 para toda fila existente
+// (incluidas las de Configuracion, que ya eran globales en los hechos pero
+// quedan como "Sin especificar" hasta que la Etapa 2 las reclasifique).
+agregar_columna($pdo, 'auditoria', 'alcance_global', "TINYINT(1) NOT NULL DEFAULT 0");
+
 echo "\nListo. Migraciones aplicadas.\n";

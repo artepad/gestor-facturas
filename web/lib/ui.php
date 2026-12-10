@@ -74,6 +74,19 @@ function icono(string $nombre, string $extra = ''): string
             . '<rect x="18" y="17.5" width="4" height="4" rx="0.8" fill="currentColor" stroke="none"/>'
             . '<path d="M6 7h12"/><path d="M14 4l4 3-4 3"/>'
             . '<path d="M18 17H6"/><path d="M10 20l-4-3 4-3"/>',
+        // Inteligencia artificial: destello/sparkle con dos acentos.
+        'ia' => '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3z"/>'
+            . '<circle cx="19" cy="5" r="1" fill="currentColor" stroke="none"/>'
+            . '<circle cx="5" cy="18" r="1" fill="currentColor" stroke="none"/>',
+        // Respaldos de seguridad: escudo con un check adentro.
+        'escudo' => '<path d="M12 2l7 3v6c0 5-3.5 8.5-7 10-3.5-1.5-7-5-7-10V5l7-3z"/>'
+            . '<path d="M9 11.5l2 2 4-4.5"/>',
+        // Clave de API: llave clásica (cabeza + dientes).
+        'llave' => '<circle cx="7.5" cy="15.5" r="4.5"/>'
+            . '<path d="M10.6 12.4L21 2"/><path d="M15.5 7.5l3 3"/><path d="M18 5l3 3"/>',
+        // Configuración: engranaje clásico (círculo central + 6 dientes).
+        'configuracion' => '<circle cx="12" cy="12" r="3"/>'
+            . '<path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/>',
     ];
     $d = $svg[$nombre] ?? '';
     $clase = 'ic' . ($extra !== '' ? ' ' . $extra : '');
@@ -145,7 +158,7 @@ function cabecera_dashboard(array $usuario, string $activo = 'facturas', string 
         $ic = $icono ? icono($icono) : '';
         return "<a class=\"$cls\" href=\"$href\">$ic<span class=\"txt\">$txt</span></a>";
     };
-    $adminAbierto = in_array($activo, ['negocios', 'usuarios', 'avisos'], true);
+    $adminAbierto = in_array($activo, ['negocios', 'usuarios', 'avisos', 'configuracion'], true);
     $productosAbierto = in_array($activo, ['productos', 'proveedores', 'compras', 'inventario', 'reposicion'], true);
     ?>
     <!-- Barras superiores (franja verde + header oscuro), como en el escritorio -->
@@ -188,13 +201,15 @@ function cabecera_dashboard(array $usuario, string $activo = 'facturas', string 
                 <span class="chevron"><?= icono('chevron') ?></span>
               </button>
               <div class="subnav">
-                <?php if (puede($usuario, 'productos')): ?><?= $sub('productos', 'Catálogo de productos', 'productos.php', 'productos') ?><?php endif; ?>
+                <?php if (puede($usuario, 'productos')): ?><?= $sub('productos', 'Catálogo', 'productos.php', 'productos') ?><?php endif; ?>
                 <?php if (puede($usuario, 'usuarios')): ?><?= $sub('proveedores', 'Proveedores', 'proveedores.php', 'proveedores') ?><?php endif; ?>
-                <?php if (puede($usuario, 'productos')): ?><?= $sub('compras', 'Compras', 'compras.php', 'compras') ?><?php endif; ?>
+                <?php /* Compras: oculto temporalmente (módulo aún no terminado); código y
+                         rutas intactos, solo no aparece en el menú. */ ?>
+                <?php if (false && puede($usuario, 'productos')): ?><?= $sub('compras', 'Compras', 'compras.php', 'compras') ?><?php endif; ?>
                 <?php if (puede($usuario, 'productos')): ?><?= $sub('inventario', 'Inventario', 'inventario.php', 'inventario') ?><?php endif; ?>
                 <?php if (puede($usuario, 'reposicion')): ?>
                   <a class="subnav-item<?= $activo === 'reposicion' ? ' activo' : '' ?>" href="reposicion.php">
-                    <?= icono('reposicion') ?><span class="txt">Solicitar productos</span><span class="badge-contador" data-contador="general" hidden></span>
+                    <?= icono('reposicion') ?><span class="txt">Solicitar</span><span class="badge-contador" data-contador="general" hidden></span>
                   </a>
                 <?php endif; ?>
               </div>
@@ -207,7 +222,7 @@ function cabecera_dashboard(array $usuario, string $activo = 'facturas', string 
           <?php endif; ?>
           <?php if (puede($usuario, 'fiados')): ?><?= $item('fiados', 'Fiados', 'fiados.php') ?><?php endif; ?>
           <?php if (puede($usuario, 'herramientas')): ?><?= $item('herramientas', 'Herramientas', 'herramientas.php') ?><?php endif; ?>
-          <?php if (puede($usuario, 'negocios') || puede($usuario, 'usuarios') || puede($usuario, 'avisos')): ?>
+          <?php if (puede($usuario, 'negocios') || puede($usuario, 'usuarios') || puede($usuario, 'avisos') || puede($usuario, 'configuracion')): ?>
             <div class="nav-grupo <?= $adminAbierto ? 'abierto' : '' ?>" id="grupoAdmin">
               <button class="nav-item grupo-toggle" id="btnAdmin" type="button" title="Administración">
                 <?= icono('admin') ?>
@@ -215,8 +230,9 @@ function cabecera_dashboard(array $usuario, string $activo = 'facturas', string 
                 <span class="chevron"><?= icono('chevron') ?></span>
               </button>
               <div class="subnav">
-                <?php if (puede($usuario, 'negocios')): ?><?= $sub('negocios', 'Negocios', 'negocios.php') ?><?php endif; ?>
-                <?php if (puede($usuario, 'usuarios')): ?><?= $sub('usuarios', 'Usuarios', 'usuarios.php') ?><?php endif; ?>
+                <?php if (puede($usuario, 'negocios')): ?><?= $sub('negocios', 'Negocios', 'negocios.php', 'negocios') ?><?php endif; ?>
+                <?php if (puede($usuario, 'usuarios')): ?><?= $sub('usuarios', 'Usuarios', 'usuarios.php', 'usuarios') ?><?php endif; ?>
+                <?php if (puede($usuario, 'configuracion')): ?><?= $sub('configuracion', 'Configuración', 'configuracion.php', 'configuracion') ?><?php endif; ?>
                 <?php if (puede($usuario, 'avisos')): ?><?= $sub('avisos', 'Avisos', 'avisos.php', 'avisos') ?><?php endif; ?>
               </div>
             </div>
@@ -230,12 +246,32 @@ function cabecera_dashboard(array $usuario, string $activo = 'facturas', string 
               <span class="u-rol"><?= $rol ?></span>
             </span>
           </div>
-          <a class="nav-item salir" href="logout.php" title="Cerrar sesión">
+          <a class="nav-item salir" href="logout.php" id="btnCerrarSesion" title="Cerrar sesión">
             <?= icono('salir') ?><span class="txt">Cerrar sesión</span>
           </a>
         </div>
       </aside>
       <div class="backdrop" id="backdrop"></div>
+      <!-- Confirmación de cierre de sesión (y aviso de operaciones pendientes en el
+           POS): mismo lenguaje visual que los modales de confirmación de Caja. -->
+      <div class="modal-fondo" id="logoutFondo" hidden></div>
+      <section class="modal-confirmar" id="logoutAviso" hidden aria-label="Operaciones pendientes en el POS">
+        <div class="modal-confirmar-icono rojo"><?= icono('caja') ?></div>
+        <h2>Tienes operaciones pendientes</h2>
+        <p class="modal-confirmar-ayuda" id="logoutAvisoTexto"></p>
+        <div class="modal-confirmar-btns">
+          <button type="button" class="btn" id="logoutBtnEntendido">Entendido</button>
+        </div>
+      </section>
+      <section class="modal-confirmar" id="logoutConfirmar" hidden aria-label="Confirmar cierre de sesión">
+        <div class="modal-confirmar-icono rojo"><?= icono('salir') ?></div>
+        <h2>Cerrar sesión</h2>
+        <p class="modal-confirmar-ayuda">¿Estás seguro de que deseas cerrar sesión?</p>
+        <div class="modal-confirmar-btns">
+          <button type="button" class="btn peligro" id="logoutBtnOk">Cerrar sesión</button>
+          <button type="button" class="btn gris" id="logoutBtnCancelar">Cancelar</button>
+        </div>
+      </section>
       <div class="main">
         <div class="main-scroll">
     <?php
@@ -294,6 +330,86 @@ function pie_dashboard(): void
         });
       })();
 
+      // Cerrar sesión: antes de cerrar, revisa si hay operaciones pendientes
+      // en el POS (venta sin finalizar en el carrito, o ventas sin conexión
+      // que aún no subieron) leyendo el mismo IndexedDB que usa pos.php (solo
+      // lectura, nunca crea ni migra nada — si el store no existe, se asume
+      // sin pendientes). Si hay algo pendiente, se avisa y NO se cierra
+      // sesión; si no hay nada, se pide confirmación con el mismo lenguaje
+      // visual que los modales de Caja (.modal-confirmar).
+      (function () {
+        var link = document.getElementById('btnCerrarSesion');
+        var fondo = document.getElementById('logoutFondo');
+        var modalAviso = document.getElementById('logoutAviso');
+        var avisoTexto = document.getElementById('logoutAvisoTexto');
+        var modalConfirmar = document.getElementById('logoutConfirmar');
+        var btnEntendido = document.getElementById('logoutBtnEntendido');
+        var btnOk = document.getElementById('logoutBtnOk');
+        var btnCancelar = document.getElementById('logoutBtnCancelar');
+        if (!link || !fondo || !modalAviso || !modalConfirmar) return;
+
+        function cerrarModales() {
+          fondo.hidden = modalAviso.hidden = modalConfirmar.hidden = true;
+        }
+        fondo.addEventListener('click', cerrarModales);
+        document.addEventListener('keydown', function (e) {
+          if (e.key === 'Escape' && !fondo.hidden) cerrarModales();
+        });
+        if (btnEntendido) btnEntendido.addEventListener('click', cerrarModales);
+        if (btnCancelar) btnCancelar.addEventListener('click', cerrarModales);
+        if (btnOk) btnOk.addEventListener('click', function () { window.location.href = link.href; });
+
+        function operacionesPendientesPOS() {
+          return new Promise(function (resolve) {
+            if (!window.indexedDB) return resolve(null);
+            var req = indexedDB.open('minimark-pos');
+            req.onerror = function () { resolve(null); };
+            req.onsuccess = function () {
+              var db = req.result;
+              var tareas = [];
+              var resultado = { carrito: false, cola: 0 };
+              if (db.objectStoreNames.contains('meta')) {
+                tareas.push(new Promise(function (ok) {
+                  var p = db.transaction('meta', 'readonly').objectStore('meta').get('carrito');
+                  p.onsuccess = function () {
+                    var v = p.result && p.result.v;
+                    resultado.carrito = !!(v && Array.isArray(v.items) && v.items.length > 0);
+                    ok();
+                  };
+                  p.onerror = function () { ok(); };
+                }));
+              }
+              if (db.objectStoreNames.contains('cola')) {
+                tareas.push(new Promise(function (ok) {
+                  var p = db.transaction('cola', 'readonly').objectStore('cola').getAll();
+                  p.onsuccess = function () { resultado.cola = (p.result || []).length; ok(); };
+                  p.onerror = function () { ok(); };
+                }));
+              }
+              Promise.all(tareas).then(function () { db.close(); resolve(resultado); });
+            };
+          });
+        }
+
+        link.addEventListener('click', function (e) {
+          e.preventDefault();
+          operacionesPendientesPOS().then(function (r) {
+            if (r && (r.carrito || r.cola > 0)) {
+              var motivos = [];
+              if (r.carrito) motivos.push('tienes una venta sin finalizar en el carrito del POS');
+              if (r.cola > 0) motivos.push(r.cola === 1
+                ? 'hay 1 venta hecha sin conexión que todavía no se subió'
+                : 'hay ' + r.cola + ' ventas hechas sin conexión que todavía no se subieron');
+              avisoTexto.textContent = 'Antes de cerrar sesión, resuelve lo siguiente: '
+                + motivos.join(' y ') + '. Nada se descarta automáticamente.';
+              fondo.hidden = modalAviso.hidden = false;
+            } else {
+              fondo.hidden = modalConfirmar.hidden = false;
+            }
+          });
+        });
+      })();
+
       // Reloj en vivo del header: fecha + hora, se actualiza cada segundo.
       (function () {
         var ef = document.getElementById('relojFecha');
@@ -343,6 +459,31 @@ function chip_usuario(string $nombre, ?string $color, ?string $titulo = null): s
     $tituloAttr = $titulo ? ' title="' . h($titulo) . '"' : '';
     return '<span class="chip-usuario" style="color:' . h($color) . ';background:' . h($fondo) . '"' . $tituloAttr . '>'
          . h($nombre) . '</span>';
+}
+
+/**
+ * "Chip" para la columna Negocio de Auditoría (ver Configuración ->
+ * Auditoría): mismo lenguaje visual que chip_usuario() (color sobre fondo
+ * suave del mismo color), pero el color se calcula de forma determinística
+ * a partir del id del negocio (misma paleta de App\Models\Usuario::PALETA,
+ * reusada tal cual) en vez de asignarse y guardarse como el de un usuario --
+ * así el mismo negocio siempre pinta igual, sin tabla propia de colores.
+ * "Global" y "Sin especificar" usan colores fijos, distintos de cualquier
+ * negocio real, para que sean reconocibles de un vistazo.
+ */
+function chip_negocio(?int $negocioId, ?string $nombreNegocio, bool $global): string
+{
+    if ($global) {
+        return '<span class="chip-usuario" style="color:#6d28d9;background:#ede9fe">Global</span>';
+    }
+    if ($negocioId === null || !$nombreNegocio) {
+        return '<span class="chip-usuario" style="color:#6b7280;background:#e5e7eb">Sin especificar</span>';
+    }
+    $paleta = \App\Models\Usuario::PALETA;
+    $color = $paleta[$negocioId % count($paleta)];
+    $fondo = color_mas_claro($color);
+    return '<span class="chip-usuario" style="color:' . h($color) . ';background:' . h($fondo) . '">'
+         . h($nombreNegocio) . '</span>';
 }
 
 /**
@@ -433,6 +574,25 @@ function ultimo_ingreso_texto(?string $fechaHora): string
         return "Hace $semanas semana" . ($semanas === 1 ? '' : 's');
     }
     return hace_tiempo($fechaHora);
+}
+
+/**
+ * Tamaño en bytes a texto legible (KB/MB/GB, el que corresponda), con punto
+ * como separador de miles en la parte entera (mismo criterio de todo el
+ * sitio). Usado por Información del sistema (Configuración).
+ */
+function formato_bytes(?int $bytes): string
+{
+    if ($bytes === null || $bytes < 0) return '—';
+    if ($bytes < 1024) return "$bytes B";
+    $unidades = ['KB', 'MB', 'GB', 'TB'];
+    $valor = $bytes / 1024;
+    $i = 0;
+    while ($valor >= 1024 && $i < count($unidades) - 1) {
+        $valor /= 1024;
+        $i++;
+    }
+    return number_format($valor, 1, ',', '.') . ' ' . $unidades[$i];
 }
 
 /** Estado visual de una factura según su confianza y notas. */

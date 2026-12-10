@@ -22,19 +22,28 @@
  * @param int|null $clienteId  Cliente afectado, si aplica.
  * @param string  $descripcion Resumen legible del evento.
  * @param string|null $detalle Detalle opcional (ej. JSON con antes/después).
- * @param string|null $refTipo Tipo de lo afectado ('producto', 'venta', 'caja'...).
- * @param int|null    $refId   Id de lo afectado, para poder filtrar el historial.
+ * @param string|null $refTipo   Tipo de lo afectado ('producto', 'venta', 'caja'...).
+ * @param int|null    $refId     Id de lo afectado, para poder filtrar el historial.
+ * @param int|null    $negocioId Negocio al que corresponde la accion, cuando se sabe
+ *                               cual es (null = no corresponde a uno especifico o no
+ *                               se pudo determinar — ver $global).
+ * @param bool        $global    true si la accion es realmente global (afecta a todo
+ *                               el sistema, ej. un respaldo o la clave de la IA), no
+ *                               simplemente que no se supo el negocio. Se ignora (se
+ *                               fuerza a false) si $negocioId no es null, para que la
+ *                               fila nunca quede en un estado contradictorio.
  */
 function registrar_auditoria(PDO $pdo, array $usuario, string $modulo, string $accion,
                              ?int $clienteId, string $descripcion, ?string $detalle = null,
-                             ?string $refTipo = null, ?int $refId = null): void
+                             ?string $refTipo = null, ?int $refId = null, ?int $negocioId = null,
+                             bool $global = false): void
 {
     try {
         $st = $pdo->prepare(
             "INSERT INTO auditoria
                (usuario_id, usuario_nombre, rol, modulo, accion, cliente_id, descripcion,
-                detalle, referencia_tipo, referencia_id)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+                detalle, referencia_tipo, referencia_id, negocio_id, alcance_global)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
         );
         $st->execute([
             $usuario['id']     ?? null,
@@ -47,6 +56,8 @@ function registrar_auditoria(PDO $pdo, array $usuario, string $modulo, string $a
             $detalle,
             $refTipo,
             $refId,
+            $negocioId,
+            $negocioId === null && $global ? 1 : 0,
         ]);
     } catch (Throwable $e) {
         error_log('auditoria: ' . $e->getMessage());

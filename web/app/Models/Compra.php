@@ -371,7 +371,7 @@ final class Compra
                 'Migró departamentos a proveedores: ' . $proveedoresCreados . ' proveedor(es) nuevo(s), '
                     . $proveedoresReutilizados . ' reutilizado(s), ' . $productosAsociados . ' producto(s) asociado(s), '
                     . $productosLimpiados . ' producto(s) limpiado(s), ' . $productosEliminados . ' producto(s) eliminado(s)',
-                json_encode($detalle, JSON_UNESCAPED_UNICODE), null, null
+                json_encode($detalle, JSON_UNESCAPED_UNICODE), null, null, null, true
             );
 
             if ($propia) $pdo->commit();

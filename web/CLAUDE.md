@@ -2,16 +2,19 @@
 
 Guía para Claude Code cuando trabaje **dentro de la carpeta `web/`**. Este es un
 proyecto separado en su intención (el dashboard web), aunque vive en el mismo
-repositorio que la app de escritorio de Python. **Lee también `web/docs/CONTRATO.md`**:
-ahí está el "puente" que conecta la web con el cliente Python; ninguno de los dos
-lados puede romperlo sin coordinar con el otro.
+repositorio que la app de escritorio de Python. **`web/docs/CONTRATO.md`**
+documentaba el antiguo "puente" de sincronización con el cliente Python; se
+retiró el 2026-12-10 (ver «Qué NO hacer aquí») y ese documento ahora es solo
+histórico.
 
 > **Todo `web/` sigue la arquitectura en capas** (Router → Controlador →
 > Modelo → Vista, en `app/`): POS, Fiados, Gastos, Sistema, Usuarios,
 > Facturas, Negocios, Ingresos y Herramientas migraron pantalla por
 > pantalla entre 2026-11-08 y 2026-11-09 (bitácora completa en
-> `web/docs/bitacora-migracion.md`). Lo único fuera de este patrón son los
-> scripts de infraestructura sin sesión: `api/facturas.php` y `migrar.php`.
+> `web/docs/bitacora-migracion.md`). Lo único fuera de este patrón es el
+> script de infraestructura sin sesión `migrar.php` (el otro, `api/facturas.php`,
+> era el endpoint de sincronización con la app de Python y se retiró el
+> 2026-12-10 — ver «Qué NO hacer aquí» y `web/docs/CONTRATO.md`).
 >
 > **Un solo punto de entrada (2026-11-09, Fase 19).** Ya NO hay un archivo
 > físico por pantalla en la raíz de `web/` (se borraron los ~45 "archivos
@@ -29,12 +32,17 @@ lados puede romperlo sin coordinar con el otro.
 ## Contexto
 
 `admin.minimark.cl` es el **dashboard web** que centraliza las facturas de todos
-los negocios (almacenes) en un solo lugar. Cada PC de cada negocio corre la app
-de escritorio de Python (el escáner local que clasifica facturas) y **sincroniza**
-una copia de cada factura hacia esta web. La web es un **espejo de consulta**: la
-fuente de verdad sigue siendo la BD local de cada PC. Acá no se escanea ni se
-clasifica nada con IA; acá se consulta, se filtra, se ve el PDF y se administran
-negocios y usuarios.
+los negocios (almacenes) en un solo lugar. **Desde 2026-12-10 la carga de
+facturas es 100% directa en la web** (botón "Agregar factura" en
+`panel_facturas.php`, con lectura de IA — ver «Facturas: subida directa con
+IA» más abajo): se sube el PDF, la IA lee los datos, se revisan y se guardan,
+sin pasar por ningún programa externo. **La antigua sincronización desde la
+app de escritorio de Python (tokens por PC, `api/facturas.php`) se retiró por
+completo** (ver «Qué NO hacer aquí»); las facturas que habían llegado por esa
+vía siguen intactas (`facturas.origen = 'sync'`), solo que ya no entran
+facturas nuevas por ahí. La app de Python (`src/`) sigue existiendo en el
+repo — su retiro se evalúa aparte — pero la web ya no depende de ella para
+nada.
 
 El idioma de todo (código, comentarios, UI, commits) es **español**. Mantenerlo.
 
@@ -90,10 +98,6 @@ web/
 │   │                    subida directa con IA» más abajo)
 │   └── esquema.sql      definición de todas las tablas MySQL
 │
-├── api/
-│   └── facturas.php     ENDPOINT de sincronización (POST desde el cliente Python). Ver
-│                        docs/CONTRATO.md. Fuera del Router a propósito (ver más abajo)
-│
 ├── app/
 │   ├── bootstrap.php      arranque: autoload, errores, sesión
 │   ├── routes.php         TABLA DE RUTAS completa: qué dirección va a qué Controlador
@@ -131,8 +135,7 @@ web/
 │   ├── facturas/          PDFs sincronizados (+ los subidos por "Agregar factura"), en
 │   │                      {slug del negocio}/{año}/{mes}/{uuid}.pdf — el año/mes son los
 │   │                      de la FECHA DE LA FACTURA, no de cuándo se sincronizó/subió
-│   │                      (api/facturas.php y FacturaIaController arman la ruta igual;
-│   │                      gitignored salvo .gitkeep)
+│   │                      (FacturaIaController arma la ruta así; gitignored salvo .gitkeep)
 │   │   └── _tmp/           PDFs recién subidos a "Agregar factura", mientras la vendedora
 │   │                      revisa el pop-up antes de confirmar — FacturaIaController los
 │   │                      mueve a su carpeta final al guardar, o los borra solo si pasan
@@ -147,8 +150,8 @@ web/
 │   │                     igual). Solo 6 documentos a propósito (ver «Documentación» abajo):
 │   ├── bitacora-migracion.md       registro fase por fase de la migración a capas — el
 │   │                               "cómo y por qué" se llegó a la arquitectura actual
-│   ├── CONTRATO.md                 formato exacto de sincronización con la app de Python (ver también
-│   │                               la raíz del repo, CLAUDE.md, y lib/auth.php/pos.php que la referencian)
+│   ├── CONTRATO.md                 HISTÓRICO: formato del antiguo contrato de sincronización con
+│   │                               la app de Python, retirado el 2026-12-10 (ver banner arriba)
 │   ├── DESPLIEGUE.md                guía de despliegue manual por cPanel (única fuente de
 │   │                               verdad operativa; MIGRACION_POS.md la referencia, no la repite)
 │   ├── POS_DISENO.md                diseño y decisiones de negocio del módulo Ventas/POS — leer
@@ -167,9 +170,9 @@ web/
                           crear_admin.php, crear_admin_form.php, reset_facturas.php), SÍ
                           conviene dejarlo: es idempotente (solo aplica lo que falta) y se
                           vuelve a necesitar cada vez que el esquema cambia. Fuera del
-                          Router, igual que api/facturas.php. (procesar_cortes.php, el
-                          worker del cron de Eleventa, se retiró 2026-11-14 — ver módulo
-                          Ingresos más abajo)
+                          Router (igual que estaba api/facturas.php, retirado 2026-12-10).
+                          (procesar_cortes.php, el worker del cron de Eleventa, se retiró
+                          2026-11-14 — ver módulo Ingresos más abajo)
 ```
 
 **Dónde quedó cada pantalla** (todas corren a través de `index.php` + el Router — ver
@@ -184,7 +187,7 @@ web/
 | `usuarios.php` | `UsuariosController::index` |
 | `panel_facturas.php` / `factura.php` | `FacturasController::panel` / `detalle` |
 | `factura_ia.php` | `FacturaIaController::index` (JSON: `accion=analizar`\|`guardar` — llamado desde el panel "Agregar factura" de `panel_facturas.php`, sin pantalla propia) |
-| `negocios.php` / `negocio_form.php` / `negocio_tokens.php` / `negocio_panel.php` | `NegociosController::index` / `formulario` / `tokens` / `panel` |
+| `negocios.php` / `negocio_form.php` / `negocio_panel.php` | `NegociosController::index` / `formulario` / `panel` |
 | `fiados.php` / `cliente_form.php` / `cliente.php` / `estado_cuenta_imprimir.php` | `FiadosController::listado` / `formulario` / `ficha` / `estadoCuenta` |
 | `gastos.php` / `gasto_form.php` / `categorias_gasto.php` | `GastosController::panel` / `formulario` / `categorias` |
 | `ingresos.php` / `corte.php` | `IngresosController::panel` / `detalle` |
@@ -205,9 +208,8 @@ Lista exacta y siempre actualizada: `app/routes.php`.
 
 **Todo** `web/` sigue el patrón Router → Controlador → Modelo → Vista
 descrito en esta sección y en «El Router (punto de entrada único)» más
-abajo, salvo los scripts de infraestructura sin sesión
-(`api/facturas.php`, `migrar.php` — ver el banner del principio de este
-archivo). El nombre de la sección quedó de cuando
+abajo, salvo el script de infraestructura sin sesión `migrar.php` (ver el
+banner del principio de este archivo). El nombre de la sección quedó de cuando
 solo era el POS; el patrón que describe aplica igual a cualquier
 pantalla. El cómo y por qué se llegó acá, fase por fase, está en
 `web/docs/bitacora-migracion.md`.
@@ -310,9 +312,9 @@ o `lib/productos.php` si ya existe ahí, o SQL propio si
 no), el método o rama `accion` al Controlador, y el formulario con
 `campo_csrf()` a la Vista — **la ruta ya existe** si la pantalla ya existía,
 no hace falta tocar `app/routes.php`. **La migración a capas terminó**
-(2026-11-09): todo `web/` sigue este patrón salvo los scripts de
-infraestructura sin sesión (`api/facturas.php`, `migrar.php`). Bitácora
-completa en `web/docs/bitacora-migracion.md`.
+(2026-11-09): todo `web/` sigue este patrón salvo el script de
+infraestructura sin sesión `migrar.php`. Bitácora completa en
+`web/docs/bitacora-migracion.md`.
 
 ## El Router (punto de entrada único)
 
@@ -323,8 +325,8 @@ raíz de `web/`. En su lugar:
    NO sea un archivo o carpeta real existente hacia `index.php`, sin
    cambiar la URL que ve el navegador (`RewriteCond %{REQUEST_FILENAME}
    !-f` / `!-d`, sin flag `[R]`). Los archivos reales (CSS, imágenes,
-   `uploads/`, `api/facturas.php`, `migrar.php`, `config.php`) se siguen
-   sirviendo directo, nunca pasan por acá.
+   `uploads/`, `migrar.php`, `config.php`) se siguen sirviendo directo,
+   nunca pasan por acá.
 2. **`index.php`** (la raíz) crea un `App\Core\Router`, incluye
    `app/routes.php` (que registra ahí todas las direcciones) y despacha
    según `Request::metodo()` + `Request::ruta()`. Si ninguna ruta hace
@@ -363,31 +365,36 @@ Definición canónica en `lib/esquema.sql`. Tablas:
   `nombre`, `rol` (`admin` | `sucursal`).
 - **`usuario_negocio`** — tabla puente N:N. Qué negocios ve cada usuario `sucursal`.
   El `admin` ve todos sin necesitar filas aquí.
-- **`maquinas`** — cada PC que sincroniza. `token_hash` = **sha256 del token**
-  (el token en claro NUNCA se guarda), `negocio_id`, `ultima_sync`. Un negocio
-  puede tener varias máquinas, pero normalmente escanea solo el PC principal.
-- **`facturas`** — el espejo de cada factura sincronizada, más (desde
-  2026-11-12) las subidas directo en la web. `uuid_local` (CHAR(36) **UNIQUE**)
-  es la clave de idempotencia: para una sincronizada es el mismo UUID que
-  generó el PC; para una subida web lo genera la propia web (`Factura::crearDesdeWeb()`),
-  no viene de ningún PC. **Soft-delete** vía `eliminada_en` (no se borra
-  físicamente). `origen` (`sync` | `web`) distingue el camino de llegada;
-  `creada_por` (FK→usuarios, NULL en las sincronizadas) guarda qué usuario la
-  subió. Ver docs/CONTRATO.md para los campos de la sincronización, y
-  «Facturas: subida directa con IA» más abajo para el camino nuevo.
+- **`facturas`** — el espejo de cada factura sincronizada en su momento por la
+  antigua app de Python, más (desde 2026-11-12, y única vía desde que se
+  retiró la sincronización el 2026-12-10) las subidas directo en la web.
+  `uuid_local` (CHAR(36) **UNIQUE**) es la clave de idempotencia: para una
+  sincronizada es el mismo UUID que generó el PC en su día; para una subida
+  web lo genera la propia web (`Factura::crearDesdeWeb()`), no viene de
+  ningún PC. **Soft-delete** vía `eliminada_en` (no se borra físicamente).
+  `origen` (`sync` | `web`) distingue el camino de llegada; `creada_por`
+  (FK→usuarios, NULL en las sincronizadas) guarda qué usuario la subió. Ver
+  «Facturas: subida directa con IA» más abajo para el único camino vigente.
 - **`detalle_factura`** — líneas de producto de una factura (relación con
-  `ON DELETE CASCADE`). Se reemplaza completo en cada sync; las facturas
-  subidas por web no llenan esta tabla todavía (ver más abajo, "queda para
-  una segunda etapa").
-- **`sync_log`** — bitácora de cada operación de sincronización (auditoría).
+  `ON DELETE CASCADE`). Las facturas subidas por web no llenan esta tabla
+  todavía (ver más abajo, "queda para una segunda etapa").
+
+**Retiro de la sincronización por tokens (2026-12-10).** Las tablas
+`maquinas` y `sync_log`, el endpoint `api/facturas.php`, la pantalla
+"Tokens (PCs)" (`negocio_tokens.php` / `NegociosController::tokens()` /
+`Negocio::maquinasDe()`/`crearMaquina()`/`eliminarMaquina()`) y el bloque CSS
+`.token-*` se eliminaron por completo: la app de escritorio de Python ya no
+sube facturas a esta web (su retiro completo se evalúa aparte; ver
+`web/docs/CONTRATO.md`, que queda como registro histórico del contrato que
+tuvieron). Las facturas que ya habían llegado por esa vía (`origen='sync'`)
+y sus PDFs no se tocaron. `web/migrar.php` tiene el `DROP TABLE` de las dos
+tablas (idempotente); una instalación nueva ya no las crea
+(`lib/esquema.sql`).
 
 **Facturas: subida directa con IA** (botón "Agregar factura" en
-`panel_facturas.php` + `factura_ia.php`, 2026-11-12). Pensado como reemplazo
-futuro del programa de escritorio para capturar facturas (ver la discusión
-con el dueño, que decidió avanzar así): por ahora **conviven** los dos
-caminos — el programa de escritorio sigue sincronizando igual que siempre, y
-la web suma esta vía adicional para subir un PDF desde cualquier lado
-(celular, otro PC) sin pasar por el escaneo automático.
+`panel_facturas.php` + `factura_ia.php`, 2026-11-12). Es la **única** vía de
+carga de facturas desde el 2026-12-10 (antes convivía con la sincronización
+del programa de escritorio, ya retirada — ver arriba).
 - **Todo pasa dentro de `panel_facturas.php`, sin navegar a otra pantalla**
   (pedido explícito del dueño: no quiere que agregar una factura signifique
   cambiar de página). El botón "Agregar factura" de la cabecera
@@ -412,9 +419,9 @@ la web suma esta vía adicional para subir un PDF desde cualquier lado
   - `accion=guardar` — recibe los datos ya revisados/corregidos por la
     vendedora en el pop-up + el token del PDF temporal: vuelve a validar todo
     en el servidor (nunca confía en lo que ya se mostró), mueve el PDF a su
-    carpeta final (mismo patrón de `api/facturas.php`:
-    `documentos/facturas/{slug}/{año}/{mes}/{uuid}.pdf`, año/mes de la fecha
-    de la factura) e inserta la fila con `Factura::crearDesdeWeb()`.
+    carpeta final (`documentos/facturas/{slug}/{año}/{mes}/{uuid}.pdf`,
+    año/mes de la fecha de la factura) e inserta la fila con
+    `Factura::crearDesdeWeb()`.
 - **`lib/factura_ia.php`** — toda la lógica de IA: arma el PDF como bloque
   `document` nativo de la API de Mensajes de Anthropic (no hace falta
   renderizar páginas a imagen en PHP, a diferencia de `src/extractor.py` en
@@ -454,11 +461,9 @@ esto se revisó cómo se guardan las facturas para no romper nada:
   original no se mueve ni se reemplaza (`ver_pdf.php` sirve lo que diga
   `ruta_pdf` tal cual, sin recalcular la carpeta por la fecha, así que
   editar la fecha de emisión no requiere mover el archivo).
-- **Una factura `origen='sync'` sigue teniendo como fuente de verdad la BD
-  del PC** (ver `docs/CONTRATO.md`): si ese mismo PC la vuelve a sincronizar
-  más adelante, el upsert de `api/facturas.php` sobrescribe lo editado acá.
-  Es un caso raro (requiere que alguien la edite también en el programa de
-  escritorio), pero el modal lo avisa igual cuando corresponde.
+- Las facturas `origen='sync'` que ya existían quedan como cualquier otra
+  fila editable desde la web; como la sincronización se retiró (ver arriba),
+  ya no hay ningún upsert externo que pueda sobrescribirlas más adelante.
 - **Restringido a admin**, mismo criterio que editar/eliminar en Fiados:
   `FacturasController::detalle()` revalida el rol en el backend (no solo
   oculta los botones), y cada cambio queda en `auditoria` vía
@@ -617,15 +622,121 @@ formulario de origen.
   movimientos con saldo acumulado + resumen (total compras / abonos / saldo). Se
   lanza desde `cliente.php` con períodos Semana / Mes actual / Historial / rango.
 
-**Auditoría** (`lib/auditoria.php` + tabla `auditoria`): rastro simple de acciones
+**Auditoría** (`lib/auditoria.php` + tabla `auditoria`, visor en Configuración →
+Auditoría — ver «Módulo Configuración» más abajo): rastro simple de acciones
 sensibles. `registrar_auditoria($pdo, $usuario, $modulo, $accion, $clienteId,
-$descripcion, $detalle?)` guarda un *snapshot* del usuario (`usuario_nombre`, `rol`
-además del `usuario_id` con FK SET NULL) para que el registro siga siendo legible si
-el usuario se elimina; `cliente_id` es un entero suelto (sin FK) para que la fila
-sobreviva al borrado del cliente. Nunca rompe la operación principal (si el INSERT
-falla, va al `error_log` y sigue). Hoy lo usan `cliente.php`/`cliente_form.php` para
-todas las acciones del módulo Fiados (crear/editar/eliminar fiado, abono y cliente).
-Sin página de consulta todavía (se puede agregar una vista admin a futuro).
+$descripcion, $detalle?, $refTipo?, $refId?, $negocioId?, $global?)` guarda un
+*snapshot* del usuario (`usuario_nombre`, `rol` además del `usuario_id` con FK SET
+NULL) para que el registro siga siendo legible si el usuario se elimina; `cliente_id`
+es un entero suelto (sin FK) para que la fila sobreviva al borrado del cliente.
+Nunca rompe la operación principal (si el INSERT falla, va al `error_log` y sigue).
+`cambios_json($antes, $despues, $campos)` arma el diff antes→después que se muestra
+en el detalle de cada fila — **nunca pasarle un campo monetario ya formateado con
+separador de miles** (ej. "15.000"): `is_numeric()` lo acepta pero lo interpreta mal
+(15.0 en vez de 15000); un monto antes→después va embebido como texto en la propia
+`descripcion` (vía `clp()`), nunca por `cambios_json`.
+- **`auditoria.negocio_id`** (nullable, FK `ON DELETE SET NULL`) + **`alcance_global`**
+  (TINYINT): agregados 2026-12-10 para poder filtrar por negocio en el visor.
+  `alcance_global=1` (con `negocio_id=NULL`) es una acción que no corresponde a
+  ningún negocio en particular (Configuración, Usuarios, Negocios, categorías
+  compartidas); `negocio_id` con un valor es una acción de un negocio puntual;
+  **las filas históricas previas a este cambio quedaron con `negocio_id=NULL` y
+  `alcance_global=0`** ("Sin especificar") — el dueño decidió explícitamente NO
+  reclasificarlas con ningún análisis automático (quedan así para siempre, no
+  tocarlas). Si `negocio_id` apuntaba a un negocio que luego se borra, la fila
+  queda "Sin especificar" por el `SET NULL` de la FK (no es un bug ni una
+  reclasificación: el valor del campo cambió por el borrado, la fila no se tocó).
+- Lo usan `cliente.php`/`cliente_form.php` (Fiados), y desde 2026-12-10 también
+  Gastos (crear/editar/eliminar gasto y categoría, activar/desactivar categoría),
+  Negocios (crear/editar/activar/desactivar), Usuarios (crear/editar/clave/PIN/
+  eliminar — **nunca** se guarda el valor de una clave o PIN, solo el hecho de que
+  cambió), Facturas vía IA (alta) y Precios FV (crear/editar/eliminar), además de
+  todo lo de Configuración (ver abajo).
+
+**Módulo Configuración** (`configuracion.php` y las rutas `configuracion_*.php`
+→ `ConfiguracionController`, **exclusivo de `admin`** — `lib/permisos.php`,
+2026-12-10): landing con 4 tarjetas independientes.
+- **Información del sistema** (`configuracion_info.php` → `info()`):
+  diagnóstico de solo lectura — versión (`lib/version.php::VERSION_WEB`,
+  bumpear a mano en cada entrega, igual que `src/version.py` del lado
+  Python), entorno local/producción, PHP/motor de BD, carpetas
+  escribibles, tamaños (BD vía `information_schema`, `documentos/facturas`
+  y `documentos/respaldos` recorridos recursivamente), espacio libre en
+  disco, conteos (negocios/usuarios/productos/facturas). Nada de esto
+  escribe en la base de datos.
+- **Inteligencia artificial** (`configuracion_ia.php` → `ia()`/`iaPost()`):
+  activar/desactivar la lectura de facturas con IA, cambiar el modelo,
+  **probar conexión** (llamada real mínima a la API, con costo real
+  despreciable pero no nulo) y **reemplazar la clave de la API**.
+  - **Clave cifrada en BD, nunca en texto plano**: tabla `configuracion`
+    (fila única, `id=1`) guarda `ia_api_key_cifrada`/`ia_api_key_iv`/
+    `ia_api_key_tag` (los tres componentes de AES-256-GCM —
+    `lib/cifrado.php::cifrar_secreto()`/`descifrar_secreto()`, sin
+    librerías externas). La clave de cifrado vive en
+    `config.php['clave_cifrado']` (nueva entrada, base64 de 32 bytes
+    aleatorios, **gitignored igual que el resto de `config.php`** — si
+    falta, `guardar_clave`/`obtenerIa` lanzan un `RuntimeException` claro
+    en vez de guardar/leer nada a medias).
+  - **Validar ANTES de reemplazar**: pegar una clave nueva primero la
+    prueba contra la API real; solo si responde OK se cifra y se
+    guarda, reemplazando la anterior — si la prueba falla, la clave
+    anterior sigue intacta y activa (probado: una clave inválida no pisa
+    una que funcionaba).
+  - **Compatibilidad hacia atrás**: `App\Models\Configuracion::obtenerIa()`
+    usa la clave propia (BD) si existe; si no, cae a
+    `config.php['anthropic']` tal cual — `FacturaIaController::analizar()`
+    ya usa este método en vez de leer `config.php` directo, y bloquea
+    "Agregar factura" con un mensaje claro si la IA está desactivada o no
+    hay ninguna clave configurada.
+  - La pantalla **nunca** muestra la clave completa (solo
+    `mascararClave()`: primeros 7 + últimos 4 caracteres) y nunca la
+    guarda en `auditoria` ni en `error_log`.
+  - **Probado de punta a punta (2026-12-10)**: conexión real OK con la
+    clave de `config.php`; reemplazo de clave con la misma clave real
+    (validada y luego cifrada/guardada en BD) — confirmado que
+    "Origen de la clave" pasó de `config.php` a "Esta pantalla" y que
+    `configuracion.ia_api_key_cifrada` quedó con contenido cifrado (144
+    bytes) en vez de la clave en texto plano; activar/desactivar;
+    reemplazo con clave inválida rechazado sin tocar la clave anterior.
+- **Respaldos de seguridad** (`configuracion_respaldos.php` +
+  `_generar`/`_descargar`/`_eliminar` → `ConfiguracionController`):
+  respaldo manual de la base de datos (+ PDFs de facturas, opcional),
+  streameado a disco en PHP puro (`lib/respaldo_bd.php::generar_respaldo_bd()`
+  — **sin `mysqldump`/`exec`**, mismo motivo que `lib/factura_ia.php` evita
+  `ext-curl`: no se puede asumir que un hosting compartido como HostGator
+  los tenga habilitados). Escribe primero a un `.tmp` y recién renombra
+  (atómico) al terminar sin errores, dentro de una transacción
+  `START TRANSACTION WITH CONSISTENT SNAPSHOT` (una venta/corte en curso no
+  deja el respaldo a medias ni corrompido). Un marcador en disco
+  (`.respaldo_en_progreso`, con auto-recuperación si queda huérfano más de
+  1h) evita que dos pestañas disparen dos respaldos a la vez. Los archivos
+  viven en `documentos/respaldos/manual/` (ya protegida por el `.htaccess`
+  de `documentos/`, más su propio `.htaccess` extra); `App\Models\Respaldo`
+  los lista parseando el nombre (sin tabla propia en BD) y resuelve rutas
+  de descarga/borrado con `basename()` + patrón exacto + `realpath()`
+  dentro de la carpeta (nunca confía en lo que llegue por la URL).
+  **Probado de punta a punta (2026-12-10)**: generar (con y sin PDFs),
+  descargar, eliminar (las tres acciones quedan en `auditoria`) y **restaurar
+  un dump real contra una base de datos vacía** (46 tablas, 32.512 filas —
+  conteos de `facturas`/`usuarios`/`auditoria` idénticos entre el original y
+  el restaurado).
+- **Auditoría** (`configuracion_auditoria.php` → `auditoria()`): visor de
+  **solo lectura** del historial completo (`App\Models\Auditoria`), con
+  filtros por texto libre, módulo (`modulosUsados()`: `SELECT DISTINCT
+  modulo` — la lista del `<select>` es dinámica, un módulo nuevo aparece
+  solo con el primer registro, sin tocar la vista), persona, negocio y
+  rango de fechas, paginado. Nunca expone ni permite editar/eliminar un
+  registro — ni en la vista ni en el Controlador.
+
+**Verificación local completa de todo "Configuración" + la auditoría extendida
+de Gastos/Negocios/Usuarios/Facturas-IA/Precios FV (Etapa 3, 2026-12-10)**:
+`php scripts/smoke.php` en verde (56/56 rutas, ambos roles) — no cubre
+`categorias_gasto.php` ni el endpoint JSON `factura_ia.php` (ambos probados a
+mano, no por el smoke test). Seguridad revisada: las 8 rutas de Configuración
+exigen `exigirPermiso('configuracion')` (solo `admin` — una sesión `vendedor`
+recibe 302 en las 8, confirmado por el smoke test); CSRF validado en todo POST
+que escribe; `Respaldo::rutaSegura()` bloquea traversal de ruta; ninguna
+descripción de auditoría nueva expone clave/PIN/clave de API.
 
 **Módulo Ingresos** (web-nativo; cortes de caja). Hoy los genera el **POS
 propio** al cerrar turno (`registrar_corte()` en `lib/pos.php`, llamada desde
@@ -667,7 +778,7 @@ su propio historial de `caja.php` funciona sin darle el módulo completo.
 - **`cortes`** — un cierre de turno: caja, cajero, rango del turno, ventas
   totales/efectivo/tarjeta/crédito/vales/transferencia, fondo, abonos,
   entradas/salidas y esperado. UNIQUE (negocio, cerrado_en, cajero) hace el
-  reproceso idempotente (mismo patrón upsert que `api/facturas.php`).
+  reproceso idempotente.
 - **`corte_movimientos`** — entradas/salidas de caja con hora y descripción
   (ej. pagos de pan a proveedores). Se reemplazan completos en cada reproceso.
 - **`corte_departamentos`** — ventas por departamento del corte.
@@ -2500,8 +2611,11 @@ seguridad fuerte** — está anotado así en `huella_pin()`.
 
 - No agregar frameworks, Composer, npm ni build steps sin acordarlo (el hosting es
   compartido y el despliegue es manual; hay que mantenerlo simple).
-- No cambiar el **contrato de sincronización** (`api/facturas.php`, campos,
-  `uuid_local`, soft-delete) sin actualizar también el cliente Python y
-  `web/docs/CONTRATO.md`. Romper el contrato deja de sincronizar las facturas.
+- **La sincronización por tokens/PCs (`api/facturas.php`, tablas `maquinas`/
+  `sync_log`) se retiró por completo el 2026-12-10.** No recrearla ni
+  reintroducir ese endpoint — toda carga de facturas pasa por el módulo
+  Facturas web (subida directa + IA, `FacturaIaController`).
+  `web/docs/CONTRATO.md` queda como registro histórico del contrato que
+  tuvieron la web y la app de Python; no es necesario mantenerlo actualizado.
 - No tocar la app de escritorio de Python desde acá; eso vive en `src/` y tiene su
-  propio chat/contexto. Acá solo el lado web del contrato.
+  propio chat/contexto. Su retiro (si se decide) se evalúa aparte.

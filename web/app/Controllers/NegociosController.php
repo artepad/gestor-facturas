@@ -10,11 +10,9 @@ use App\Models\Home;
 use App\Models\Negocio;
 
 /**
- * Negocios (almacenes): perfil, máquinas/tokens de sincronización y el
- * panel de análisis.
+ * Negocios (almacenes): perfil y el panel de análisis.
  *   negocios.php                  -> index()       (listado, solo admin)
  *   negocio_form.php[?id=N]       -> formulario()   (crear/editar, solo admin)
- *   negocio_tokens.php?id=N       -> tokens()       (PCs y tokens, solo admin)
  *   negocio_panel.php?id=N        -> panel()        (análisis, cualquier rol
  *                                     con acceso a ese negocio — no es "solo admin")
  */
@@ -61,10 +59,24 @@ final class NegociosController extends BaseController
                 $error = 'El nombre del negocio es obligatorio.';
                 $negocio = array_merge($negocio, $datos);
             } else {
+                require_once dirname(__DIR__, 2) . '/lib/auditoria.php';
                 if ($id) {
+                    $detalle = \cambios_json($negocio, $datos, ['nombre', 'rut', 'telefono', 'direccion', 'correo', 'activo']);
+                    $cambios = $detalle ? array_keys(json_decode($detalle, true)) : [];
+                    if ($cambios === ['activo']) {
+                        $accionAud = $datos['activo'] ? 'activar_negocio' : 'desactivar_negocio';
+                        $descAud = ($datos['activo'] ? 'Activó' : 'Desactivó') . ' el negocio ' . $datos['nombre'];
+                    } else {
+                        $accionAud = 'editar_negocio';
+                        $descAud = 'Editó los datos del negocio ' . $datos['nombre'];
+                    }
                     Negocio::actualizar($id, $datos);
+                    \registrar_auditoria(\App\Core\Database::pdo(), $usuario, 'negocios', $accionAud, null,
+                        $descAud, $detalle, 'negocio', $id, $id);
                 } else {
-                    Negocio::crear($datos);
+                    $nuevoId = Negocio::crear($datos);
+                    \registrar_auditoria(\App\Core\Database::pdo(), $usuario, 'negocios', 'crear_negocio', null,
+                        'Creó el negocio ' . $datos['nombre'], null, 'negocio', $nuevoId, $nuevoId);
                 }
                 \redirigir('negocios.php');
             }
@@ -73,34 +85,6 @@ final class NegociosController extends BaseController
         $titulo = $id ? 'Editar negocio' : 'Crear negocio';
 
         View::render('negocios/formulario', compact('usuario', 'id', 'negocio', 'error', 'titulo'));
-    }
-
-    public function tokens(array $parametros = []): void
-    {
-        $usuario = $this->exigirPermiso('negocios');
-        require_once dirname(__DIR__, 2) . '/lib/ui.php'; // icono()
-
-        $id = Request::entero('id');
-        $negocio = Negocio::porId($id);
-        if (!$negocio) \redirigir('negocios.php');
-
-        $tokenNuevo = '';
-        if (Request::metodo() === 'POST') {
-            $this->verificarCsrf('negocio_tokens.php?id=' . $id);
-            $accion = Request::post('accion');
-
-            if ($accion === 'generar') {
-                $nombrePc = Request::post('nombre_pc') ?: 'PC';
-                $tokenNuevo = bin2hex(random_bytes(24));
-                Negocio::crearMaquina($id, $nombrePc, hash('sha256', $tokenNuevo));
-            } elseif ($accion === 'eliminar') {
-                Negocio::eliminarMaquina(Request::entero('maquina_id'), $id);
-            }
-        }
-
-        $maquinas = Negocio::maquinasDe($id);
-
-        View::render('negocios/tokens', compact('usuario', 'id', 'negocio', 'tokenNuevo', 'maquinas'));
     }
 
     public function panel(array $parametros = []): void

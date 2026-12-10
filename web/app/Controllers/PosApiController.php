@@ -286,7 +286,7 @@ final class PosApiController
                     foreach ($pagos as $p) $desc[] = $p['medio'] . ' ' . \clp($p['monto']);
                     \registrar_auditoria(\App\Core\Database::pdo(), $usuario, 'ventas', 'venta', $clienteId,
                         'Venta N° ' . $v['folio'] . ' por ' . \clp($v['total']) .
-                        ' (' . implode(' + ', $desc) . ')', null, 'venta', (int)$v['id']);
+                        ' (' . implode(' + ', $desc) . ')', null, 'venta', (int)$v['id'], $negocioId);
                 }
                 \responder_json([
                     'ok' => true,
@@ -311,7 +311,7 @@ final class PosApiController
                     'Anuló la venta N° ' . $v['folio'] . ' de ' . \clp($v['total']) .
                     ' · Motivo: ' . trim((string)$datos['motivo']),
                     json_encode(['total' => $v['total'], 'fiado_revertido' => $r['fiado_revertido']]),
-                    'venta', (int)$v['id']);
+                    'venta', (int)$v['id'], $negocioId);
                 \responder_json([
                     'ok' => true,
                     'folio' => (int)$v['folio'],
@@ -325,7 +325,7 @@ final class PosApiController
                 $r = Venta::devolverArticulo($usuario, (int)($datos['item_id'] ?? 0));
                 \registrar_auditoria(\App\Core\Database::pdo(), $usuario, 'ventas', 'devolver_articulo', null,
                     'Devolvió "' . $r['nombre'] . '" de la venta N° ' . $r['folio']
-                    . ' (' . \clp($r['monto']) . ')');
+                    . ' (' . \clp($r['monto']) . ')', null, null, null, $negocioId);
                 \responder_json(['ok' => true, 'folio' => $r['folio'], 'monto' => $r['monto']]);
             }
 
@@ -360,7 +360,7 @@ final class PosApiController
             if ($accion === 'espera_descartar') {
                 $desc = Venta::descartarEspera((int)$sesion['id'], (int)($datos['id'] ?? 0));
                 \registrar_auditoria(\App\Core\Database::pdo(), $usuario, 'ventas', 'descartar_espera', null,
-                    'Descartó un ticket en espera: ' . $desc);
+                    'Descartó un ticket en espera: ' . $desc, null, null, null, $negocioId);
                 \responder_json(['ok' => true, 'espera' => Venta::listarEspera((int)$sesion['id'])]);
             }
 
@@ -380,7 +380,8 @@ final class PosApiController
                 }
                 CajaSesion::registrarMovimiento($usuario, (int)$sesion['id'], $tipo, $monto, $motivo);
                 \registrar_auditoria(\App\Core\Database::pdo(), $usuario, 'ventas', 'movimiento_caja', null,
-                    ucfirst($tipo) . ' de efectivo por ' . \clp($monto) . ($motivo !== '' ? " ($motivo)" : ''));
+                    ucfirst($tipo) . ' de efectivo por ' . \clp($monto) . ($motivo !== '' ? " ($motivo)" : ''),
+                    null, 'caja_sesion', (int)$sesion['id'], $negocioId);
                 \responder_json(['ok' => true, 'mensaje' => ucfirst($tipo) . ' registrada: ' . \clp($monto)]);
             }
 

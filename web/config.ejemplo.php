@@ -31,4 +31,14 @@ return [
         'api_key' => 'PON_AQUI_TU_ANTHROPIC_API_KEY',
         'modelo'  => 'claude-haiku-4-5-20251001',
     ],
+
+    // --- Clave de cifrado para secretos guardados en la BD (Configuración
+    // → Inteligencia artificial, 2026-12-10) ---
+    // Hoy solo cifra la clave de la API de Claude cuando se reemplaza desde
+    // esa pantalla (AES-256-GCM, ver web/lib/cifrado.php). Debe ser una
+    // cadena en base64 de EXACTAMENTE 32 bytes al decodificarla. Generarla
+    // una sola vez por servidor (nunca reusar la de otro ambiente) con:
+    //   php -r "echo base64_encode(random_bytes(32));"
+    // No la pierdas: sin ella no se puede descifrar ninguna clave ya guardada.
+    'clave_cifrado' => 'PON_AQUI_UNA_CLAVE_DE_32_BYTES_EN_BASE64',
 ];

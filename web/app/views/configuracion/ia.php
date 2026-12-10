@@ -1,0 +1,115 @@
+<?php
+/**
+ * Vista de app/Controllers/ConfiguracionController::ia().
+ * Variables disponibles: $usuario, $cfgIa (sin la clave completa -- solo
+ * $cfgIa['api_key_mascara']), $contadorIa, $msg, $detalleMsg.
+ * Mismos componentes que el resto de Configuración (ver configuracion/info.php);
+ * únicos acentos propios de esta pantalla: botones secundarios más chicos
+ * (.btn.ia-chico) y "Guardar modelo" en naranjo (.btn.ia-acento).
+ */
+
+require_once dirname(__DIR__, 3) . '/lib/ui.php';
+?>
+<?php cabecera_dashboard($usuario, 'configuracion', 'Inteligencia artificial · Configuración'); ?>
+    <div class="contenido">
+        <div class="cab-acciones">
+            <h2>Inteligencia artificial</h2>
+            <a class="btn gris" href="configuracion.php">Volver</a>
+        </div>
+        <p class="saludo-sub">Clave de la API, modelo y activación del procesamiento con IA.</p>
+
+        <?php if ($msg === 'ok'): ?>
+            <div class="panel exito"><p>Guardado correctamente.</p></div>
+        <?php elseif ($msg === 'clave_ok'): ?>
+            <div class="panel exito"><p>Clave reemplazada y validada.</p></div>
+        <?php elseif ($msg === 'prueba_ok'): ?>
+            <div class="panel exito"><p><?= e($detalleMsg) ?></p></div>
+        <?php elseif ($msg === 'clave_error'): ?>
+            <div class="error"><p><strong>Clave no guardada:</strong> la prueba falló, la anterior sigue activa. <?= e($detalleMsg) ?></p></div>
+        <?php elseif ($msg === 'prueba_error'): ?>
+            <div class="error"><p><?= e($detalleMsg) ?></p></div>
+        <?php elseif ($msg === 'error'): ?>
+            <div class="error"><p><?= e($detalleMsg) ?></p></div>
+        <?php endif; ?>
+
+        <div class="info-bloques">
+            <div class="panel">
+                <h3><?= icono('activar') ?> Estado del servicio</h3>
+                <p style="margin:0 0 12px;">
+                    <?php if ($cfgIa['activada']): ?>
+                        <span class="ia-estado-pill on"><span class="dot"></span> Activado</span>
+                    <?php else: ?>
+                        <span class="ia-estado-pill off"><span class="dot"></span> Desactivado</span>
+                    <?php endif; ?>
+                </p>
+                <div class="info-grid">
+                    <div>
+                        <span class="info-label">Origen de la clave</span>
+                        <span class="info-valor"><?= $cfgIa['usa_clave_propia'] ? 'Esta pantalla' : 'config.php' ?></span>
+                    </div>
+                    <div>
+                        <span class="info-label">Facturas procesadas</span>
+                        <span class="info-valor"><?= number_format($contadorIa, 0, ',', '.') ?></span>
+                    </div>
+                    <div>
+                        <span class="info-label">Última prueba</span>
+                        <span class="info-valor">
+                            <?php if ($cfgIa['ultima_prueba_en']): ?>
+                                <?= e(fecha_dmy(substr($cfgIa['ultima_prueba_en'], 0, 10))) ?>
+                                <?php if ($cfgIa['ultima_prueba_ok']): ?>
+                                    <span class="badge-inactivo badge-aplicada">OK</span>
+                                <?php else: ?>
+                                    <span class="badge-inactivo badge-error">Falló</span>
+                                <?php endif; ?>
+                            <?php else: ?>
+                                Nunca
+                            <?php endif; ?>
+                        </span>
+                    </div>
+                </div>
+                <div class="ia-acciones">
+                    <form method="post">
+                        <?= campo_csrf() ?>
+                        <input type="hidden" name="accion" value="probar_actual">
+                        <button type="submit" class="btn gris ia-chico">Probar conexión</button>
+                    </form>
+                    <form method="post">
+                        <?= campo_csrf() ?>
+                        <input type="hidden" name="accion" value="<?= $cfgIa['activada'] ? 'desactivar' : 'activar' ?>">
+                        <button type="submit" class="btn ia-chico <?= $cfgIa['activada'] ? 'peligro' : '' ?>">
+                            <?= $cfgIa['activada'] ? 'Desactivar IA' : 'Activar IA' ?>
+                        </button>
+                    </form>
+                </div>
+            </div>
+
+            <div class="panel">
+                <h3><?= icono('llave') ?> Clave API</h3>
+                <p style="margin:0 0 14px;"><span class="ia-clave-actual"><?= e($cfgIa['api_key_mascara']) ?></span></p>
+                <form method="post">
+                    <?= campo_csrf() ?>
+                    <input type="hidden" name="accion" value="guardar_clave">
+                    <div class="campo" style="margin-bottom:10px;">
+                        <label>Clave nueva</label>
+                        <input type="password" name="api_key_nueva" placeholder="sk-ant-..." autocomplete="off">
+                    </div>
+                    <button type="submit" class="btn">Probar y guardar</button>
+                </form>
+            </div>
+
+            <div class="panel">
+                <h3><?= icono('ia') ?> Modelo</h3>
+                <form method="post">
+                    <?= campo_csrf() ?>
+                    <input type="hidden" name="accion" value="guardar_modelo">
+                    <div class="campo" style="margin-bottom:10px;">
+                        <label>Identificador del modelo</label>
+                        <input type="text" name="modelo" value="<?= e($cfgIa['modelo']) ?>"
+                               placeholder="claude-haiku-4-5-20251001" required maxlength="80">
+                    </div>
+                    <button type="submit" class="btn ia-acento">Guardar modelo</button>
+                </form>
+            </div>
+        </div>
+    </div>
+    <?php pie_dashboard(); ?>
