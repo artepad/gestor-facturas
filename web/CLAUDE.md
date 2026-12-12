@@ -361,6 +361,26 @@ Definición canónica en `lib/esquema.sql`. Tablas:
 - **`negocios`** — perfil de cada almacén: `slug` (único, identificador corto),
   `nombre`, `rut`, `telefono`, `direccion`, `correo`, `activo`. Se desactiva sin
   borrar (`activo=0`).
+  - **Color identificativo propio (2026-12-11)**: columna `color VARCHAR(7)
+    NULL` (`#rrggbb`). Antes el color de un negocio en las tablas (chips de
+    `chip_negocio()`) salía siempre de `color_por_id()` (determinístico por
+    id, cíclico sobre `Usuario::PALETA`); ahora se puede elegir a mano desde
+    "Editar negocio" (`negocios/formulario.php`): paleta fija de 8 círculos
+    (`App\Models\Negocio::PALETA`), con vista previa en vivo del chip. El
+    servidor valida el color recibido contra esa misma lista
+    (`NegociosController::formulario()`) — nunca confía en lo que mande el
+    navegador. **Los negocios existentes conservaron su color de siempre**:
+    la migración (`migrar.php`) calcula el color de respaldo con el mismo
+    algoritmo que ya usaba `color_por_id()` (copia literal de
+    `Usuario::PALETA`, porque `migrar.php` corre fuera del autoload y no
+    puede referenciar esa clase), así ninguno cambió de color al aplicar el
+    cambio. `lib/ui.php::chip_negocio()` resuelve el color con un nuevo
+    helper cacheado por request (`colores_negocio()`, una sola consulta
+    `SELECT id, color FROM negocios`) y solo cae a `color_por_id()` si el
+    negocio no tiene uno propio asignado — así los 7 lugares que ya llamaban
+    `chip_negocio()` (Caja, Auditoría, Facturas, Gastos, Ingresos,
+    Proveedores) heredan el color configurado sin que se les tocara el
+    código.
 - **`usuarios`** — `email` (único), `password_hash` (bcrypt vía `password_hash()`),
   `nombre`, `rol` (`admin` | `sucursal`).
 - **`usuario_negocio`** — tabla puente N:N. Qué negocios ve cada usuario `sucursal`.
@@ -738,6 +758,20 @@ recibe 302 en las 8, confirmado por el smoke test); CSRF validado en todo POST
 que escribe; `Respaldo::rutaSegura()` bloquea traversal de ruta; ninguna
 descripción de auditoría nueva expone clave/PIN/clave de API.
 
+**Encabezados unificados en el menú Administración + Herramientas
+(2026-12-11/12)**: tomando "Recordatorios y avisos" (`avisos/index.php`) como
+referencia, se aplicó el mismo patrón `.cab-modulo`/`.modulo-badge`/
+`.btn-pastilla-{color}` (todos componentes ya existentes, sin CSS nuevo) a
+Negocios (`negocios/index.php`/`formulario.php`, azul), Usuarios
+(`usuarios/index.php`, listado y formulario, morado), Avisos
+(`avisos/formulario.php`, verde — el listado ya estaba así), Configuración
+(landing + las 4 subpantallas, rojo) y Herramientas (`herramientas/tablero.php`,
+azul — además se quitó el subtítulo "Utilidades para el día a día del
+negocio"). Los 4 colores de Administración se eligieron distintos entre sí
+porque esas cuatro pantallas conviven en el mismo grupo desplegable del menú.
+Cambio puramente visual: ninguna tabla, contenido ni funcionalidad se tocó
+(en Herramientas, las 4 tarjetas de la grilla quedaron intactas).
+
 **Módulo Ingresos** (web-nativo; cortes de caja). Hoy los genera el **POS
 propio** al cerrar turno (`registrar_corte()` en `lib/pos.php`, llamada desde
 `generar_corte_de_sesion()`). Hasta 2026-11-14 también llegaban por correo de
@@ -890,6 +924,51 @@ sección de Modelos).
   (acento naranjo — ese componente es de Facturas, no correspondía acá) al
   mismo patrón plegable `.panel-filtros` que Filtros: arranca colapsado para
   que la tabla quede a la vista de inmediato.
+
+**Integración Salidas de Caja (POS) ↔ Gastos (2026-12-11, Fases 1-3)**: una
+salida de efectivo en el POS (F8) puede generar, en una sola operación, un
+gasto vinculado — antes eran dos mundos sin relación. `caja_movimientos`
+gana `uuid` (`UNIQUE`, idempotencia real a nivel de motor, a prueba de
+reintentos/dobles clics/peticiones simultáneas) y `anulado_en` (soft-cancel:
+nunca se borra físicamente una fila vinculada, para que su `uuid` siga
+bloqueado para siempre); `gastos.caja_movimiento_id` (`UNIQUE`, FK `SET
+NULL`) es el único vínculo, 1 a 1. `lib/pos.php::registrar_movimiento_caja()`
+hace todo dentro de una transacción que toma el mismo `SELECT ... FOR UPDATE`
+sobre `caja_sesiones` que ya usa `cerrar_caja()` (así un cierre y una
+creación/edición/anulación sobre la misma caja nunca se entrelazan), valida
+categoría/negocio/usuario siempre en el servidor (nunca confía en el
+navegador) y centraliza ahí mismo la auditoría (antes vivía en
+`PosApiController`, duplicada). El modal de salida del POS (`pos/index.php`)
+ofrece "Retiro de efectivo" (por defecto) o "Gasto del negocio" —elegir esta
+última asigna sola la categoría **"Gastos de caja"** (`Gasto::categoriaGastosDeCaja()`,
+get-or-create-reactivar) y exige `motivo`, sin selector de categoría. Editar
+el monto o eliminar un gasto vinculado a una caja **todavía abierta** exige
+admin + confirmación explícita; con la caja ya **cerrada** queda bloqueado en
+el servidor (el corte ya quedó congelado — no desalinear un historial
+entregado; no existe todavía ningún "gasto de ajuste" para ese caso, a
+propósito, pospuesto). La columna **Origen** de `gastos/panel.php` (badge
+Caja/Manual) distingue de dónde vino cada fila. Probado con peticiones
+`curl` concurrentes reales (no solo doble clic secuencial) para confirmar que
+el `UNIQUE` del `uuid` cubre la carrera de verdad.
+- **Categoría de sistema "Gastos de caja" protegida (2026-12-12)**:
+  `Gasto::esCategoriaSistema()` identifica la categoría por nombre;
+  `GastosController::categorias()` rechaza renombrarla/desactivarla/
+  eliminarla **en el servidor** (probado con POST directo saltándose la
+  interfaz), y `gastos/categorias.php` muestra sus 3 íconos de acción
+  atenuados con un tooltip explicativo en vez de ocultarlos, más una
+  etiqueta "Sistema" junto al nombre. Los gastos ya asignados a ella se
+  pueden seguir reclasificando a otra categoría sin restricción — la
+  protección es solo sobre la categoría en sí, nunca sobre sus gastos.
+
+**Rediseño de la tabla de Gastos (2026-12-11)**, mismo estándar visual que
+Auditoría/Ingresos: la columna Fecha se partió en día (`DD-MM-AAAA`) + hora
+chica en gris debajo (de `gastos.creado_en`, patrón `.hist-fecha`/`.hf-dia`/
+`.hf-hora` ya usado en Auditoría); nueva columna **Usuario** con
+`chip_usuario()` (`LEFT JOIN usuarios` sobre `creado_por`, "—" si falta el
+dato histórico); **Negocio** pasó de texto plano a `chip_negocio()`; **Monto**
+de rojo a negro/negrita (se quitó `.valor-rojo` de esa celda). Origen y el
+resto de la tabla (acento rojo, filas alternadas, esquinas redondeadas) no
+cambiaron.
 
 El **Home** muestra "Gastos del mes" (reemplazó a "Por cobrar") y suma los gastos en
 la grilla "Estado por negocio". El dashboard de Gastos compara ventas (de `cortes`)
@@ -1757,6 +1836,11 @@ ya lo hace mejor; se llega a `panel()`, `historial_productos.php` y
     propio clic sin afectar a la otra, "+ Nuevo representante" sigue
     abriendo el modal con la fila ya expandida. Suite completa (42
     rutas) sigue en verde.
+- **Directorio de Proveedores: nombre en negrita (2026-12-12)**: columna
+  Nombre de `proveedores/index.php` en negrita (`.tabla-proveedores
+  td:nth-child(1)`, mismo criterio que Facturas/Gastos/Fiados); el RUT que
+  va al lado en `.texto-tenue` se mantiene en peso normal a propósito, para
+  no perder el contraste visual con el nombre.
 
 **Unificar catálogos** (`herramienta_unificar_productos.php`, **solo admin**
 — mismo criterio que "Vaciar catálogo" e `historial_productos.php`: es una

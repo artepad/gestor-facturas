@@ -70,8 +70,11 @@ $filtrosActivos = $q !== '' || $modulo !== '' || $usuId !== 0 || $negocio !== ''
 ?>
 <?php cabecera_dashboard($usuario, 'configuracion', 'Auditoría · Configuración'); ?>
     <div class="contenido">
-        <div class="cab-acciones">
-            <h2>Auditoría</h2>
+        <div class="cab-modulo modulo-rojo">
+            <div class="cab-modulo-tit">
+                <span class="modulo-badge"><?= icono('historial') ?></span>
+                <h2>Auditoría</h2>
+            </div>
             <a class="btn gris" href="configuracion.php">Volver</a>
         </div>
         <p class="saludo-sub">Historial de acciones sensibles de todo el sistema, de solo lectura.</p>

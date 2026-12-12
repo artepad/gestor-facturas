@@ -8,8 +8,11 @@ require_once dirname(__DIR__, 3) . '/lib/ui.php';
 ?>
 <?php cabecera_dashboard($usuario, 'configuracion', 'Configuración'); ?>
     <div class="contenido">
-        <div class="cab-acciones">
-            <h2>Configuración</h2>
+        <div class="cab-modulo modulo-rojo">
+            <div class="cab-modulo-tit">
+                <span class="modulo-badge"><?= icono('configuracion') ?></span>
+                <h2>Configuración</h2>
+            </div>
         </div>
         <p class="saludo-sub">Configuraciones técnicas y administrativas de Minimark, en un solo lugar.</p>
 

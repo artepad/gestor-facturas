@@ -902,10 +902,17 @@ require_once dirname(__DIR__, 3) . '/lib/ui.php';
                             <?php foreach ($historial as $s): ?>
                                 <?php $d = (float)$s['diferencia']; ?>
                                 <tr>
-                                    <td><?= h($s['cerrado_en']) ?></td>
-                                    <td><?= h($s['negocio_nombre']) ?></td>
+                                    <td class="nowrap hist-fecha">
+                                        <span class="hf-dia"><?= e(date('d-m-Y', strtotime($s['cerrado_en']))) ?></span>
+                                        <span class="hf-hora"><?= e(date('H:i', strtotime($s['cerrado_en']))) ?></span>
+                                    </td>
+                                    <td><?= chip_negocio((int)$s['negocio_id'], $s['negocio_nombre'], false) ?></td>
                                     <td><?= h($s['caja'] ?: '—') ?></td>
-                                    <td><?= h($s['cajero'] ?: '—') ?></td>
+                                    <td>
+                                        <?php if ($s['cajero']): ?>
+                                            <?= chip_usuario($s['cajero'], color_por_id((int)$s['usuario_apertura'])) ?>
+                                        <?php else: ?>—<?php endif; ?>
+                                    </td>
                                     <td class="monto-col"><?= clp($s['efectivo_esperado']) ?></td>
                                     <td class="monto-col"><?= clp($s['efectivo_contado']) ?></td>
                                     <td class="monto-col">
@@ -916,7 +923,7 @@ require_once dirname(__DIR__, 3) . '/lib/ui.php';
                                     <td>
                                         <?php if ($s['corte_id']): ?>
                                             <a class="btn-ver-corte" href="corte.php?id=<?= (int)$s['corte_id'] ?>">
-                                                <?= icono('documento') ?> Ver corte
+                                                <?= icono('documento') ?> Ver
                                             </a>
                                         <?php else: ?>—<?php endif; ?>
                                     </td>

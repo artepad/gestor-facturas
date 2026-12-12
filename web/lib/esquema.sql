@@ -13,6 +13,7 @@ CREATE TABLE IF NOT EXISTS negocios (
   -- POS: el control de inventario es opcional y por negocio. Nace APAGADO:
   -- se puede vender sin stock (ver web/docs/POS_DISENO.md seccion 4.0).
   control_stock TINYINT(1) NOT NULL DEFAULT 0,
+  color     VARCHAR(7)   NULL,                   -- identificador visual (#rrggbb), ver App\Models\Negocio::PALETA y lib/ui.php::chip_negocio()
   creado_en TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
@@ -489,26 +490,15 @@ CREATE TABLE IF NOT EXISTS categorias_gasto (
   UNIQUE KEY uq_categoria_gasto (nombre)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
--- Cada gasto real registrado.
-CREATE TABLE IF NOT EXISTS gastos (
-  id            INT AUTO_INCREMENT PRIMARY KEY,
-  negocio_id    INT NOT NULL,
-  categoria_id  INT NOT NULL,
-  fecha         DATE NOT NULL,
-  monto         DECIMAL(14,2) NOT NULL,
-  descripcion   VARCHAR(255) NULL,
-  creado_por    INT NULL,
-  creado_en     TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-  FOREIGN KEY (negocio_id)    REFERENCES negocios(id)         ON DELETE CASCADE,
-  FOREIGN KEY (categoria_id)  REFERENCES categorias_gasto(id) ON DELETE RESTRICT,
-  FOREIGN KEY (creado_por)    REFERENCES usuarios(id)         ON DELETE SET NULL,
-  INDEX idx_gasto_negocio_fecha (negocio_id, fecha)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+-- La tabla `gastos` se crea mas abajo, despues de `caja_movimientos` (Modulo
+-- Ventas/POS): desde la integracion Salidas de Caja <-> Gastos (2026-12-11)
+-- tiene una FK opcional hacia esa tabla, que tiene que existir primero.
 
 -- Categorias base (idempotente: no duplica si ya existen).
 INSERT IGNORE INTO categorias_gasto (nombre, orden) VALUES
   ('Agua', 10), ('Luz', 20), ('Gas', 30), ('Sueldos', 40),
-  ('Arriendo', 50), ('Internet/Teléfono', 60), ('Mantención', 70), ('Otros', 999);
+  ('Arriendo', 50), ('Internet/Teléfono', 60), ('Mantención', 70),
+  ('Gastos de caja', 80), ('Otros', 999);
 
 -- ===== Modulo Frutas y Verduras (lista de precios compartida) =====
 -- Web-nativo. Una sola lista para ambos negocios (sin negocio_id): la compra de
@@ -581,6 +571,14 @@ CREATE TABLE IF NOT EXISTS caja_sesiones (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- Entradas/salidas de efectivo del turno (F7/F8 en la pantalla de venta).
+-- uuid (opcional; todo movimiento nuevo lo trae) = idempotencia real: el
+-- UNIQUE hace que un reintento/doble clic/solicitud simultanea con el mismo
+-- uuid jamas pueda insertar una segunda fila (ver registrar_movimiento_caja()
+-- en lib/pos.php). anulado_en (opcional) = soft-cancel: anular un movimiento
+-- vinculado a un gasto NUNCA borra la fila -- si se borrara, el uuid quedaria
+-- libre para que un reintento tardio de la creacion original la reviviera --
+-- resumen_caja()/movimientos_caja() excluyen toda fila con anulado_en
+-- poblado, asi que no participa del arqueo ni del detalle del corte.
 CREATE TABLE IF NOT EXISTS caja_movimientos (
   id             INT AUTO_INCREMENT PRIMARY KEY,
   caja_sesion_id INT NOT NULL,
@@ -588,10 +586,38 @@ CREATE TABLE IF NOT EXISTS caja_movimientos (
   monto          DECIMAL(14,2) NOT NULL,
   motivo         VARCHAR(255) NULL,
   usuario_id     INT NULL,
+  uuid           CHAR(36) NULL,
+  anulado_en     DATETIME NULL,
   creado_en      TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   FOREIGN KEY (caja_sesion_id) REFERENCES caja_sesiones(id) ON DELETE CASCADE,
   FOREIGN KEY (usuario_id)     REFERENCES usuarios(id)      ON DELETE SET NULL,
-  INDEX idx_cajamov_sesion (caja_sesion_id)
+  INDEX idx_cajamov_sesion (caja_sesion_id),
+  UNIQUE KEY uq_cajamov_uuid (uuid)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Cada gasto real registrado. caja_movimiento_id (opcional) vincula un gasto
+-- creado automaticamente desde una salida de caja del POS (Integracion
+-- Salidas de Caja <-> Gastos, 2026-12-11) -- NULL = gasto manual de siempre,
+-- igual que antes. UNIQUE 1 a 1: un movimiento de caja nunca genera mas de
+-- un gasto. No existe columna equivalente en caja_movimientos: para saber si
+-- un movimiento ya generó un gasto se consulta esta tabla por
+-- caja_movimiento_id (ver registrar_movimiento_caja() en lib/pos.php).
+CREATE TABLE IF NOT EXISTS gastos (
+  id                 INT AUTO_INCREMENT PRIMARY KEY,
+  negocio_id         INT NOT NULL,
+  categoria_id       INT NOT NULL,
+  fecha              DATE NOT NULL,
+  monto              DECIMAL(14,2) NOT NULL,
+  descripcion        VARCHAR(255) NULL,
+  creado_por         INT NULL,
+  caja_movimiento_id INT NULL,
+  creado_en          TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (negocio_id)         REFERENCES negocios(id)         ON DELETE CASCADE,
+  FOREIGN KEY (categoria_id)       REFERENCES categorias_gasto(id) ON DELETE RESTRICT,
+  FOREIGN KEY (creado_por)         REFERENCES usuarios(id)         ON DELETE SET NULL,
+  FOREIGN KEY (caja_movimiento_id) REFERENCES caja_movimientos(id) ON DELETE SET NULL,
+  INDEX idx_gasto_negocio_fecha (negocio_id, fecha),
+  UNIQUE KEY uq_gasto_cajamov (caja_movimiento_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- Cabecera de venta. uuid = idempotencia (lo genera la caja, incluso offline);

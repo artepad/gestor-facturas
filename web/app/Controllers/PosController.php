@@ -55,9 +55,20 @@ final class PosController extends BaseController
         // (ventana principal: ver assets/reposicion_notificaciones.js).
         $contadorReposicion = Reposicion::contadorAccion([(int)$sesion['negocio_id']]);
 
+        // Integración Salidas de Caja <-> Gastos (2026-12-11): la opción
+        // "Gasto del negocio" del modal de salida reutiliza el mismo permiso
+        // que ya existía para registrar un gasto (gastos_registrar, vendedor)
+        // o el completo (gastos, admin) — nadie gana un permiso nuevo. Si no
+        // tiene ninguno de los dos, la vista ni muestra la opción. La
+        // categoría ya no la elige quien hace el retiro (se asigna sola en
+        // el servidor — ver Gasto::categoriaGastosDeCaja()), así que la
+        // vista no necesita la lista de categorías.
+        $puedeGasto = \puede($usuario, 'gastos') || \puede($usuario, 'gastos_registrar');
+
         View::render('pos/index', compact(
             'usuario', 'sesion', 'pinHash', 'temaPos', 'espera', 'ultima', 'resumen',
-            'avisoLarga', 'promos', 'csrfToken', 'esExpress', 'contadorReposicion'
+            'avisoLarga', 'promos', 'csrfToken', 'esExpress', 'contadorReposicion',
+            'puedeGasto'
         ));
     }
 }

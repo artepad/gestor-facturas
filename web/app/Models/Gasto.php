@@ -15,6 +15,11 @@ use PDO;
  */
 final class Gasto
 {
+    // Categoría fija para las salidas de caja marcadas "Gasto del negocio"
+    // (POS, 2026-12-11): el servidor la asigna solo, quien hace el retiro
+    // ya no elige categoría — el admin reclasifica después si corresponde.
+    private const CATEGORIA_GASTOS_CAJA = 'Gastos de caja';
+
     private static function cargar(): void
     {
         require_once dirname(__DIR__, 2) . '/lib/gastos.php';
@@ -26,6 +31,35 @@ final class Gasto
     {
         self::cargar();
         return \categorias_gasto(Database::pdo(), $soloActivas);
+    }
+
+    /**
+     * Id de la categoría "Gastos de caja", creándola si una instalación
+     * vieja todavía no la tiene sembrada (ver lib/esquema.sql/migrar.php) y
+     * reactivándola si alguien la desactivó — el POS depende de que esta
+     * categoría siempre exista y esté activa para vincular un gasto.
+     */
+    public static function categoriaGastosDeCaja(): int
+    {
+        $id = Database::valor('SELECT id FROM categorias_gasto WHERE nombre = ?', [self::CATEGORIA_GASTOS_CAJA]);
+        if ($id) {
+            Database::consultar('UPDATE categorias_gasto SET activo = 1 WHERE id = ? AND activo = 0', [(int)$id]);
+            return (int)$id;
+        }
+        Database::consultar('INSERT IGNORE INTO categorias_gasto (nombre, orden) VALUES (?, 80)', [self::CATEGORIA_GASTOS_CAJA]);
+        return (int)Database::valor('SELECT id FROM categorias_gasto WHERE nombre = ?', [self::CATEGORIA_GASTOS_CAJA]);
+    }
+
+    /**
+     * true si es la categoría de sistema "Gastos de caja" -- no se puede
+     * renombrar, desactivar ni eliminar (el POS depende de su nombre exacto
+     * para encontrarla/crearla, ver categoriaGastosDeCaja()). Los gastos ya
+     * asignados a ella sí se pueden reclasificar a otra categoría igual que
+     * siempre (eso es editar un gasto, no tocar la categoría).
+     */
+    public static function esCategoriaSistema(array $categoria): bool
+    {
+        return ($categoria['nombre'] ?? null) === self::CATEGORIA_GASTOS_CAJA;
     }
 
     public static function totalPeriodo(array $ids, string $desde, string $hasta): float
@@ -66,10 +100,12 @@ final class Gasto
         if (!$ids) return [];
         [$cond, $par] = self::condicionPeriodo('g.negocio_id', $ids, $desde, $hasta, $categoriaId, 'g.categoria_id');
         return Database::todos(
-            "SELECT g.*, cg.nombre AS categoria, n.nombre AS negocio
+            "SELECT g.*, cg.nombre AS categoria, n.nombre AS negocio,
+                    u.nombre AS creado_por_nombre, u.color AS creado_por_color
                FROM gastos g
                JOIN categorias_gasto cg ON cg.id = g.categoria_id
                JOIN negocios n ON n.id = g.negocio_id
+               LEFT JOIN usuarios u ON u.id = g.creado_por
               WHERE $cond ORDER BY g.fecha DESC, g.id DESC LIMIT $porPag OFFSET " . (($pagina - 1) * $porPag),
             $par
         );

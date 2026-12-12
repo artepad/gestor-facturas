@@ -106,21 +106,39 @@ function url_pagina_gasto(int $n): string
             <table class="tabla-gastos">
                 <thead><tr>
                     <th>Fecha</th>
+                    <th>Usuario</th>
                     <th>Categoría</th>
                     <th class="col-ocultar-movil">Descripción</th>
                     <?php if (!$mismoNegocio): ?><th class="col-ocultar-movil">Negocio</th><?php endif; ?>
+                    <th>Origen</th>
                     <th class="monto-col">Monto</th>
                 </tr></thead>
                 <tbody>
                 <?php if (!$gastos): ?>
-                    <tr><td class="vacio" colspan="5">No hay gastos en el período. Registra el primero con "+ Registrar gasto".</td></tr>
+                    <tr><td class="vacio" colspan="7">No hay gastos en el período. Registra el primero con "+ Registrar gasto".</td></tr>
                 <?php else: foreach ($gastos as $g): ?>
                     <tr class="fila-click" onclick="location.href='gasto_form.php?id=<?= (int)$g['id'] ?>'">
-                        <td class="nowrap"><?= e(fecha_dmy($g['fecha'])) ?></td>
+                        <td class="hist-fecha">
+                            <span class="hf-dia"><?= e(fecha_dmy($g['fecha'])) ?></span>
+                            <span class="hf-hora"><?= $g['creado_en'] ? h(date('H:i', strtotime($g['creado_en']))) : '—' ?></span>
+                        </td>
+                        <td>
+                            <?php if ($g['creado_por_nombre']): ?>
+                                <?= chip_usuario($g['creado_por_nombre'], $g['creado_por_color'], $g['creado_por_nombre']) ?>
+                            <?php else: ?><span class="texto-tenue">—</span><?php endif; ?>
+                        </td>
                         <td><?= e($g['categoria']) ?></td>
                         <td class="col-ocultar-movil"><?= e($g['descripcion']) ?: '—' ?></td>
-                        <?php if (!$mismoNegocio): ?><td class="col-ocultar-movil"><?= e($g['negocio']) ?></td><?php endif; ?>
-                        <td class="monto-col valor-rojo"><?= clp($g['monto']) ?></td>
+                        <?php if (!$mismoNegocio): ?>
+                            <td class="col-ocultar-movil"><?= chip_negocio((int)$g['negocio_id'], $g['negocio'], false) ?></td>
+                        <?php endif; ?>
+                        <td><?php if ($g['caja_movimiento_id']): ?>
+                                <span class="badge-origen b-caja">Caja</span>
+                            <?php else: ?>
+                                <span class="badge-origen b-manual">Manual</span>
+                            <?php endif; ?>
+                        </td>
+                        <td class="monto-col"><?= clp($g['monto']) ?></td>
                     </tr>
                 <?php endforeach; endif; ?>
                 </tbody>

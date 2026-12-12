@@ -310,7 +310,8 @@ foreach ($tablasGastos as $nombre => $ddl) {
 $semilla = $pdo->exec(
     "INSERT IGNORE INTO categorias_gasto (nombre, orden) VALUES
        ('Agua', 10), ('Luz', 20), ('Gas', 30), ('Sueldos', 40),
-       ('Arriendo', 50), ('Internet/Teléfono', 60), ('Mantención', 70), ('Otros', 999)"
+       ('Arriendo', 50), ('Internet/Teléfono', 60), ('Mantención', 70),
+       ('Gastos de caja', 80), ('Otros', 999)"
 );
 echo "  ~ categorias base sembradas (nuevas: $semilla)\n";
 
@@ -1383,5 +1384,72 @@ echo "\n[Auditoria: alcance_global, para distinguir Global de Sin especificar]\n
 // (incluidas las de Configuracion, que ya eran globales en los hechos pero
 // quedan como "Sin especificar" hasta que la Etapa 2 las reclasifique).
 agregar_columna($pdo, 'auditoria', 'alcance_global', "TINYINT(1) NOT NULL DEFAULT 0");
+
+echo "\n[Integracion Salidas de Caja <-> Gastos: Fase 1 (BD y vinculacion)]\n";
+// uuid = idempotencia real (ver registrar_movimiento_caja() en lib/pos.php):
+// un reintento/doble clic/solicitud simultanea con el mismo uuid nunca puede
+// insertar una segunda fila -- lo hace cumplir el motor de BD, no el codigo.
+agregar_columna($pdo, 'caja_movimientos', 'uuid', "CHAR(36) NULL");
+if (!tiene_indice($pdo, 'caja_movimientos', 'uq_cajamov_uuid')) {
+    $pdo->exec("ALTER TABLE caja_movimientos ADD UNIQUE KEY uq_cajamov_uuid (uuid)");
+    echo "  + indice uq_cajamov_uuid agregado\n";
+} else {
+    echo "  - indice uq_cajamov_uuid ya existe\n";
+}
+// anulado_en = soft-cancel: anular un movimiento vinculado a un gasto NUNCA
+// borra la fila (si se borrara, el uuid quedaria libre para que un reintento
+// tardio de la creacion original la reviviera). resumen_caja()/
+// movimientos_caja() excluyen toda fila con anulado_en poblado -- inocuo
+// para todo dato existente, ninguna fila historica la trae poblada.
+agregar_columna($pdo, 'caja_movimientos', 'anulado_en', "DATETIME NULL");
+
+// caja_movimiento_id (opcional) vincula un gasto creado automaticamente
+// desde una salida de caja del POS -- NULL = gasto manual de siempre, igual
+// que antes. UNIQUE 1 a 1: un movimiento de caja nunca genera mas de un
+// gasto. No hay columna equivalente en caja_movimientos a proposito (ver
+// lib/esquema.sql): se consulta esta tabla por caja_movimiento_id cuando
+// haga falta saber si un movimiento ya generó un gasto.
+agregar_columna($pdo, 'gastos', 'caja_movimiento_id', "INT NULL");
+if (!tiene_indice($pdo, 'gastos', 'uq_gasto_cajamov')) {
+    $pdo->exec("ALTER TABLE gastos ADD UNIQUE KEY uq_gasto_cajamov (caja_movimiento_id)");
+    echo "  + indice uq_gasto_cajamov agregado\n";
+} else {
+    echo "  - indice uq_gasto_cajamov ya existe\n";
+}
+if (!nombre_fk($pdo, 'gastos', 'caja_movimiento_id')) {
+    $pdo->exec(
+        "ALTER TABLE gastos ADD CONSTRAINT fk_gasto_cajamov
+           FOREIGN KEY (caja_movimiento_id) REFERENCES caja_movimientos(id) ON DELETE SET NULL"
+    );
+    echo "  + fk gastos.caja_movimiento_id agregada\n";
+} else {
+    echo "  - fk gastos.caja_movimiento_id ya existe\n";
+}
+
+echo "\n[Negocios: color identificativo propio]\n";
+// Antes de esto, chip_negocio() (lib/ui.php) pintaba cada negocio con un color
+// calculado solo a partir de su id (color_por_id(), ciclando sobre
+// App\Models\Usuario::PALETA) -- ahora el color se puede elegir y se guarda
+// acá. Nullable: un negocio sin color propio sigue cayendo en color_por_id()
+// como respaldo (ver lib/ui.php).
+agregar_columna($pdo, 'negocios', 'color', "VARCHAR(7) NULL AFTER activo");
+
+// Backfill para que NINGUN negocio existente cambie de color visualmente:
+// se le asigna el mismo valor que hoy calcula color_por_id() (mismo ciclo,
+// misma paleta) -- de ahi en adelante ese color queda fijo en la fila en vez
+// de recalcularse, pero es idéntico al que ya se veía. Solo toca filas sin
+// color (nunca pisa uno que un admin ya haya elegido a mano).
+$PALETA_USUARIO_LEGADO = ['#1565c0', '#2ecc71', '#e67e22', '#8e44ad', '#c0392b',
+                           '#16a085', '#d4ac0d', '#34495e', '#e84393', '#7f8c8d'];
+$idsSinColor = $pdo->query("SELECT id FROM negocios WHERE color IS NULL")->fetchAll(PDO::FETCH_COLUMN);
+if ($idsSinColor) {
+    $stColor = $pdo->prepare("UPDATE negocios SET color = ? WHERE id = ?");
+    foreach ($idsSinColor as $nid) {
+        $stColor->execute([$PALETA_USUARIO_LEGADO[$nid % count($PALETA_USUARIO_LEGADO)], (int)$nid]);
+    }
+    echo "  + color de respaldo asignado a " . count($idsSinColor) . " negocio(s) existente(s)\n";
+} else {
+    echo "  - no hay negocios sin color\n";
+}
 
 echo "\nListo. Migraciones aplicadas.\n";

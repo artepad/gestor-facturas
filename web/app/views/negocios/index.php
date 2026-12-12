@@ -9,9 +9,14 @@ require_once dirname(__DIR__, 3) . '/lib/ui.php';
 <?php cabecera_dashboard($usuario, 'negocios', 'Negocios'); ?>
 
     <div class="contenido">
-        <div class="cab-acciones">
-            <h2>Negocios</h2>
-            <a class="btn" href="negocio_form.php">+ Crear negocio</a>
+        <div class="cab-modulo modulo-azul">
+            <div class="cab-modulo-tit">
+                <span class="modulo-badge"><?= icono('negocios') ?></span>
+                <h2>Negocios</h2>
+            </div>
+            <a class="btn-pastilla btn-pastilla-azul" href="negocio_form.php">
+                <?= icono('negocios') ?> Crear negocio
+            </a>
         </div>
 
         <?php if (!$negocios): ?>

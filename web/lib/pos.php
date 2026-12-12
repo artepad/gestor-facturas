@@ -167,26 +167,308 @@ function abrir_caja(PDO $pdo, array $usuario, int $negocioId, string $caja, floa
     return (int)$pdo->lastInsertId();
 }
 
-/** Registra una entrada o salida de efectivo del turno. */
+/**
+ * Registra una entrada o salida de efectivo del turno.
+ *
+ * `$uuid` (opcional) es la clave de idempotencia: un reintento/doble clic/
+ * solicitud simultánea con el mismo `uuid` nunca crea una segunda fila (lo
+ * garantiza el `UNIQUE` de `caja_movimientos.uuid`, no este código). Las
+ * llamadas que no pasan `uuid` (las dos que ya existían: `CajaController`/
+ * `PosApiController`, acción F7/F8) se comportan exactamente igual que
+ * antes — nadie fue tocado para esta integración.
+ *
+ * `$gastoDatos` (opcional, solo tiene efecto junto a `$uuid`) es
+ * `['categoria_id' => int]`: crea además un gasto vinculado (Integración
+ * Salidas de Caja <-> Gastos, Fase 1, 2026-12-11). Fecha/monto/motivo/
+ * usuario/negocio del gasto NUNCA se reciben por parámetro aparte: son
+ * siempre los mismos de este movimiento y de esta `caja_sesion` — así
+ * nadie puede hacerle decir a esta función que el gasto es de otro negocio
+ * o de otro usuario.
+ *
+ * Devuelve ['movimiento_id', 'gasto_id' (o null), 'reintento' (bool)].
+ *
+ * Toma el mismo candado de fila (`FOR UPDATE` sobre `caja_sesiones`) que ya
+ * usa `cerrar_caja()`, así un cierre y un movimiento sobre la misma caja
+ * nunca se entrelazan: quedan serializados por InnoDB.
+ */
 function registrar_movimiento_caja(PDO $pdo, array $usuario, int $sesionId,
-                                   string $tipo, float $monto, string $motivo): void
+                                   string $tipo, float $monto, string $motivo,
+                                   ?string $uuid = null, ?array $gastoDatos = null): array
 {
-    $st = $pdo->prepare(
-        "INSERT INTO caja_movimientos (caja_sesion_id, tipo, monto, motivo, usuario_id)
-         VALUES (?,?,?,?,?)"
-    );
-    $st->execute([$sesionId, $tipo, $monto, ($motivo !== '' ? $motivo : null),
-                  $usuario['id'] ?? null]);
+    $propia = !$pdo->inTransaction();
+    if ($propia) $pdo->beginTransaction();
+    try {
+        $st = $pdo->prepare("SELECT estado, negocio_id FROM caja_sesiones WHERE id = ? FOR UPDATE");
+        $st->execute([$sesionId]);
+        $sesion = $st->fetch();
+        if (!$sesion) {
+            throw new RuntimeException('La caja indicada no existe.');
+        }
+        if ($sesion['estado'] !== 'abierta') {
+            throw new RuntimeException('Esta caja ya está cerrada.');
+        }
+
+        $motivoGuardado = ($motivo !== '' ? $motivo : null);
+        $gastoId  = null;
+        $fueNuevo = true;
+
+        if ($uuid !== null) {
+            try {
+                $st = $pdo->prepare(
+                    "INSERT INTO caja_movimientos (caja_sesion_id, tipo, monto, motivo, usuario_id, uuid)
+                     VALUES (?,?,?,?,?,?)"
+                );
+                $st->execute([$sesionId, $tipo, $monto, $motivoGuardado, $usuario['id'] ?? null, $uuid]);
+                $movimientoId = (int)$pdo->lastInsertId();
+            } catch (\PDOException $e) {
+                // Solo se trata como "ya existía" si el error es EXACTAMENTE
+                // el UNIQUE del uuid — cualquier otro error de integridad
+                // (ej. la FK de caja_sesion_id) sigue su camino normal.
+                $esDuplicadoUuid = $e->getCode() === '23000'
+                    && strpos((string)($e->errorInfo[2] ?? ''), 'uq_cajamov_uuid') !== false;
+                if (!$esDuplicadoUuid) {
+                    throw $e;
+                }
+
+                $st = $pdo->prepare("SELECT * FROM caja_movimientos WHERE uuid = ?");
+                $st->execute([$uuid]);
+                $existente = $st->fetch();
+                if (!$existente) {
+                    throw new RuntimeException('No se pudo verificar la operación con este identificador.');
+                }
+                // Nunca se devuelven datos de una operación ajena: debe ser
+                // la misma caja, no estar anulada, y traer los mismos datos.
+                if ((int)$existente['caja_sesion_id'] !== $sesionId) {
+                    throw new RuntimeException('Este identificador de operación ya se usó en otra caja.');
+                }
+                if ($existente['anulado_en'] !== null) {
+                    throw new RuntimeException('Esta operación ya fue anulada y no puede repetirse.');
+                }
+                if ($existente['tipo'] !== $tipo
+                    || abs((float)$existente['monto'] - $monto) > 0.004
+                    || (string)($existente['motivo'] ?? '') !== (string)($motivoGuardado ?? '')) {
+                    throw new RuntimeException('Este identificador de operación ya se usó con datos distintos.');
+                }
+                $movimientoId = (int)$existente['id'];
+                $fueNuevo = false;
+
+                $st = $pdo->prepare('SELECT * FROM gastos WHERE caja_movimiento_id = ?');
+                $st->execute([$movimientoId]);
+                $gastoExistente = $st->fetch();
+                if ($gastoDatos !== null) {
+                    if (!$gastoExistente
+                        || (int)$gastoExistente['categoria_id'] !== (int)$gastoDatos['categoria_id']) {
+                        throw new RuntimeException('Este identificador de operación ya se usó con datos distintos.');
+                    }
+                    $gastoId = (int)$gastoExistente['id'];
+                } elseif ($gastoExistente) {
+                    throw new RuntimeException('Este identificador de operación ya se usó con datos distintos.');
+                }
+            }
+        } else {
+            // Camino sin uuid: idéntico al de siempre, sin ninguna de las
+            // validaciones de arriba (nadie nuevo las necesita todavía).
+            $st = $pdo->prepare(
+                "INSERT INTO caja_movimientos (caja_sesion_id, tipo, monto, motivo, usuario_id)
+                 VALUES (?,?,?,?,?)"
+            );
+            $st->execute([$sesionId, $tipo, $monto, $motivoGuardado, $usuario['id'] ?? null]);
+            $movimientoId = (int)$pdo->lastInsertId();
+        }
+
+        if ($fueNuevo && $gastoDatos !== null) {
+            $categoriaId = (int)$gastoDatos['categoria_id'];
+            $st = $pdo->prepare('SELECT activo FROM categorias_gasto WHERE id = ?');
+            $st->execute([$categoriaId]);
+            $activa = $st->fetchColumn();
+            if ($activa === false || (int)$activa !== 1) {
+                throw new RuntimeException('La categoría de gasto indicada no existe o está desactivada.');
+            }
+            $st = $pdo->prepare(
+                "INSERT INTO gastos (negocio_id, categoria_id, fecha, monto, descripcion, creado_por, caja_movimiento_id)
+                 VALUES (?,?,?,?,?,?,?)"
+            );
+            $st->execute([
+                (int)$sesion['negocio_id'], $categoriaId, date('Y-m-d'), $monto,
+                $motivoGuardado, $usuario['id'] ?? null, $movimientoId,
+            ]);
+            $gastoId = (int)$pdo->lastInsertId();
+        }
+
+        // Auditoría centralizada: una sola llamada, dentro de esta misma
+        // transacción, y solo para el camino nuevo con uuid — nunca en un
+        // reintento, y nunca para el camino sin uuid (lo siguen auditando
+        // sus dos llamadores de siempre, sin cambios).
+        if ($fueNuevo && $uuid !== null) {
+            require_once __DIR__ . '/auditoria.php';
+            if ($gastoId !== null) {
+                \registrar_auditoria($pdo, $usuario, 'gastos', 'crear_gasto_desde_caja', null,
+                    ucfirst($tipo) . ' de efectivo por ' . \clp($monto) . ' registrada como gasto del negocio'
+                        . ($motivoGuardado !== null ? " ($motivoGuardado)" : ''),
+                    null, 'gasto', $gastoId, (int)$sesion['negocio_id']);
+            } else {
+                \registrar_auditoria($pdo, $usuario, 'ventas', 'movimiento_caja', null,
+                    ucfirst($tipo) . ' de efectivo por ' . \clp($monto)
+                        . ($motivoGuardado !== null ? " ($motivoGuardado)" : ''),
+                    null, 'caja_sesion', $sesionId, (int)$sesion['negocio_id']);
+            }
+        }
+
+        if ($propia) $pdo->commit();
+        return ['movimiento_id' => $movimientoId, 'gasto_id' => $gastoId, 'reintento' => !$fueNuevo];
+    } catch (\Throwable $e) {
+        if ($propia && $pdo->inTransaction()) $pdo->rollBack();
+        throw $e;
+    }
 }
 
-/** Movimientos de efectivo del turno, del más nuevo al más viejo. */
+/**
+ * Datos de la caja/turno vinculado a un gasto (Integración Salidas de Caja
+ * <-> Gastos, Fase 3, 2026-12-11) — null si el gasto es manual (no tiene
+ * `caja_movimiento_id`). Se usa tanto para mostrar el bloque de solo lectura
+ * en el detalle del gasto como para decidir si su monto/eliminación se
+ * puede tocar (`estado === 'abierta'`).
+ */
+function caja_de_gasto(PDO $pdo, int $gastoId): ?array
+{
+    $st = $pdo->prepare(
+        "SELECT cm.id AS movimiento_id, cm.caja_sesion_id, cm.anulado_en,
+                cs.estado, cs.caja, cs.abierto_en, cs.cerrado_en, cs.corte_id,
+                n.nombre AS negocio_nombre, u.nombre AS cajero
+           FROM gastos g
+           JOIN caja_movimientos cm ON cm.id = g.caja_movimiento_id
+           JOIN caja_sesiones cs ON cs.id = cm.caja_sesion_id
+           JOIN negocios n ON n.id = cs.negocio_id
+           LEFT JOIN usuarios u ON u.id = cs.usuario_apertura
+          WHERE g.id = ?"
+    );
+    $st->execute([$gastoId]);
+    return $st->fetch() ?: null;
+}
+
+/**
+ * Sincroniza el monto de un gasto vinculado a una caja todavía abierta,
+ * actualizando a la vez `caja_movimientos.monto` — así el arqueo en vivo y
+ * el gasto nunca quedan desalineados. Toma el mismo candado `FOR UPDATE`
+ * sobre `caja_sesiones` que `registrar_movimiento_caja()`/`cerrar_caja()`,
+ * así no se cruza con un cierre en curso. Rechaza si la caja ya cerró (su
+ * corte ya quedó congelado — Fase 1) o si el gasto no está vinculado a
+ * ninguna caja. Quien llama ya validó que el usuario es administrador
+ * (`GastosController::formulario()`, acción `sincronizar_monto_caja`).
+ */
+function actualizar_monto_movimiento_caja(PDO $pdo, array $usuario, int $gastoId, float $nuevoMonto): void
+{
+    $propia = !$pdo->inTransaction();
+    if ($propia) $pdo->beginTransaction();
+    try {
+        $st = $pdo->prepare("SELECT caja_movimiento_id, negocio_id FROM gastos WHERE id = ?");
+        $st->execute([$gastoId]);
+        $base = $st->fetch();
+        if (!$base) {
+            throw new RuntimeException('El gasto indicado no existe.');
+        }
+        $movimientoId = $base['caja_movimiento_id'] !== null ? (int)$base['caja_movimiento_id'] : null;
+        if ($movimientoId === null) {
+            throw new RuntimeException('Este gasto no está vinculado a ninguna caja.');
+        }
+
+        $st = $pdo->prepare("SELECT caja_sesion_id FROM caja_movimientos WHERE id = ?");
+        $st->execute([$movimientoId]);
+        $sesionId = (int)$st->fetchColumn();
+
+        $st = $pdo->prepare("SELECT estado FROM caja_sesiones WHERE id = ? FOR UPDATE");
+        $st->execute([$sesionId]);
+        if ($st->fetchColumn() !== 'abierta') {
+            throw new RuntimeException(
+                'Esta caja ya está cerrada: no se puede modificar el monto de un gasto vinculado a ella.'
+            );
+        }
+
+        $st = $pdo->prepare("SELECT monto FROM gastos WHERE id = ? FOR UPDATE");
+        $st->execute([$gastoId]);
+        $montoAnterior = (float)$st->fetchColumn();
+
+        $pdo->prepare("UPDATE gastos SET monto = ? WHERE id = ?")->execute([$nuevoMonto, $gastoId]);
+        $pdo->prepare("UPDATE caja_movimientos SET monto = ? WHERE id = ?")->execute([$nuevoMonto, $movimientoId]);
+
+        require_once __DIR__ . '/auditoria.php';
+        \registrar_auditoria($pdo, $usuario, 'gastos', 'sincronizar_monto_gasto_caja', null,
+            'Modificó el monto de un gasto vinculado a caja (' . \clp($montoAnterior) . ' → ' . \clp($nuevoMonto) . ')',
+            \cambios_json(['monto' => $montoAnterior], ['monto' => $nuevoMonto], ['monto']),
+            'gasto', $gastoId, (int)$base['negocio_id']);
+
+        if ($propia) $pdo->commit();
+    } catch (\Throwable $e) {
+        if ($propia && $pdo->inTransaction()) $pdo->rollBack();
+        throw $e;
+    }
+}
+
+/**
+ * Anula un gasto vinculado a una caja todavía abierta: borra la fila de
+ * `gastos` (no tiene `uuid` propio, no hay riesgo de reintento) y marca —
+ * nunca borra — el `caja_movimiento` enlazado con `anulado_en = NOW()`
+ * (punto 13 del plan): así el efectivo que había restado del arqueo se
+ * revierte (`resumen_caja()`/`movimientos_caja()` ya excluyen
+ * `anulado_en IS NOT NULL`) y, si esa operación tenía `uuid`, un reintento
+ * tardío de su creación original queda bloqueado para siempre. Mismo
+ * candado y misma regla de caja cerrada que `actualizar_monto_movimiento_caja()`.
+ */
+function anular_gasto_caja(PDO $pdo, array $usuario, int $gastoId): void
+{
+    $propia = !$pdo->inTransaction();
+    if ($propia) $pdo->beginTransaction();
+    try {
+        $st = $pdo->prepare("SELECT caja_movimiento_id, negocio_id FROM gastos WHERE id = ?");
+        $st->execute([$gastoId]);
+        $base = $st->fetch();
+        if (!$base) {
+            throw new RuntimeException('El gasto indicado no existe.');
+        }
+        $movimientoId = $base['caja_movimiento_id'] !== null ? (int)$base['caja_movimiento_id'] : null;
+        if ($movimientoId === null) {
+            throw new RuntimeException('Este gasto no está vinculado a ninguna caja.');
+        }
+
+        $st = $pdo->prepare("SELECT caja_sesion_id FROM caja_movimientos WHERE id = ?");
+        $st->execute([$movimientoId]);
+        $sesionId = (int)$st->fetchColumn();
+
+        $st = $pdo->prepare("SELECT estado FROM caja_sesiones WHERE id = ? FOR UPDATE");
+        $st->execute([$sesionId]);
+        if ($st->fetchColumn() !== 'abierta') {
+            throw new RuntimeException(
+                'Esta caja ya está cerrada: no se puede eliminar un gasto vinculado a ella.'
+            );
+        }
+
+        $st = $pdo->prepare("SELECT monto, fecha FROM gastos WHERE id = ? FOR UPDATE");
+        $st->execute([$gastoId]);
+        $gasto = $st->fetch();
+
+        $pdo->prepare("DELETE FROM gastos WHERE id = ?")->execute([$gastoId]);
+        $pdo->prepare("UPDATE caja_movimientos SET anulado_en = NOW() WHERE id = ?")->execute([$movimientoId]);
+
+        require_once __DIR__ . '/auditoria.php';
+        \registrar_auditoria($pdo, $usuario, 'gastos', 'anular_gasto_caja', null,
+            'Anuló un gasto de ' . \clp((float)$gasto['monto']) . ' vinculado a caja, del ' . \fecha_dmy($gasto['fecha']),
+            null, 'gasto', $gastoId, (int)$base['negocio_id']);
+
+        if ($propia) $pdo->commit();
+    } catch (\Throwable $e) {
+        if ($propia && $pdo->inTransaction()) $pdo->rollBack();
+        throw $e;
+    }
+}
+
+/** Movimientos de efectivo del turno (no anulados), del más nuevo al más viejo. */
 function movimientos_caja(PDO $pdo, int $sesionId): array
 {
     $st = $pdo->prepare(
         "SELECT m.*, u.nombre AS usuario
            FROM caja_movimientos m
            LEFT JOIN usuarios u ON u.id = m.usuario_id
-          WHERE m.caja_sesion_id = ?
+          WHERE m.caja_sesion_id = ? AND m.anulado_en IS NULL
           ORDER BY m.id DESC"
     );
     $st->execute([$sesionId]);
@@ -262,10 +544,10 @@ function resumen_caja(PDO $pdo, int $sesionId): array
         if (isset($mapa[$f['medio']])) $r[$mapa[$f['medio']]] = (float)$f['m'];
     }
 
-    // Entradas y salidas de efectivo.
+    // Entradas y salidas de efectivo (nunca las anuladas).
     $st = $pdo->prepare(
         "SELECT tipo, COALESCE(SUM(monto),0) m FROM caja_movimientos
-          WHERE caja_sesion_id = ? GROUP BY tipo"
+          WHERE caja_sesion_id = ? AND anulado_en IS NULL GROUP BY tipo"
     );
     $st->execute([$sesionId]);
     foreach ($st->fetchAll() as $f) {

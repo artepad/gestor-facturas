@@ -83,38 +83,52 @@ require_once dirname(__DIR__, 3) . '/lib/ui.php';
           })();
         </script>
 
-        <div class="resumen"><?= count($cortes) ?> corte(s)</div>
+        <h2 class="panel-titulo"><?= count($cortes) ?> corte<?= count($cortes) === 1 ? '' : 's' ?></h2>
 
-        <!-- Tabla de cortes: el contenido principal, siempre visible -->
-        <div class="tabla-wrap tabla-cortes">
-            <table>
-                <thead><tr>
-                    <th>Cierre</th>
-                    <?php if (!$mismoNegocio): ?><th>Negocio</th><?php endif; ?>
-                    <th>Caja</th><th class="col-cajero">Cajero</th>
-                    <th class="col-num col-ventas">Ventas</th><th class="col-num">Efectivo</th>
-                    <th class="col-num">Tarjeta</th><th class="col-num">Salidas</th>
-                </tr></thead>
-                <tbody>
-                <?php if (!$cortes): ?>
-                    <tr><td class="vacio" colspan="<?= $mismoNegocio ? 7 : 8 ?>">No hay cortes en el período seleccionado.<br>
-                        El corte se genera solo al cerrar la caja en el POS.</td></tr>
-                <?php else: foreach ($cortes as $c): ?>
-                    <tr class="fila-click" onclick="location.href='corte.php?id=<?= (int)$c['id'] ?>'">
-                        <td class="nowrap col-cierre">
-                            <span class="f-fecha"><?= e(date('d-m-Y', strtotime($c['cerrado_en']))) ?></span><span class="f-hora"><?= e(date('H:i', strtotime($c['cerrado_en']))) ?></span>
-                        </td>
-                        <?php if (!$mismoNegocio): ?><td><?= e($c['negocio']) ?></td><?php endif; ?>
-                        <td><?= e($c['caja'] ?: '—') ?></td>
-                        <td class="col-cajero"><?= e($c['cajero'] ?: '—') ?></td>
-                        <td class="col-num col-ventas"><?= clp($c['ventas_totales']) ?></td>
-                        <td class="col-num col-efectivo"><?= clp($c['ventas_efectivo']) ?></td>
-                        <td class="col-num col-tarjeta"><?= clp($c['ventas_tarjeta']) ?></td>
-                        <td class="col-num col-salidas"><?= clp($c['salidas_caja']) ?></td>
-                    </tr>
-                <?php endforeach; endif; ?>
-                </tbody>
-            </table>
-        </div>
+        <?php if (!$cortes): ?>
+            <p class="vacio">No hay cortes en el período seleccionado.<br>
+                El corte se genera solo al cerrar la caja en el POS.</p>
+        <?php else: ?>
+            <div class="tabla-wrap tabla-cortes">
+                    <table>
+                        <thead><tr>
+                            <th>Cierre</th>
+                            <?php if (!$mismoNegocio): ?><th>Negocio</th><?php endif; ?>
+                            <th>Caja</th><th class="col-cajero">Cajero</th>
+                            <th class="col-num col-ventas">Ventas</th><th class="col-num">Efectivo</th>
+                            <th class="col-num">Tarjeta</th><th class="col-num">Salidas</th>
+                            <th></th>
+                        </tr></thead>
+                        <tbody>
+                        <?php foreach ($cortes as $c): ?>
+                            <tr>
+                                <td class="hist-fecha">
+                                    <span class="hf-dia"><?= e(date('d-m-Y', strtotime($c['cerrado_en']))) ?></span>
+                                    <span class="hf-hora"><?= e(date('H:i', strtotime($c['cerrado_en']))) ?></span>
+                                </td>
+                                <?php if (!$mismoNegocio): ?>
+                                    <td><?= chip_negocio((int)$c['negocio_id'], $c['negocio'], false) ?></td>
+                                <?php endif; ?>
+                                <td><?= e($c['caja'] ?: '—') ?></td>
+                                <td class="col-cajero">
+                                    <?php if ($c['cajero']): ?>
+                                        <?= chip_usuario($c['cajero'], color_por_id((int)$c['cajero_id'])) ?>
+                                    <?php else: ?><span class="texto-tenue">—</span><?php endif; ?>
+                                </td>
+                                <td class="col-num col-ventas"><?= clp($c['ventas_totales']) ?></td>
+                                <td class="col-num col-efectivo"><?= clp($c['ventas_efectivo']) ?></td>
+                                <td class="col-num col-tarjeta"><?= clp($c['ventas_tarjeta']) ?></td>
+                                <td class="col-num col-salidas"><?= clp($c['salidas_caja']) ?></td>
+                                <td>
+                                    <a class="btn-ver-corte" href="corte.php?id=<?= (int)$c['id'] ?>">
+                                        <?= icono('documento') ?> Ver
+                                    </a>
+                                </td>
+                            </tr>
+                        <?php endforeach; ?>
+                        </tbody>
+                    </table>
+                </div>
+        <?php endif; ?>
     </div>
     <?php pie_dashboard(); ?>

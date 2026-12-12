@@ -9,8 +9,11 @@ require_once dirname(__DIR__, 3) . '/lib/ui.php';
 ?>
 <?php cabecera_dashboard($usuario, 'configuracion', 'Información del sistema · Configuración'); ?>
     <div class="contenido">
-        <div class="cab-acciones">
-            <h2>Información del sistema</h2>
+        <div class="cab-modulo modulo-rojo">
+            <div class="cab-modulo-tit">
+                <span class="modulo-badge"><?= icono('documento') ?></span>
+                <h2>Información del sistema</h2>
+            </div>
             <a class="btn gris" href="configuracion.php">Volver</a>
         </div>
         <p class="saludo-sub">Datos reales del estado actual del sistema, obtenidos automáticamente.</p>

@@ -13,8 +13,11 @@ require_once dirname(__DIR__, 3) . '/lib/permisos.php'; // roles_disponibles(), 
         <?php if ($modoFormulario):
             $e = $editar ?: ['id'=>0,'email'=>'','nombre'=>'','rol'=>'vendedor','negocios_ids'=>[],'color'=>$colorSugerido]; ?>
         <div class="form-pagina form-pagina-ancha">
-            <div class="cab-acciones">
-                <h2><?= $e['id'] ? 'Editar usuario' : 'Crear usuario' ?></h2>
+            <div class="cab-modulo modulo-morado">
+                <div class="cab-modulo-tit">
+                    <span class="modulo-badge"><?= icono('usuarios') ?></span>
+                    <h2><?= $e['id'] ? 'Editar usuario' : 'Crear usuario' ?></h2>
+                </div>
                 <a class="btn gris" href="usuarios.php">Volver</a>
             </div>
             <?php if ($error): ?><div class="error"><?= e($error) ?></div><?php endif; ?>
@@ -96,9 +99,14 @@ require_once dirname(__DIR__, 3) . '/lib/permisos.php'; // roles_disponibles(), 
             </div>
         </div>
         <?php else: ?>
-        <div class="cab-acciones">
-            <h2>Usuarios</h2>
-            <a class="btn" href="usuarios.php?editar=0">+ Crear usuario</a>
+        <div class="cab-modulo modulo-morado">
+            <div class="cab-modulo-tit">
+                <span class="modulo-badge"><?= icono('usuarios') ?></span>
+                <h2>Usuarios</h2>
+            </div>
+            <a class="btn-pastilla btn-pastilla-morado" href="usuarios.php?editar=0">
+                <?= icono('usuarios') ?> Crear usuario
+            </a>
         </div>
         <?php if ($error): ?><div class="error"><?= e($error) ?></div><?php endif; ?>
         <?php if ($exito): ?><div class="mensaje-exito"><?= e($exito) ?></div><?php endif; ?>

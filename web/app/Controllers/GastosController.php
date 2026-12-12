@@ -5,6 +5,7 @@ namespace App\Controllers;
 
 use App\Core\Request;
 use App\Core\View;
+use App\Models\CajaSesion;
 use App\Models\Gasto;
 
 /**
@@ -105,6 +106,7 @@ final class GastosController extends BaseController
         ];
 
         $montoOriginal = null; // monto crudo del gasto, antes de formatearlo para el <input>
+        $cajaInfo = null;      // caja/turno de origen (null = gasto manual, ver lib/pos.php::caja_de_gasto())
         if ($id) {
             $gasto = Gasto::porId($id);
             if (!$gasto || !\puede_ver_negocio($usuario, (int)$gasto['negocio_id'])) {
@@ -112,81 +114,141 @@ final class GastosController extends BaseController
             }
             $montoOriginal = (float)$gasto['monto'];
             $gasto['monto'] = number_format((float)$gasto['monto'], 0, ',', '.');
+            if ($gasto['caja_movimiento_id']) {
+                $cajaInfo = CajaSesion::cajaDeGasto($id);
+            }
         }
+        $cajaAbierta = $cajaInfo !== null && $cajaInfo['estado'] === 'abierta';
 
         $error = '';
-        $aviso = Request::get('guardado') === '1' ? 'Gasto registrado correctamente.' : '';
+        $aviso = Request::get('guardado') === '1' ? 'Gasto registrado correctamente.'
+            : (Request::get('actualizado') === '1' ? 'Monto actualizado correctamente.' : '');
         if (Request::metodo() === 'POST') {
             $this->verificarCsrf($id ? 'gasto_form.php?id=' . $id : 'gasto_form.php');
             $accion = Request::post('accion') ?: 'guardar';
 
-            if ($accion === 'eliminar' && $id && $puedeGestionar) {
-                Gasto::eliminar($id);
-                require_once dirname(__DIR__, 2) . '/lib/auditoria.php';
-                \registrar_auditoria(\App\Core\Database::pdo(), $usuario, 'gastos', 'eliminar_gasto', null,
-                    'Eliminó el gasto de ' . \clp($montoOriginal) . ' en ' . $nombreCategoria((int)$gasto['categoria_id'])
-                        . ' del ' . \fecha_dmy($gasto['fecha']),
-                    null, 'gasto', $id, (int)$gasto['negocio_id']);
-                \redirigir('gastos.php');
-            }
+            // Un gasto vinculado a caja exige confirmación explícita además
+            // del confirm() nativo del botón — un segundo paso real, no solo
+            // un clic — para "sincronizar_monto_caja" y para "eliminar"
+            // cuando el gasto viene de caja (ver formulario.php).
+            $confirmoCaja = Request::post('confirmar_caja') === '1';
 
-            $datos = [
-                'negocio_id'   => Request::entero('negocio_id'),
-                'categoria_id' => Request::entero('categoria_id'),
-                'fecha'        => Request::post('fecha'),
-                'monto'        => \parsear_monto(Request::post('monto')),
-                'descripcion'  => Request::post('descripcion'),
-            ];
-            $catValida = in_array($datos['categoria_id'], array_map(fn($c) => (int)$c['id'], $categorias), true);
-
-            if (!in_array($datos['negocio_id'], $idsVisibles, true)) {
-                $error = 'Selecciona un negocio válido.';
-            } elseif (!$catValida) {
-                $error = 'Selecciona una categoría válida.';
-            } elseif (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $datos['fecha'])) {
-                $error = 'La fecha no es válida.';
-            } elseif ($datos['monto'] === null || $datos['monto'] <= 0) {
-                $error = 'Ingresa un monto válido mayor a 0.';
-            } else {
-                $datos['descripcion'] = $datos['descripcion'] !== '' ? $datos['descripcion'] : null;
-                require_once dirname(__DIR__, 2) . '/lib/auditoria.php';
-                if ($id && $puedeGestionar) {
-                    $antesFmt = [
-                        'categoria'    => $nombreCategoria((int)$gasto['categoria_id']),
-                        'fecha'        => $gasto['fecha'],
-                        'descripcion'  => $gasto['descripcion'],
-                    ];
-                    $despuesFmt = [
-                        'categoria'    => $nombreCategoria($datos['categoria_id']),
-                        'fecha'        => $datos['fecha'],
-                        'descripcion'  => $datos['descripcion'],
-                    ];
-                    $detalle = \cambios_json($antesFmt, $despuesFmt, ['categoria', 'fecha', 'descripcion']);
-                    $descAud = 'Editó el gasto en ' . $despuesFmt['categoria'];
-                    if (abs($montoOriginal - $datos['monto']) > 0.001) {
-                        $descAud .= ' (' . \clp($montoOriginal) . ' → ' . \clp($datos['monto']) . ')';
-                    }
-                    Gasto::actualizar($id, $datos);
-                    \registrar_auditoria(\App\Core\Database::pdo(), $usuario, 'gastos', 'editar_gasto', null,
-                        $descAud, $detalle, 'gasto', $id, (int)$gasto['negocio_id']);
-                    \redirigir('gastos.php');
+            if ($accion === 'sincronizar_monto_caja' && $id && $puedeGestionar) {
+                $nuevoMonto = \parsear_monto(Request::post('nuevo_monto'));
+                if (!$cajaInfo) {
+                    $error = 'Este gasto no está vinculado a ninguna caja.';
+                } elseif (!$cajaAbierta) {
+                    $error = 'Esta caja ya está cerrada: no se puede modificar su monto.';
+                } elseif (!$confirmoCaja) {
+                    $error = 'Debes confirmar que entiendes que esto también cambia el efectivo de la caja abierta.';
+                } elseif ($nuevoMonto === null || $nuevoMonto <= 0) {
+                    $error = 'Ingresa un monto válido mayor a 0.';
                 } else {
-                    $nuevoId = Gasto::crear($datos, (int)$usuario['id']);
-                    \registrar_auditoria(\App\Core\Database::pdo(), $usuario, 'gastos', 'crear_gasto', null,
-                        'Registró un gasto de ' . \clp($datos['monto']) . ' en ' . $nombreCategoria($datos['categoria_id']),
-                        null, 'gasto', $nuevoId, $datos['negocio_id']);
-                    \redirigir($puedeGestionar ? 'gastos.php' : 'gasto_form.php?guardado=1');
+                    try {
+                        CajaSesion::actualizarMontoMovimiento($usuario, $id, $nuevoMonto);
+                        \redirigir('gasto_form.php?id=' . $id . '&actualizado=1');
+                    } catch (\RuntimeException $e) {
+                        $error = $e->getMessage();
+                    }
                 }
             }
-            $gasto = array_merge($gasto, $datos);
-            $gasto['monto'] = Request::post('monto');
+
+            if ($accion === 'eliminar' && $id && $puedeGestionar) {
+                if ($cajaInfo) {
+                    if (!$cajaAbierta) {
+                        $error = 'Esta caja ya está cerrada: no se puede eliminar un gasto vinculado a ella.';
+                    } elseif (!$confirmoCaja) {
+                        $error = 'Debes confirmar que entiendes que esto también revierte el efectivo de la caja abierta.';
+                    } else {
+                        try {
+                            CajaSesion::anularGastoCaja($usuario, $id);
+                            \redirigir('gastos.php');
+                        } catch (\RuntimeException $e) {
+                            $error = $e->getMessage();
+                        }
+                    }
+                } else {
+                    Gasto::eliminar($id);
+                    require_once dirname(__DIR__, 2) . '/lib/auditoria.php';
+                    \registrar_auditoria(\App\Core\Database::pdo(), $usuario, 'gastos', 'eliminar_gasto', null,
+                        'Eliminó el gasto de ' . \clp($montoOriginal) . ' en ' . $nombreCategoria((int)$gasto['categoria_id'])
+                            . ' del ' . \fecha_dmy($gasto['fecha']),
+                        null, 'gasto', $id, (int)$gasto['negocio_id']);
+                    \redirigir('gastos.php');
+                }
+            }
+
+            if ($error === '' && $accion === 'guardar') {
+                $datos = [
+                    'negocio_id'   => Request::entero('negocio_id'),
+                    'categoria_id' => Request::entero('categoria_id'),
+                    // Un gasto vinculado a caja tampoco cambia de fecha por acá:
+                    // "Gastos del mes" filtra por gastos.fecha pero "Ventas del
+                    // mes" filtra por cortes.cerrado_en (Home::ventasPorNegocio) —
+                    // si la fecha del gasto se corriera de mes, el balance de un
+                    // período quedaría con el gasto pero sin la venta/turno que
+                    // lo originó (y el otro período al revés), sin que nadie se
+                    // diera cuenta. La fecha de un gasto de caja es siempre la
+                    // del turno que lo generó.
+                    'fecha'        => ($id && $cajaInfo) ? $gasto['fecha'] : Request::post('fecha'),
+                    // Un gasto vinculado a caja nunca cambia de monto por acá
+                    // (ni con caja abierta ni cerrada): ese cambio solo puede
+                    // venir de "sincronizar_monto_caja" arriba — así ninguna
+                    // acción vieja de edición puede saltarse esa restricción.
+                    'monto'        => ($id && $cajaInfo) ? $montoOriginal : \parsear_monto(Request::post('monto')),
+                    'descripcion'  => Request::post('descripcion'),
+                ];
+                $catValida = in_array($datos['categoria_id'], array_map(fn($c) => (int)$c['id'], $categorias), true);
+
+                if (!in_array($datos['negocio_id'], $idsVisibles, true)) {
+                    $error = 'Selecciona un negocio válido.';
+                } elseif (!$catValida) {
+                    $error = 'Selecciona una categoría válida.';
+                } elseif (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $datos['fecha'])) {
+                    $error = 'La fecha no es válida.';
+                } elseif ($datos['monto'] === null || $datos['monto'] <= 0) {
+                    $error = 'Ingresa un monto válido mayor a 0.';
+                } else {
+                    $datos['descripcion'] = $datos['descripcion'] !== '' ? $datos['descripcion'] : null;
+                    require_once dirname(__DIR__, 2) . '/lib/auditoria.php';
+                    if ($id && $puedeGestionar) {
+                        $antesFmt = [
+                            'categoria'    => $nombreCategoria((int)$gasto['categoria_id']),
+                            'fecha'        => $gasto['fecha'],
+                            'descripcion'  => $gasto['descripcion'],
+                        ];
+                        $despuesFmt = [
+                            'categoria'    => $nombreCategoria($datos['categoria_id']),
+                            'fecha'        => $datos['fecha'],
+                            'descripcion'  => $datos['descripcion'],
+                        ];
+                        $detalle = \cambios_json($antesFmt, $despuesFmt, ['categoria', 'fecha', 'descripcion']);
+                        $descAud = 'Editó el gasto en ' . $despuesFmt['categoria'];
+                        if (abs($montoOriginal - $datos['monto']) > 0.001) {
+                            $descAud .= ' (' . \clp($montoOriginal) . ' → ' . \clp($datos['monto']) . ')';
+                        }
+                        Gasto::actualizar($id, $datos);
+                        \registrar_auditoria(\App\Core\Database::pdo(), $usuario, 'gastos', 'editar_gasto', null,
+                            $descAud, $detalle, 'gasto', $id, (int)$gasto['negocio_id']);
+                        \redirigir('gastos.php');
+                    } else {
+                        $nuevoId = Gasto::crear($datos, (int)$usuario['id']);
+                        \registrar_auditoria(\App\Core\Database::pdo(), $usuario, 'gastos', 'crear_gasto', null,
+                            'Registró un gasto de ' . \clp($datos['monto']) . ' en ' . $nombreCategoria($datos['categoria_id']),
+                            null, 'gasto', $nuevoId, $datos['negocio_id']);
+                        \redirigir($puedeGestionar ? 'gastos.php' : 'gasto_form.php?guardado=1');
+                    }
+                }
+                $gasto = array_merge($gasto, $datos);
+                $gasto['monto'] = ($id && $cajaInfo) ? number_format($montoOriginal, 0, ',', '.') : Request::post('monto');
+            }
         }
 
         $titulo = $id ? 'Editar gasto' : 'Nuevo gasto';
 
         View::render('gastos/formulario', compact(
             'usuario', 'negocios', 'id', 'gasto', 'categorias', 'error', 'aviso', 'titulo',
-            'puedeGestionar', 'volverA'
+            'puedeGestionar', 'volverA', 'cajaInfo', 'cajaAbierta'
         ));
     }
 
@@ -205,7 +267,13 @@ final class GastosController extends BaseController
             foreach (Gasto::categorias(false) as $c) { if ((int)$c['id'] === $cid) $actual = $c; }
             require_once dirname(__DIR__, 2) . '/lib/auditoria.php';
 
-            if ($accion === 'crear' || $accion === 'renombrar') {
+            if ($accion === 'renombrar' && $actual && Gasto::esCategoriaSistema($actual)) {
+                $error = 'La categoría "Gastos de caja" es del sistema y no se puede renombrar.';
+            } elseif ($accion === 'toggle' && $actual && Gasto::esCategoriaSistema($actual)) {
+                $error = 'La categoría "Gastos de caja" es del sistema y no se puede desactivar.';
+            } elseif ($accion === 'eliminar' && $actual && Gasto::esCategoriaSistema($actual)) {
+                $error = 'La categoría "Gastos de caja" es del sistema y no se puede eliminar.';
+            } elseif ($accion === 'crear' || $accion === 'renombrar') {
                 if ($nombre === '') {
                     $error = 'El nombre de la categoría es obligatorio.';
                 } else {

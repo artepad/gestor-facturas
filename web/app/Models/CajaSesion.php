@@ -63,16 +63,38 @@ final class CajaSesion
         return \abrir_caja(Database::pdo(), $usuario, $negocioId, $caja, $fondo, $tipo);
     }
 
-    public static function registrarMovimiento(array $usuario, int $sesionId, string $tipo, float $monto, string $motivo): void
+    public static function registrarMovimiento(array $usuario, int $sesionId, string $tipo, float $monto, string $motivo,
+                                                ?string $uuid = null, ?array $gastoDatos = null): array
     {
         self::cargar();
-        \registrar_movimiento_caja(Database::pdo(), $usuario, $sesionId, $tipo, $monto, $motivo);
+        return \registrar_movimiento_caja(Database::pdo(), $usuario, $sesionId, $tipo, $monto, $motivo, $uuid, $gastoDatos);
     }
 
     public static function movimientos(int $sesionId): array
     {
         self::cargar();
         return \movimientos_caja(Database::pdo(), $sesionId);
+    }
+
+    /** Caja/turno de origen de un gasto (null si es un gasto manual). */
+    public static function cajaDeGasto(int $gastoId): ?array
+    {
+        self::cargar();
+        return \caja_de_gasto(Database::pdo(), $gastoId);
+    }
+
+    /** Sincroniza monto de un gasto vinculado a caja abierta (y el movimiento). */
+    public static function actualizarMontoMovimiento(array $usuario, int $gastoId, float $nuevoMonto): void
+    {
+        self::cargar();
+        \actualizar_monto_movimiento_caja(Database::pdo(), $usuario, $gastoId, $nuevoMonto);
+    }
+
+    /** Anula un gasto vinculado a caja abierta (borra el gasto, anula el movimiento). */
+    public static function anularGastoCaja(array $usuario, int $gastoId): void
+    {
+        self::cargar();
+        \anular_gasto_caja(Database::pdo(), $usuario, $gastoId);
     }
 
     public static function ticketsEnEspera(int $sesionId): int

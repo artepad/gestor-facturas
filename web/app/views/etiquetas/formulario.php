@@ -11,7 +11,7 @@ require_once dirname(__DIR__, 3) . '/lib/ui.php';
 ?>
 <?php cabecera_dashboard($usuario, 'herramientas', 'Gestor de Etiquetas'); ?>
     <div class="contenido">
-        <div class="cab-acciones">
+        <div class="cab-acciones herr-cab">
             <h2>Gestor de Etiquetas</h2>
             <a class="btn gris" href="herramientas.php">Volver</a>
         </div>
@@ -47,7 +47,7 @@ require_once dirname(__DIR__, 3) . '/lib/ui.php';
             </div>
 
             <div class="form-acciones et-acciones form-acciones-centro">
-                <button class="btn turquesa" type="submit">Generar etiquetas</button>
+                <button class="btn" type="submit">Generar etiquetas</button>
                 <button class="btn gris" type="button" id="etMayus">Mayúsculas</button>
                 <button class="btn gris" type="reset">Limpiar</button>
             </div>

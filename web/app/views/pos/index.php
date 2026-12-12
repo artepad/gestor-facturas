@@ -349,6 +349,21 @@ $rutaWeb = dirname(__DIR__, 3);
         <span class="campo-peso-signo">$</span>
         <input type="text" id="movMonto" inputmode="numeric" autocomplete="off">
     </div>
+    <?php if ($puedeGasto): ?>
+    <div id="movTipoSalida" hidden>
+        <p class="mov-tipo-titulo">Tipo de salida</p>
+        <label class="mov-opcion-radio">
+            <input type="radio" name="movTipoSalida" id="movOpGasto" value="gasto" checked>
+            <span class="mov-opcion-radio-tit">Gasto del negocio</span>
+            <span class="mov-opcion-radio-desc">Descuenta dinero y registra el gasto.</span>
+        </label>
+        <label class="mov-opcion-radio">
+            <input type="radio" name="movTipoSalida" id="movOpRetiro" value="retiro">
+            <span class="mov-opcion-radio-tit">Retiro de efectivo</span>
+            <span class="mov-opcion-radio-desc">Solo descuenta dinero de caja.</span>
+        </label>
+    </div>
+    <?php endif; ?>
     <label for="movMotivo" id="movMotivoLbl">Motivo *</label>
     <input type="text" id="movMotivo" autocomplete="off">
     <div class="pos-modal-err" id="movErr" hidden></div>
@@ -2326,8 +2341,11 @@ $('pendEtiqueta').addEventListener('keydown', function (e) {
 
 // ---------- Entrada / salida de efectivo ----------
 var movTipo = 'salida';
+var movEsGasto = false;
+var movUuid = null;   // generado una sola vez por envío (abrirMov), reutilizado en cada reintento
 function abrirMov(tipo) {
     movTipo = tipo;
+    movUuid = uuid4();
     $('movTitulo').textContent = (tipo === 'entrada' ? 'Entrada de efectivo' : 'Salida de efectivo');
     $('movMotivoLbl').textContent = (tipo === 'salida' ? 'Motivo *' : 'Motivo (opcional)');
     $('modalMov').classList.toggle('mov-entrada', tipo === 'entrada');
@@ -2335,12 +2353,40 @@ function abrirMov(tipo) {
     $('btnMovOk').classList.toggle('verde', tipo === 'entrada');
     $('btnMovOk').classList.toggle('rojo', tipo !== 'entrada');
     $('movMonto').value = ''; $('movMotivo').value = ''; $('movErr').hidden = true;
+    if ($('movTipoSalida')) {
+        $('movTipoSalida').hidden = (tipo !== 'salida');
+        // "Gasto del negocio" por defecto: es la opción más usada.
+        $('movOpGasto').checked = true;
+        seleccionarMovOpcion('gasto');
+    }
     abrirModal('modalMov', 'movMonto');
 }
+// "Gasto del negocio" (crea un gasto vinculado, con categoría asignada sola
+// en el servidor — ver Gasto::categoriaGastosDeCaja()) vs. "Retiro de
+// efectivo" (de siempre) — solo aparece en una salida, y solo si el usuario
+// tiene permiso para registrar gastos (PosController::index()).
+function seleccionarMovOpcion(op) {
+    movEsGasto = (op === 'gasto');
+}
+if ($('movOpRetiro')) {
+    $('movOpRetiro').addEventListener('change', function () { seleccionarMovOpcion('retiro'); });
+    $('movOpGasto').addEventListener('change', function () { seleccionarMovOpcion('gasto'); });
+}
 function guardarMov() {
-    api('movimiento', { tipo: movTipo, monto: $('movMonto').value, motivo: $('movMotivo').value })
+    if (movTipo === 'salida' && !$('movMotivo').value.trim()) {
+        $('movErr').textContent = 'Escribe el motivo de la salida.';
+        $('movErr').hidden = false;
+        return;
+    }
+    $('btnMovOk').disabled = true;
+    var payload = { uuid: movUuid, tipo: movTipo, monto: $('movMonto').value, motivo: $('movMotivo').value };
+    if (movEsGasto) {
+        payload.es_gasto = true;
+    }
+    api('movimiento', payload)
         .then(function (j) { cerrarModal(); toast(j.mensaje); })
-        .catch(function (e) { $('movErr').textContent = e.message; $('movErr').hidden = false; });
+        .catch(function (e) { $('movErr').textContent = e.message; $('movErr').hidden = false; })
+        .then(function () { $('btnMovOk').disabled = false; });
 }
 $('btnMovOk').addEventListener('click', guardarMov);
 $('movMonto').addEventListener('input', function () { formatearCampoMonto($('movMonto')); });

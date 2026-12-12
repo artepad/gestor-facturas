@@ -34,18 +34,23 @@ final class NegociosController extends BaseController
         require_once dirname(__DIR__, 2) . '/lib/ui.php'; // icono()
 
         $id = Request::entero('id');
+        $colorSugerido = Negocio::colorSugerido();
         $negocio = [
             'nombre' => '', 'rut' => '', 'telefono' => '',
-            'direccion' => '', 'correo' => '', 'activo' => 1,
+            'direccion' => '', 'correo' => '', 'activo' => 1, 'color' => $colorSugerido,
         ];
         if ($id) {
             $negocio = Negocio::porId($id);
             if (!$negocio) \redirigir('negocios.php');
+            if (!$negocio['color']) $negocio['color'] = $colorSugerido;
         }
 
         $error = '';
         if (Request::metodo() === 'POST') {
             $this->verificarCsrf($id ? 'negocio_form.php?id=' . $id : 'negocio_form.php');
+
+            $color = Request::post('color');
+            if (!in_array($color, Negocio::PALETA, true)) $color = $colorSugerido;
 
             $datos = [
                 'nombre' => Request::post('nombre'),
@@ -54,6 +59,7 @@ final class NegociosController extends BaseController
                 'direccion' => Request::post('direccion'),
                 'correo' => Request::post('correo'),
                 'activo' => isset($_POST['activo']) ? 1 : 0,
+                'color' => $color,
             ];
             if ($datos['nombre'] === '') {
                 $error = 'El nombre del negocio es obligatorio.';
@@ -61,7 +67,7 @@ final class NegociosController extends BaseController
             } else {
                 require_once dirname(__DIR__, 2) . '/lib/auditoria.php';
                 if ($id) {
-                    $detalle = \cambios_json($negocio, $datos, ['nombre', 'rut', 'telefono', 'direccion', 'correo', 'activo']);
+                    $detalle = \cambios_json($negocio, $datos, ['nombre', 'rut', 'telefono', 'direccion', 'correo', 'activo', 'color']);
                     $cambios = $detalle ? array_keys(json_decode($detalle, true)) : [];
                     if ($cambios === ['activo']) {
                         $accionAud = $datos['activo'] ? 'activar_negocio' : 'desactivar_negocio';

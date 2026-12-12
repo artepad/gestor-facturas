@@ -7,6 +7,7 @@ use App\Core\Request;
 use App\Core\Session;
 use App\Models\Aviso;
 use App\Models\CajaSesion;
+use App\Models\Gasto;
 use App\Models\Promocion;
 use App\Models\Usuario;
 use App\Models\Venta;
@@ -378,11 +379,42 @@ final class PosApiController
                 if ($tipo === 'salida' && $motivo === '') {
                     \responder_json(['error' => 'Escribe el motivo de la salida.'], 400);
                 }
-                CajaSesion::registrarMovimiento($usuario, (int)$sesion['id'], $tipo, $monto, $motivo);
-                \registrar_auditoria(\App\Core\Database::pdo(), $usuario, 'ventas', 'movimiento_caja', null,
-                    ucfirst($tipo) . ' de efectivo por ' . \clp($monto) . ($motivo !== '' ? " ($motivo)" : ''),
-                    null, 'caja_sesion', (int)$sesion['id'], $negocioId);
-                \responder_json(['ok' => true, 'mensaje' => ucfirst($tipo) . ' registrada: ' . \clp($monto)]);
+                // Integración Salidas de Caja <-> Gastos, Fase 2 (2026-12-11):
+                // el uuid es obligatorio desde esta acción (lo genera el
+                // navegador una sola vez por envío y lo reutiliza en cada
+                // reintento, ver guardarMov() en pos/index.php) — protege
+                // contra doble clic, reintento de red y solicitudes
+                // simultáneas para CUALQUIER movimiento, no solo los gastos.
+                $uuid = trim((string)($datos['uuid'] ?? ''));
+                if ($uuid === '') {
+                    \responder_json(['error' => 'Falta el identificador de la operación.'], 400);
+                }
+
+                $gastoDatos = null;
+                if ($tipo === 'salida' && !empty($datos['es_gasto'])) {
+                    // Mismo permiso que ya existía para registrar un gasto
+                    // (gastos_registrar, vendedor) o el completo (gastos,
+                    // admin) — nadie gana un permiso nuevo acá.
+                    if (!\puede($usuario, 'gastos') && !\puede($usuario, 'gastos_registrar')) {
+                        \responder_json(['error' => 'Sin permiso para registrar gastos.'], 403);
+                    }
+                    // Ya no se elige categoría desde la caja (rediseño del
+                    // modal, 2026-12-11): toda salida marcada "Gasto del
+                    // negocio" cae siempre en "Gastos de caja" — el admin la
+                    // reclasifica después desde el módulo Gastos si corresponde.
+                    $gastoDatos = ['categoria_id' => Gasto::categoriaGastosDeCaja()];
+                }
+
+                $r = CajaSesion::registrarMovimiento($usuario, (int)$sesion['id'], $tipo, $monto, $motivo, $uuid, $gastoDatos);
+                // La auditoría de este movimiento (con o sin gasto vinculado)
+                // ya la escribe registrar_movimiento_caja() dentro de su
+                // propia transacción (Fase 1) — no se duplica acá, y un
+                // reintento (uuid repetido) tampoco vuelve a auditar.
+                \responder_json([
+                    'ok' => true,
+                    'mensaje' => ucfirst($tipo) . ' registrada: ' . \clp($monto)
+                        . ($r['gasto_id'] !== null ? ' (gasto del negocio)' : ''),
+                ]);
             }
 
             \responder_json(['error' => 'Acción desconocida.'], 400);

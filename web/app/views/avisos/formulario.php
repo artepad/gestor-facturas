@@ -21,8 +21,11 @@ if (!$horasExistentes) $horasExistentes = [''];
 
     <div class="contenido">
         <div class="form-pagina form-pagina-ancha">
-            <div class="cab-acciones">
-                <h2><?= e($titulo) ?></h2>
+            <div class="cab-modulo modulo-verde">
+                <div class="cab-modulo-tit">
+                    <span class="modulo-badge"><?= icono('avisos') ?></span>
+                    <h2><?= e($titulo) ?></h2>
+                </div>
                 <a class="btn gris" href="avisos.php">Volver</a>
             </div>
 

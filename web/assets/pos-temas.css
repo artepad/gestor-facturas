@@ -331,6 +331,11 @@ body[data-tema="oscuro"] .mov-entrada .mov-icono { background: var(--pos-verde-b
 body[data-tema="oscuro"] .mov-salida h2 { color: var(--pos-rojo); }
 body[data-tema="oscuro"] .mov-salida .mov-icono { background: var(--pos-rojo-bg); color: var(--pos-rojo); }
 body[data-tema="oscuro"] .campo-peso-signo { background: var(--pos-surface-2); color: var(--pos-texto-sec); border-right-color: var(--pos-borde); }
+body[data-tema="oscuro"] .mov-tipo-titulo { color: var(--pos-texto-sec); }
+body[data-tema="oscuro"] .mov-opcion-radio { border-color: var(--pos-borde); }
+body[data-tema="oscuro"] .mov-opcion-radio-tit { color: var(--pos-texto); }
+body[data-tema="oscuro"] .mov-opcion-radio-desc { color: var(--pos-texto-sec); }
+body[data-tema="oscuro"] .mov-opcion-radio:has(input:checked) { border-color: var(--pos-rojo); background: var(--pos-rojo-bg); }
 
 /* ---------- Cobrar (todas las formas de pago) ---------- */
 body[data-tema="oscuro"] .cobrar-total { color: var(--pos-azul); }
@@ -571,6 +576,11 @@ body[data-tema="alta_visibilidad"] .campo-peso-signo { font-size: 16px; }
    para el chip del $ en Entrada/Salida de efectivo (ver .campo-peso en
    estilo.css) — tapaba los primeros dígitos del monto. Se repone acá. */
 body[data-tema="alta_visibilidad"] .campo-peso input[type=text] { padding-left: 46px; }
+body[data-tema="alta_visibilidad"] .mov-tipo-titulo { font-size: 13px; }
+body[data-tema="alta_visibilidad"] .mov-opcion-radio { padding: 11px 13px; }
+body[data-tema="alta_visibilidad"] .mov-opcion-radio input[type=radio] { width: 20px; height: 20px; }
+body[data-tema="alta_visibilidad"] .mov-opcion-radio-tit { font-size: 15px; }
+body[data-tema="alta_visibilidad"] .mov-opcion-radio-desc { font-size: 13px; }
 
 /* ---------- Cobrar (todas las formas de pago) ---------- */
 body[data-tema="alta_visibilidad"] .cobrar-total { font-size: 46px; }

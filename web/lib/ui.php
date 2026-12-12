@@ -232,8 +232,8 @@ function cabecera_dashboard(array $usuario, string $activo = 'facturas', string 
               <div class="subnav">
                 <?php if (puede($usuario, 'negocios')): ?><?= $sub('negocios', 'Negocios', 'negocios.php', 'negocios') ?><?php endif; ?>
                 <?php if (puede($usuario, 'usuarios')): ?><?= $sub('usuarios', 'Usuarios', 'usuarios.php', 'usuarios') ?><?php endif; ?>
-                <?php if (puede($usuario, 'configuracion')): ?><?= $sub('configuracion', 'Configuración', 'configuracion.php', 'configuracion') ?><?php endif; ?>
                 <?php if (puede($usuario, 'avisos')): ?><?= $sub('avisos', 'Avisos', 'avisos.php', 'avisos') ?><?php endif; ?>
+                <?php if (puede($usuario, 'configuracion')): ?><?= $sub('configuracion', 'Configuración', 'configuracion.php', 'configuracion') ?><?php endif; ?>
               </div>
             </div>
           <?php endif; ?>
@@ -462,14 +462,43 @@ function chip_usuario(string $nombre, ?string $color, ?string $titulo = null): s
 }
 
 /**
- * "Chip" para la columna Negocio de Auditoría (ver Configuración ->
- * Auditoría): mismo lenguaje visual que chip_usuario() (color sobre fondo
- * suave del mismo color), pero el color se calcula de forma determinística
- * a partir del id del negocio (misma paleta de App\Models\Usuario::PALETA,
- * reusada tal cual) en vez de asignarse y guardarse como el de un usuario --
- * así el mismo negocio siempre pinta igual, sin tabla propia de colores.
- * "Global" y "Sin especificar" usan colores fijos, distintos de cualquier
- * negocio real, para que sean reconocibles de un vistazo.
+ * Color determinístico a partir de un id cualquiera (misma paleta de
+ * App\Models\Usuario::PALETA), para pintar siempre igual algo que no tiene
+ * una columna propia de color en la base de datos (ej. un negocio en
+ * chip_negocio(), o un cajero sin usuario_id vinculado).
+ */
+function color_por_id(int $id): string
+{
+    $paleta = \App\Models\Usuario::PALETA;
+    return $paleta[$id % count($paleta)];
+}
+
+/**
+ * Colores propios de cada negocio (App\Models\Negocio::PALETA, elegidos desde
+ * negocio_form.php), cacheados en memoria para no repetir la consulta en cada
+ * llamada a chip_negocio() dentro del mismo request.
+ */
+function colores_negocio(): array
+{
+    static $colores = null;
+    if ($colores === null) {
+        $colores = array_column(
+            \App\Core\Database::todos('SELECT id, color FROM negocios'),
+            'color', 'id'
+        );
+    }
+    return $colores;
+}
+
+/**
+ * "Chip" para la columna Negocio de Auditoría/Gastos/Facturas/Ingresos/etc.:
+ * mismo lenguaje visual que chip_usuario() (color sobre fondo suave del mismo
+ * color). Usa el color propio del negocio si ya se configuró uno (ver
+ * negocio_form.php); si no, cae en color_por_id() (determinístico a partir
+ * del id, mismo criterio de siempre) -- así un negocio sin color elegido
+ * todavía sigue pintando igual que antes de esta función existir. "Global" y
+ * "Sin especificar" usan colores fijos, distintos de cualquier negocio real,
+ * para que sean reconocibles de un vistazo.
  */
 function chip_negocio(?int $negocioId, ?string $nombreNegocio, bool $global): string
 {
@@ -479,8 +508,7 @@ function chip_negocio(?int $negocioId, ?string $nombreNegocio, bool $global): st
     if ($negocioId === null || !$nombreNegocio) {
         return '<span class="chip-usuario" style="color:#6b7280;background:#e5e7eb">Sin especificar</span>';
     }
-    $paleta = \App\Models\Usuario::PALETA;
-    $color = $paleta[$negocioId % count($paleta)];
+    $color = colores_negocio()[$negocioId] ?? null ?: color_por_id($negocioId);
     $fondo = color_mas_claro($color);
     return '<span class="chip-usuario" style="color:' . h($color) . ';background:' . h($fondo) . '">'
          . h($nombreNegocio) . '</span>';

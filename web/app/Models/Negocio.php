@@ -15,6 +15,29 @@ use PDO;
  */
 final class Negocio
 {
+    /**
+     * Paleta de 8 colores seleccionables para identificar un negocio en las
+     * tablas del sistema (ver negocio_form.php y lib/ui.php::chip_negocio()).
+     * Elegidos a mano para distinguirse bien entre sí.
+     */
+    public const PALETA = [
+        '#e67e22', '#3498db', '#2ecc71', '#8e44ad',
+        '#c0392b', '#d4ac0d', '#e84393', '#16a085',
+    ];
+
+    /** El primer color de la paleta que ningún negocio activo esté usando todavía (o el primero, si ya se repiten todos). */
+    public static function colorSugerido(): string
+    {
+        $usados = array_column(
+            Database::todos('SELECT color FROM negocios WHERE color IS NOT NULL'),
+            'color'
+        );
+        foreach (self::PALETA as $color) {
+            if (!in_array($color, $usados, true)) return $color;
+        }
+        return self::PALETA[0];
+    }
+
     // ---- Listado y perfil (negocios.php, negocio_form.php) ----
 
     public static function listadoConConteos(): array
@@ -62,9 +85,9 @@ final class Negocio
     {
         $slug = self::generarSlug($d['nombre']);
         Database::consultar(
-            "INSERT INTO negocios (slug, nombre, rut, telefono, direccion, correo, activo)
-             VALUES (?,?,?,?,?,?,?)",
-            [$slug, $d['nombre'], $d['rut'], $d['telefono'], $d['direccion'], $d['correo'], $d['activo']]
+            "INSERT INTO negocios (slug, nombre, rut, telefono, direccion, correo, activo, color)
+             VALUES (?,?,?,?,?,?,?,?)",
+            [$slug, $d['nombre'], $d['rut'], $d['telefono'], $d['direccion'], $d['correo'], $d['activo'], $d['color']]
         );
         return (int)Database::pdo()->lastInsertId();
     }
@@ -72,8 +95,8 @@ final class Negocio
     public static function actualizar(int $id, array $d): void
     {
         Database::consultar(
-            "UPDATE negocios SET nombre=?, rut=?, telefono=?, direccion=?, correo=?, activo=? WHERE id=?",
-            [$d['nombre'], $d['rut'], $d['telefono'], $d['direccion'], $d['correo'], $d['activo'], $id]
+            "UPDATE negocios SET nombre=?, rut=?, telefono=?, direccion=?, correo=?, activo=?, color=? WHERE id=?",
+            [$d['nombre'], $d['rut'], $d['telefono'], $d['direccion'], $d['correo'], $d['activo'], $d['color'], $id]
         );
     }
 

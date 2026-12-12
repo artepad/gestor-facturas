@@ -8,10 +8,12 @@ require_once dirname(__DIR__, 3) . '/lib/ui.php';
 ?>
 <?php cabecera_dashboard($usuario, 'herramientas', 'Herramientas'); ?>
     <div class="contenido">
-        <div class="cab-acciones">
-            <h2>Herramientas</h2>
+        <div class="cab-modulo modulo-azul">
+            <div class="cab-modulo-tit">
+                <span class="modulo-badge"><?= icono('herramientas') ?></span>
+                <h2>Herramientas</h2>
+            </div>
         </div>
-        <p class="saludo-sub">Utilidades para el día a día del negocio.</p>
 
         <div class="herramientas-grid">
             <a class="herramienta-card" href="herramienta_catalogo.php">

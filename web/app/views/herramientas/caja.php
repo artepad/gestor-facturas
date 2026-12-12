@@ -11,7 +11,7 @@ require_once dirname(__DIR__, 3) . '/lib/ui.php';
 ?>
 <?php cabecera_dashboard($usuario, 'herramientas', 'Contador de Caja'); ?>
     <div class="contenido">
-        <div class="cab-acciones">
+        <div class="cab-acciones herr-cab">
             <h2>Contador de Caja</h2>
             <a class="btn gris" href="herramientas.php">Volver</a>
         </div>

@@ -493,6 +493,14 @@ tr:hover td { background: #eef5ff; }
 .herramienta-card .h-badge { margin-top: 6px; align-self: flex-start; font-size: 11px;
   color: var(--texto-sec); background: #eef1f4; padding: 3px 10px; border-radius: 10px; }
 
+/* ===== Módulo Herramientas — identidad visual compartida (2026-12-11) =====
+   Línea distintiva azul bajo el título, igual criterio que .cab-modulo en
+   otros módulos pero aplicada como modificador sobre el .cab-acciones ya
+   existente (sin tocar su marcado ni su uso en el resto del sitio): la
+   comparten Contador de Caja, Gestor de Etiquetas, Etiquetas de Ofertas y
+   Consultar Catálogo, para que las cuatro se sientan parte del mismo lugar. */
+.herr-cab { padding-bottom: 14px; border-bottom: 3px solid var(--azul); margin-bottom: 20px; }
+
 /* Contador de caja: secciones billetes/monedas y total */
 .caja-cols { display: grid; gap: 16px; align-items: start;
   grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); }
@@ -527,9 +535,11 @@ tr:hover td { background: #eef5ff; }
    familia de Productos (.modulo-turquesa) — aplicado moderado: cabecera,
    buscador, numeración y foco de los campos. */
 .et-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px 28px; }
-.et-fila { display: flex; align-items: center; gap: 10px; }
+.et-fila { display: flex; align-items: center; gap: 10px; padding: 3px 5px;
+  border-radius: 6px; transition: background .15s ease; }
+.et-fila:hover { background: #f8fafb; }
 .et-n { width: 24px; height: 24px; flex-shrink: 0; display: flex; align-items: center;
-  justify-content: center; border-radius: 50%; background: #0d9488; color: #fff;
+  justify-content: center; border-radius: 50%; background: var(--azul); color: #fff;
   font-size: 11.5px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .et-fila .et-nombre { flex: 1; min-width: 0; height: 40px; padding: 0 12px;
   border: 1px solid var(--borde); border-radius: 8px; font: inherit; }
@@ -537,14 +547,15 @@ tr:hover td { background: #eef5ff; }
 .et-precio-wrap .et-peso { color: var(--texto-sec); }
 .et-fila .et-precio { width: 92px; height: 40px; padding: 0 10px; border: 1px solid var(--borde);
   border-radius: 8px; font: inherit; text-align: right; }
-.et-fila input:focus { outline: none; border-color: #0d9488; box-shadow: 0 0 0 3px rgba(13,148,136,.12); }
+.et-fila input:focus { outline: none; border-color: var(--azul); box-shadow: 0 0 0 3px rgba(21,101,192,.12); }
 .et-fila-nueva input { background: #fffbe6; transition: background .9s ease; }
 .et-acciones { margin-top: 4px; }
 
 /* Constructor de etiquetas de oferta */
 .oferta-tipos { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
 .tipo-btn { font: inherit; font-weight: 600; font-size: 13.5px; cursor: pointer;
-  background: #fff; border: 1px solid var(--borde); border-radius: 8px; padding: 9px 16px; }
+  background: #fff; border: 1px solid var(--borde); border-radius: 6px; padding: 9px 18px;
+  transition: background .15s ease, border-color .15s ease, color .15s ease; }
 .tipo-btn.t-normal { color: #e74c3c; }
 .tipo-btn.t-percentage { color: #d68910; }
 .tipo-btn.t-quantity { color: #8e44ad; }
@@ -698,16 +709,16 @@ tr:hover td { background: #eef5ff; }
 .conflicto-extra { margin-top: 8px; }
 
 /* Buscador del Gestor de Etiquetas */
-.et-panel { display: flex; flex-direction: column; gap: 16px; border-top: 4px solid #0d9488; }
+.et-panel { display: flex; flex-direction: column; gap: 16px; border-top: 4px solid var(--azul); }
 .et-buscar-fila { display: flex; gap: 12px; align-items: center; }
 .et-hint { margin: 0; font-size: 13px; color: var(--texto-sec); }
 .et-buscar { position: relative; flex: 1; display: flex; align-items: center; }
 .et-buscar-ic { position: absolute; left: 14px; top: 50%; transform: translateY(-50%);
-  color: #0d9488; display: flex; pointer-events: none; }
+  color: var(--azul); display: flex; pointer-events: none; }
 .et-buscar-ic .ic { width: 18px; height: 18px; }
-.et-buscar input { width: 100%; height: 46px; padding: 0 14px 0 42px; border: 1.5px solid #bfe6e2;
+.et-buscar input { width: 100%; height: 46px; padding: 0 14px 0 42px; border: 1.5px solid #bcd6ef;
   border-radius: 10px; font: inherit; font-size: 16px; }   /* 16px evita el zoom de iOS */
-.et-buscar input:focus { outline: none; border-color: #0d9488; box-shadow: 0 0 0 3px rgba(13,148,136,.12); }
+.et-buscar input:focus { outline: none; border-color: var(--azul); box-shadow: 0 0 0 3px rgba(21,101,192,.12); }
 .et-resultados { position: absolute; top: calc(100% + 4px); left: 0; right: 0; z-index: 30;
   background: #fff; border: 1px solid var(--borde); border-radius: 8px; box-shadow: 0 6px 20px rgba(0,0,0,.12);
   max-height: 320px; overflow-y: auto; }
@@ -731,9 +742,9 @@ tr:hover td { background: #eef5ff; }
 .cat-buscar { display: flex; gap: 10px; }
 .cb-input { position: relative; flex: 1; min-width: 0; }
 .cb-input .cat-buscar-ic { position: absolute; left: 14px; top: 50%; transform: translateY(-50%);
-  color: var(--texto-tenue); display: flex; pointer-events: none; }
+  color: var(--azul); display: flex; pointer-events: none; }
 .cb-input .cat-buscar-ic .ic { width: 20px; height: 20px; }
-.cb-input input { width: 100%; height: 48px; padding: 0 14px 0 44px; border: 1px solid var(--borde);
+.cb-input input { width: 100%; height: 48px; padding: 0 14px 0 44px; border: 1.5px solid #bcd6ef;
   border-radius: 10px; font-size: 16px; }   /* 16px evita el zoom de iOS al enfocar */
 .cb-input input:focus { outline: none; border-color: var(--azul); box-shadow: 0 0 0 3px rgba(21,101,192,.12); }
 .cat-escanear { flex: 0 0 auto; height: 48px; display: inline-flex; align-items: center; justify-content: center;
@@ -752,11 +763,12 @@ tr:hover td { background: #eef5ff; }
 /* Resultados */
 .cat-resultados { margin-top: 16px; }
 .cat-vacio { display: flex; flex-direction: column; align-items: center; gap: 12px;
-  color: var(--texto-sec); font-size: 14px; text-align: center; padding: 44px 16px; }
+  color: var(--texto-sec); font-size: 14px; text-align: center; padding: 44px 16px;
+  background: #fafbfc; border: 1px dashed var(--borde); border-radius: 12px; }
 .cat-vacio p { margin: 0; }
 .cat-vacio-ic { display: flex; color: var(--borde); }
 .cat-vacio-ic .ic { width: 40px; height: 40px; }
-.cat-noenc { color: var(--rojo); }
+.cat-noenc { color: var(--rojo); border-color: #f1b0b7; }
 .cat-noenc .cat-vacio-ic { color: #f1b0b7; }
 
 .cat-cards { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); }
@@ -1345,23 +1357,16 @@ details.bloque > p, details.bloque > pre { padding: 0 18px 14px; }
   .cat-fila { grid-template-columns: 100px 1fr auto; gap: 8px; }
   .cat-nombre { font-size: 12.5px; }
 }
-/* Tabla de cortes (2026-11-14): mismo acento azul del módulo Ingresos que
-   ya usan .ingresos-stats/.valor-azul, identidad del corte en negrita y
-   Ventas (la cifra principal) en negrita + azul, igual criterio que el
-   Total/Monto de las demás tablas del sistema. */
+/* Tabla de cortes (2026-12-10, unificada con el estilo de Auditoría; ajuste
+   visual 2026-12-10b: ya no vive dentro del panel blanco de filtros -ese
+   contenedor se sacó en la vista-, con la línea azul del módulo bajo el
+   encabezado -mismo acento que .tabla-movimientos-caja- y los montos en
+   negro -solo Ventas en negrita, para darle protagonismo-). */
+.tabla-movimientos-caja thead tr,
 .tabla-cortes thead tr { border-bottom: 3px solid var(--azul); }
-.tabla-movimientos-caja thead tr { border-bottom: 3px solid var(--azul); }
-.tabla-cortes td.col-cierre, .tabla-cortes td.col-cajero { font-weight: 600; }
-.tabla-cortes td.col-ventas { font-weight: 700; color: var(--azul); }
-.tabla-cortes td.col-efectivo { color: var(--verde-ok); }
-.tabla-cortes td.col-tarjeta { color: #8a5a00; }
-.tabla-cortes td.col-salidas { color: var(--rojo); }
-/* Tabla de cortes: en escritorio fecha y hora en una línea */
-.tabla-cortes .f-hora { margin-left: 5px; }
+.tabla-cortes td.col-ventas { font-weight: 700; }
 @media (max-width: 600px) {
   .tabla-cortes .col-cajero { display: none; }            /* ocultar Cajero en móvil */
-  .tabla-cortes .f-hora { display: block; margin-left: 0;  /* hora debajo de la fecha */
-    font-size: 12px; color: var(--texto-sec); }
 }
 .stat-comp .texto-tenue { font-weight: 400; }
 /* Columnas numéricas alineadas a la derecha (montos) */
@@ -1721,6 +1726,19 @@ th.col-num { text-align: right; }
 .pos-modal-mov label:first-of-type { margin-top: 2px; }
 .pos-modal-mov .pos-modal-btns { margin-top: 20px; gap: 12px; }
 .pos-modal-mov .pos-modal-btns .btn { flex: 1 1 0; max-width: 150px; }
+
+/* Integración Salidas de Caja <-> Gastos (2026-12-11, rediseño a radios
+   verticales): "Retiro de efectivo" vs. "Gasto del negocio", solo en una
+   salida, con una descripción corta bajo cada opción. */
+.mov-tipo-titulo { font-size: 12px; font-weight: 600; color: var(--texto-sec);
+  text-transform: uppercase; letter-spacing: .3px; margin: 10px 0 6px; }
+.mov-opcion-radio { display: grid; grid-template-columns: auto 1fr; column-gap: 9px;
+  padding: 8px 10px; border: 1px solid var(--borde); border-radius: 8px;
+  margin-bottom: 6px; cursor: pointer; }
+.mov-opcion-radio input[type=radio] { grid-row: 1 / 3; align-self: start; margin-top: 2px; accent-color: var(--rojo); }
+.mov-opcion-radio-tit { font-size: 13.5px; font-weight: 600; color: var(--texto); }
+.mov-opcion-radio-desc { grid-column: 2; font-size: 12px; color: var(--texto-sec); }
+.mov-opcion-radio:has(input:checked) { border-color: var(--rojo); background: #fbe7e9; }
 
 /* Campo Monto de Entrada/salida: el outline por defecto del navegador no
    sigue el radio del $ (queda un filo cuadrado superpuesto al chip
@@ -2664,8 +2682,20 @@ a.stat-card:hover { box-shadow: 0 4px 14px rgba(0,0,0,.09); transform: translate
 
 /* Tabla del listado de Gastos (2026-11-14), mismo patrón que Facturas/Fiados */
 .tabla-gastos thead tr { border-bottom: 3px solid var(--rojo); }
-.tabla-gastos td:nth-child(2) { font-weight: 600; }
-.tabla-gastos td.monto-col { font-weight: 700; }
+.tabla-gastos td:nth-child(3) { font-weight: 600; }
+.tabla-gastos td.monto-col { font-weight: 700; color: var(--texto); }
+
+/* Directorio de Proveedores: nombre en negrita, mismo criterio que Facturas/Gastos */
+.tabla-proveedores td:nth-child(1) { font-weight: 600; }
+.tabla-proveedores td:nth-child(1) .texto-tenue { font-weight: 400; }
+
+/* Origen de un gasto (Integración Salidas de Caja <-> Gastos, 2026-12-11):
+   Caja = vino de una salida de efectivo del POS; Manual = registrado a mano.
+   Mismos tonos ya probados en .btn-ver-corte (azul) y .h-badge (gris). */
+.badge-origen { display: inline-block; font-size: 11.5px; font-weight: 600;
+  padding: 2px 9px; border-radius: 10px; }
+.badge-origen.b-caja { background: #eaf3fb; color: var(--azul); }
+.badge-origen.b-manual { background: #eef1f4; color: var(--texto-sec); }
 
 .panel-agregar-factura { border: 1px solid #f0cda0; background: #fffaf3; }
 .panel-agregar-cab { display: flex; justify-content: space-between; align-items: flex-start; }

@@ -27,3 +27,6 @@ web/documentos/respaldos/*
 # Servidor web: fotos subidas por los usuarios (Frutas y Verduras, etc.)
 web/uploads/precios_fv/*
 !web/uploads/precios_fv/.gitkeep
+
+# Respaldos de la base de datos local tomados antes de pruebas/migraciones
+_respaldos_sesion/

@@ -60,10 +60,11 @@ require_once dirname(__DIR__, 3) . '/lib/ui.php';
                 <tbody>
                 <?php if (!$categorias): ?>
                     <tr><td class="vacio" colspan="4">No hay categorías. Crea la primera arriba.</td></tr>
-                <?php else: foreach ($categorias as $c): $cid = (int)$c['id']; $n = $usos[$cid] ?? 0; ?>
+                <?php else: foreach ($categorias as $c): $cid = (int)$c['id']; $n = $usos[$cid] ?? 0;
+                    $esSistema = \App\Models\Gasto::esCategoriaSistema($c); ?>
                     <tr>
                         <td>
-                            <?php if ($editId === $cid): ?>
+                            <?php if ($editId === $cid && !$esSistema): ?>
                             <form method="post" class="inline-form" style="gap:6px">
                                 <?= campo_csrf() ?>
                                 <input type="hidden" name="accion" value="renombrar">
@@ -74,6 +75,7 @@ require_once dirname(__DIR__, 3) . '/lib/ui.php';
                             </form>
                             <?php else: ?>
                                 <?= e($c['nombre']) ?>
+                                <?php if ($esSistema): ?><span class="badge-inactivo" title="Categoría del sistema: la usa el POS para las salidas de caja marcadas como gasto">Sistema</span><?php endif; ?>
                             <?php endif; ?>
                         </td>
                         <td class="col-ocultar-movil"><?= $n ?></td>
@@ -83,6 +85,11 @@ require_once dirname(__DIR__, 3) . '/lib/ui.php';
                         </td>
                         <td class="col-accion">
                             <span class="acciones-fila">
+                                <?php if ($esSistema): ?>
+                                <span class="btn-icono deshabilitado" title="Categoría del sistema: no se puede renombrar"><?= icono('lapiz') ?></span>
+                                <span class="btn-icono deshabilitado" title="Categoría del sistema: no se puede desactivar"><?= icono('activar') ?></span>
+                                <span class="btn-icono deshabilitado" title="Categoría del sistema: no se puede eliminar"><?= icono('basurero') ?></span>
+                                <?php else: ?>
                                 <a class="btn-icono" title="Renombrar" aria-label="Renombrar"
                                    href="categorias_gasto.php?editar=<?= $cid ?>"><?= icono('lapiz') ?></a>
                                 <form method="post" class="inline-form">
@@ -103,6 +110,7 @@ require_once dirname(__DIR__, 3) . '/lib/ui.php';
                                 <?php else: ?>
                                 <span class="btn-icono deshabilitado"
                                       title="Tiene gastos asociados; desactívala en vez de borrarla"><?= icono('basurero') ?></span>
+                                <?php endif; ?>
                                 <?php endif; ?>
                             </span>
                         </td>

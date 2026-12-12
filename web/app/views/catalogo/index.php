@@ -12,7 +12,7 @@ require_once dirname(__DIR__, 3) . '/lib/ui.php';
 ?>
 <?php cabecera_dashboard($usuario, 'herramientas', 'Consultar Catálogo'); ?>
     <div class="contenido">
-        <div class="cab-acciones">
+        <div class="cab-acciones herr-cab">
             <h2>Consultar Catálogo</h2>
             <a class="btn gris" href="herramientas.php">Volver</a>
         </div>

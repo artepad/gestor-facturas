@@ -219,12 +219,12 @@ function url_pagina_factura(int $n): string
                     <tr>
                         <th class="nowrap">Fecha</th>
                         <th>Proveedor</th>
-                        <th>N° Factura</th>
-                        <th class="total">Total</th>
+                        <th class="col-centro">Factura</th>
+                        <th class="total col-centro">Total</th>
                         <th class="col-ocultar-movil">Razón Social</th>
                         <?php if (count($negocios) > 1): ?><th class="col-ocultar-movil">Negocio</th><?php endif; ?>
-                        <th class="celda-estado">Estado</th>
-                        <th class="col-ocultar-movil">PDF</th>
+                        <th class="celda-estado col-centro">Estado</th>
+                        <th class="col-ocultar-movil col-centro">PDF</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -233,19 +233,22 @@ function url_pagina_factura(int $n): string
                 <?php else: foreach ($facturas as $f):
                     [$color, $txtEstado] = estado_factura($f); ?>
                     <tr class="fila-click" onclick="location.href='factura.php?id=<?= (int)$f['id'] ?>'">
-                        <td class="nowrap"><?= e(fecha_dmy($f['fecha'])) ?></td>
+                        <td class="nowrap hist-fecha">
+                            <span class="hf-dia"><?= e(fecha_dmy($f['fecha'])) ?></span>
+                            <?php if ($f['creada_en']): ?><span class="hf-hora"><?= e(date('H:i', strtotime($f['creada_en']))) ?></span><?php endif; ?>
+                        </td>
                         <td><?= e($f['proveedor']) ?></td>
-                        <td><?= e($f['numero_factura'] ?? '') ?></td>
-                        <td class="total"><?= clp($f['total']) ?></td>
+                        <td class="col-centro"><?= e($f['numero_factura'] ?? '') ?></td>
+                        <td class="total col-centro"><?= clp($f['total']) ?></td>
                         <td class="col-ocultar-movil"><?= e($f['razon_social'] ?? '') ?></td>
                         <?php if (count($negocios) > 1): ?>
-                            <td class="col-ocultar-movil"><?= e($f['negocio_nombre']) ?></td>
+                            <td class="col-ocultar-movil"><?= chip_negocio((int)$f['negocio_id'], $f['negocio_nombre'], false) ?></td>
                         <?php endif; ?>
-                        <td class="celda-estado"><span class="estado"><span class="punto <?= $color ?>"></span><span class="estado-txt"><?= $txtEstado ?></span></span></td>
-                        <td class="col-ocultar-movil">
+                        <td class="celda-estado col-centro"><span class="estado"><span class="punto <?= $color ?>"></span><span class="estado-txt"><?= $txtEstado ?></span></span></td>
+                        <td class="col-ocultar-movil col-centro">
                             <?php if ($f['ruta_pdf']): ?>
-                                <a class="btn-icono" href="ver_pdf.php?id=<?= (int)$f['id'] ?>" target="_blank"
-                                   title="Ver PDF" aria-label="Ver PDF" onclick="event.stopPropagation()"><?= icono('documento') ?></a>
+                                <a class="btn-ver-corte" href="ver_pdf.php?id=<?= (int)$f['id'] ?>" target="_blank"
+                                   onclick="event.stopPropagation()"><?= icono('documento') ?> Ver</a>
                             <?php else: ?>
                                 <span style="color:#aaa">—</span>
                             <?php endif; ?>

@@ -62,41 +62,39 @@ $filtrosActivos = $q !== '' || $estado !== '';
         </script>
 
         <!-- ================= Directorio ================= -->
-        <div class="panel">
-            <h2 class="panel-titulo">Directorio (<?= count($proveedores) ?>)</h2>
-            <?php if (!$proveedores): ?>
-                <p class="vacio">Ningún proveedor coincide con la búsqueda.</p>
-            <?php else: ?>
-                <div class="tabla-wrap">
-                    <table>
-                        <thead><tr>
-                            <th>Nombre</th><th>Alcance</th><th>Contacto</th>
-                            <th class="col-num">Productos</th><th class="col-num">Representantes</th>
-                            <th>Estado</th><th></th>
-                        </tr></thead>
-                        <tbody>
-                        <?php foreach ($proveedores as $p): ?>
-                            <tr>
-                                <td><?= e($p['nombre']) ?><?= $p['rut'] ? ' <span class="texto-tenue">· ' . e($p['rut']) . '</span>' : '' ?></td>
-                                <td class="texto-tenue"><?= $p['negocio_id'] === null ? 'Los dos negocios' : e($p['negocio_nombre'] ?? '—') ?></td>
-                                <td class="texto-tenue">
-                                    <?= e($p['telefono'] ?: '—') ?>
-                                    <?= $p['correo'] ? '<br>' . e($p['correo']) : '' ?>
-                                </td>
-                                <td class="col-num"><?= (int)$p['total_productos'] ?></td>
-                                <td class="col-num"><?= (int)$p['total_representantes'] ?></td>
-                                <td>
-                                    <span class="mov-badge badge-estado <?= $p['activo'] ? 'mov-abono' : '' ?>">
-                                        <?= $p['activo'] ? 'Activo' : 'Inactivo' ?></span>
-                                </td>
-                                <td><a class="btn sm gris" href="proveedor.php?id=<?= (int)$p['id'] ?>">Ver</a></td>
-                            </tr>
-                        <?php endforeach; ?>
-                        </tbody>
-                    </table>
-                </div>
-            <?php endif; ?>
-        </div>
+        <h2 class="panel-titulo">Directorio (<?= count($proveedores) ?>)</h2>
+        <?php if (!$proveedores): ?>
+            <p class="vacio">Ningún proveedor coincide con la búsqueda.</p>
+        <?php else: ?>
+            <div class="tabla-wrap tabla-proveedores">
+                <table>
+                    <thead><tr>
+                        <th>Nombre</th><th>Alcance</th><th>Contacto</th>
+                        <th class="col-centro">Productos</th><th class="col-centro">Representantes</th>
+                        <th class="col-centro">Estado</th><th></th>
+                    </tr></thead>
+                    <tbody>
+                    <?php foreach ($proveedores as $p): ?>
+                        <tr>
+                            <td><?= e($p['nombre']) ?><?= $p['rut'] ? ' <span class="texto-tenue">· ' . e($p['rut']) . '</span>' : '' ?></td>
+                            <td><?= chip_negocio($p['negocio_id'] !== null ? (int)$p['negocio_id'] : null, $p['negocio_nombre'] ?? null, $p['negocio_id'] === null) ?></td>
+                            <td class="texto-tenue">
+                                <?= e($p['telefono'] ?: '—') ?>
+                                <?= $p['correo'] ? '<br>' . e($p['correo']) : '' ?>
+                            </td>
+                            <td class="col-centro"><?= (int)$p['total_productos'] ?></td>
+                            <td class="col-centro"><?= (int)$p['total_representantes'] ?></td>
+                            <td class="col-centro">
+                                <span class="mov-badge badge-estado <?= $p['activo'] ? 'mov-abono' : '' ?>">
+                                    <?= $p['activo'] ? 'Activo' : 'Inactivo' ?></span>
+                            </td>
+                            <td><a class="btn-ver-corte" href="proveedor.php?id=<?= (int)$p['id'] ?>"><?= icono('documento') ?> Ver</a></td>
+                        </tr>
+                    <?php endforeach; ?>
+                    </tbody>
+                </table>
+            </div>
+        <?php endif; ?>
 
         <!-- ================= Agregar proveedor ================= -->
         <div class="panel panel-filtros colapsado" id="panelNuevoProveedor">
