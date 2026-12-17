@@ -46,6 +46,40 @@ histórico.
 > patrón de Controlador/Modelo/Vista, y la sección «El Router (punto de
 > entrada único)» para cómo agregar o tocar una ruta.
 
+## Reglas de desarrollo obligatorias (2026-12-17, permanentes)
+
+Estas reglas rigen **todas las sesiones de trabajo futuras en `web/`**, no
+solo la que las escribió. La actualización de la documentación es **parte
+del desarrollo, no una tarea opcional ni posterior**: un cambio no está
+terminado hasta que su documentación también lo está.
+
+1. **Documentación siempre al día**: toda modificación importante de código,
+   base de datos o configuración incluye, en el mismo trabajo, la
+   actualización de la documentación correspondiente (`CLAUDE.md` y/o el
+   `docs/*.md` que aplique). No se deja para "después".
+2. **Base de datos**: cualquier tabla, columna o relación que se cree,
+   modifique o elimine queda documentada de inmediato — tanto en el detalle
+   de su módulo como en el inventario de «Modelo de datos» (la tabla de 55
+   tablas más abajo: si el conteo cambia, esa tabla se actualiza en el mismo
+   cambio, no se deja desincronizada otra vez).
+3. **Funcionalidad nueva**: se documenta su funcionamiento, estructura
+   (tablas/columnas que usa), permisos que requiere y de qué otras partes
+   del sistema depende (o qué depende de ella) — mismo nivel de detalle que
+   ya tienen los módulos existentes en este archivo.
+4. **Seguridad**: cualquier cambio en autenticación, permisos (`lib/permisos.php`)
+   o mecanismos de protección (CSRF, cifrado, auditoría, bloqueo de login,
+   etc.) se registra en `docs/SEGURIDAD.md` y, si corresponde, en la sección
+   «Roles y permisos» de este archivo.
+5. **Historial de cambios**: `docs/CAMBIOS.md` se mantiene al día — un hito
+   importante cerrado sin su línea ahí es un hito sin terminar.
+6. **Respaldo en GitHub**: al finalizar y validar una etapa de desarrollo, se
+   hace un commit descriptivo (y, cuando corresponda, un tag) — **siempre con
+   autorización previa del dueño**, nunca de forma automática.
+7. **Verificación antes de cerrar una etapa**: comprobar que la documentación
+   coincide con el estado real del código y la base de datos (ej. recontar
+   tablas, revisar que el árbol de archivos liste lo que realmente existe)
+   antes de darla por terminada — no asumir que sigue igual que la última vez.
+
 ## Contexto
 
 `admin.minimark.cl` es el **dashboard web** que centraliza las facturas de todos
