@@ -66,32 +66,31 @@
 // fichas de trabajadores, jornadas contractuales, turnos/reemplazos,
 // planilla, correcciones (aprobar/rechazar) y cierre mensual. Solo admin --
 // mismo criterio que 'avisos'/'configuracion': informacion laboral sensible.
-// 'mi_asistencia' (2026-12-12) = version acotada para CUALQUIER trabajador
-// (tenga o no acceso al POS): marcar su propia entrada/salida, consultar
-// solo sus propios registros/horas y solicitar correcciones -- nunca ver ni
-// tocar datos de otro trabajador. La marcacion en si queda ademas restringida
-// a un dispositivo autorizado del negocio (ver dispositivos_autorizados en
-// lib/esquema.sql); consultar lo propio NO exige ese dispositivo. Un usuario
-// con 'mi_asistencia' sin ninguna otra fila en PERMISOS (rol 'trabajador',
-// abajo) no puede ver ningun otro modulo -- mismo mecanismo que ya usa
-// 'representante'.
+// 'mi_asistencia' (2026-12-12) = version acotada para admin/vendedor: marcar
+// su propia entrada/salida, consultar solo sus propios registros/horas y
+// solicitar correcciones -- nunca ver ni tocar datos de otro trabajador. La
+// marcacion en si queda ademas restringida a un dispositivo autorizado del
+// negocio (ver dispositivos_autorizados en lib/esquema.sql); consultar lo
+// propio NO exige ese dispositivo.
+// NOTA (2026-12-17): existio un rol 'trabajador' (2026-12-12 a 2026-12-17)
+// pensado para personal de la casa SIN acceso al POS (ej. bodega/limpieza),
+// con unicamente 'mi_asistencia'. Se retiro por decision del dueño (no se
+// ajustaba a las necesidades reales de sus negocios) -- ver web/docs/CAMBIOS.md.
+// El modulo Asistencia en si no se tocó: sigue igual para admin/vendedor;
+// una "ficha de trabajador" (tabla trabajadores) siempre se arma sobre una
+// cuenta admin/vendedor que ya existe (Trabajador::usuariosElegibles()).
 const PERMISOS = [
     'admin'          => ['ventas', 'facturas', 'fiados', 'ingresos', 'gastos', 'productos', 'herramientas', 'negocios', 'usuarios', 'avisos', 'reposicion', 'configuracion', 'asistencia', 'mi_asistencia'],
     'vendedor'       => ['ventas', 'facturas', 'fiados', 'productos', 'herramientas', 'gastos_registrar', 'gastos_propios', 'reposicion', 'mi_asistencia'],
-    'trabajador'     => ['mi_asistencia'],
     'representante'  => ['portal_proveedor'],
 ];
 
 // Etiquetas legibles de los roles (orden = orden en los formularios).
-// 'representante' no esta aca a proposito (ver nota de PERMISOS arriba).
-// 'trabajador' (2026-12-12) SI esta aca a proposito, a diferencia de
-// 'representante': es personal de la casa (ej. bodega/limpieza) que necesita
-// marcar asistencia pero no vender -- se crea igual que cualquier otro desde
-// usuarios.php, por eso debe aparecer en el selector de roles.
+// 'representante' no esta aca a proposito (ver nota de PERMISOS arriba): es
+// externo y se crea desde Compras -> Proveedores, nunca desde usuarios.php.
 const ROLES = [
     'admin'      => 'Administrador',
     'vendedor'   => 'Vendedor',
-    'trabajador' => 'Trabajador',
 ];
 
 /** ¿El usuario (por su rol) tiene acceso al módulo dado? */

@@ -13,10 +13,16 @@ antes de tocar cualquier parte del módulo (`app/Models/Trabajador.php`,
 
 ## Decisiones de fondo (vigentes desde la Fase 1)
 
-- **`trabajador` es siempre una extensión 1 a 1 de un `usuario` ya existente**
-  (nunca una identidad paralela) — evita duplicar login/PIN/negocios
-  asignados. Un trabajador sin acceso al POS usa el rol `trabajador`
-  (`lib/permisos.php`), que solo tiene el módulo `mi_asistencia`.
+- **`trabajador` (la ficha, tabla `trabajadores`) es siempre una extensión
+  1 a 1 de un `usuario` ya existente** (nunca una identidad paralela) —
+  evita duplicar login/PIN/negocios asignados. Siempre sobre una cuenta con
+  rol `admin` o `vendedor` (`Trabajador::usuariosElegibles()`).
+  **Actualización 2026-12-17**: existió además un *rol* `trabajador`
+  (2026-12-12 a 2026-12-17, `lib/permisos.php`, solo el módulo
+  `mi_asistencia`) pensado para personal sin acceso al POS — se retiró por
+  decisión del dueño (ver `docs/CAMBIOS.md`). Hoy toda ficha de trabajador
+  se arma sobre una cuenta `admin`/`vendedor` que ya tiene acceso al POS; el
+  módulo Asistencia en sí no cambió para esos dos roles.
 - **El PIN para marcar es el mismo que ya usa la Caja** (`usuarios.pin_hash`)
   — decisión explícita del dueño, no existe un PIN paralelo.
 - **Tres tablas separadas, nunca fusionadas**: `jornadas_contractuales` (el

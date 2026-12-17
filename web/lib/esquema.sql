@@ -1076,10 +1076,13 @@ CREATE TABLE IF NOT EXISTS configuracion (
 -- periodico que no se construye aqui). Diseno completo discutido con el
 -- dueño antes de programar; resumen de las decisiones clave:
 --
--- * "trabajador" es SIEMPRE una extension 1 a 1 de un usuario ya existente
---   (nunca una identidad paralela) -- evita duplicar datos de login/PIN. El
---   caso "trabajador sin acceso al POS" se resuelve con el rol 'trabajador'
---   (lib/permisos.php), que solo tiene el modulo 'mi_asistencia'.
+-- * "trabajador" (la ficha, tabla de abajo) es SIEMPRE una extension 1 a 1
+--   de un usuario ya existente (nunca una identidad paralela) -- evita
+--   duplicar datos de login/PIN. Siempre sobre una cuenta con rol 'admin' o
+--   'vendedor' (lib/permisos.php) -- existio ademas un rol 'trabajador'
+--   (2026-12-12 a 2026-12-17, para personal sin acceso al POS) que se
+--   retiro por decision del dueño, ver web/docs/CAMBIOS.md. Ningun cambio
+--   de esquema por ese retiro: el rol nunca vivio en una columna/tabla.
 -- * El PIN es el MISMO que ya usa la caja (usuarios.pin_hash) -- decision
 --   explicita del dueño, no se crea un PIN paralelo.
 -- * "jornadas_trabajador" copia el patron ya probado de caja_sesiones

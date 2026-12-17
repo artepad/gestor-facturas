@@ -63,4 +63,20 @@ nueva cuando se cierre algo importante es más barato que reconstruirlo después
   figuraban ahí) y de la sección «Roles y permisos» (solo describía 2 de los
   4 roles reales). Nacen `docs/SEGURIDAD.md` (índice de mecanismos de
   seguridad) y este archivo. Primer respaldo etiquetado en git de esta
-  revisión de documentación.
+  revisión de documentación. Nace también la sección «Reglas de desarrollo
+  obligatorias» en `web/CLAUDE.md`: documentación/BD/seguridad al día,
+  `CAMBIOS.md` siempre actualizado y respaldo en GitHub solo con
+  autorización previa, para todas las sesiones futuras.
+- **2026-12-17 (mismo día)** — Se elimina por completo el **rol**
+  `trabajador` (decisión de negocio del dueño: no se ajustaba a las
+  necesidades reales de sus locales — no fue una falla técnica). Quitado de
+  `lib/permisos.php` (`PERMISOS`/`ROLES`), de `Trabajador::usuariosElegibles()`
+  y de los textos de ayuda de `trabajador_form.php`. **El módulo Asistencia
+  no se tocó**: sigue funcionando igual para `admin`/`vendedor` — toda
+  ficha de trabajador se arma sobre una de esas dos cuentas, que ya existe.
+  Ningún cambio de esquema (el rol nunca vivió en una columna/tabla — una
+  instalación limpia desde cero con `lib/esquema.sql` + `migrar.php` ya
+  queda correcta sin pasos extra). De paso, `UsuariosController::index()`
+  pasa de **degradar en silencio** un rol desconocido a `vendedor`, a
+  **rechazarlo** con un error claro — cambio de seguridad pedido junto con
+  la eliminación del rol, no específico de `trabajador`.

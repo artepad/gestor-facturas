@@ -36,8 +36,8 @@ final class UsuariosController extends BaseController
                 $email = Request::post('email');
                 $nombre = Request::post('nombre');
                 $clave = (string)($_POST['clave'] ?? ''); // nunca se trimea una clave
-                $rolPost = Request::post('rol');
-                $rol = array_key_exists($rolPost, \roles_disponibles()) ? $rolPost : 'vendedor';
+                $rol = Request::post('rol');
+                $rolValido = array_key_exists($rol, \roles_disponibles());
                 $negociosSel = array_map('intval', $_POST['negocios'] ?? []);
                 $colorPost = Request::post('color');
                 $color = preg_match('/^#[0-9a-fA-F]{6}$/', $colorPost) ? strtolower($colorPost) : Usuario::colorSugerido();
@@ -64,6 +64,11 @@ final class UsuariosController extends BaseController
 
                 if ($email === '') {
                     $error = 'El correo es obligatorio.';
+                } elseif (!$rolValido) {
+                    // Rechaza cualquier rol que no esté en ROLES (ej. un rol ya
+                    // retirado, o un POST armado a mano) — nunca lo degrada en
+                    // silencio a 'vendedor': quien manda datos inválidos se entera.
+                    $error = 'Rol inválido.';
                 } elseif ($uid && Usuario::rolDe($uid) === 'representante') {
                     // Defensa en profundidad (ver nota de Usuario::todosConNegocios()):
                     // aunque el formulario nunca ofrece este id, nada impide un POST

@@ -31,7 +31,7 @@ require_once dirname(__DIR__, 3) . '/lib/ui.php';
                     <?php if (!$usuariosElegibles): ?>
                         <p class="campo-ayuda">
                             No hay usuarios disponibles. Todos los usuarios activos ya tienen ficha de
-                            trabajador, o no existe ninguno con rol Administrador/Vendedor/Trabajador.
+                            trabajador, o no existe ninguno con rol Administrador/Vendedor.
                             Crea primero el usuario desde <a href="usuarios.php?editar=0">Usuarios</a>.
                         </p>
                     <?php else: ?>
@@ -45,8 +45,7 @@ require_once dirname(__DIR__, 3) . '/lib/ui.php';
                         </select>
                         <p class="campo-ayuda">
                             El trabajador reutiliza el login y el PIN que ese usuario ya tiene — no se crea
-                            una cuenta nueva aquí. Si necesitas una persona sin acceso al POS, créala primero
-                            en <a href="usuarios.php?editar=0">Usuarios</a> con el rol "Trabajador".
+                            una cuenta nueva aquí.
                         </p>
                     <?php endif; ?>
                 </div>

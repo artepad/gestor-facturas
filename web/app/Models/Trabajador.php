@@ -56,17 +56,18 @@ final class Trabajador
     }
 
     /**
-     * Usuarios que pueden convertirse en trabajador: activos, con un rol de
-     * personal de la casa (nunca 'representante' -- ese es externo), y que
-     * todavia no tengan ficha. $incluirUsuarioId se usa al editar, para que
-     * el propio usuario de esa ficha siga apareciendo en el selector aunque
-     * ya tenga una fila en trabajadores.
+     * Usuarios que pueden convertirse en trabajador: activos, con rol
+     * 'admin' o 'vendedor' (nunca 'representante' -- ese es externo; el rol
+     * 'trabajador' que existia hasta 2026-12-17 se retiro, ver
+     * web/docs/CAMBIOS.md), y que todavia no tengan ficha. $incluirUsuarioId
+     * se usa al editar, para que el propio usuario de esa ficha siga
+     * apareciendo en el selector aunque ya tenga una fila en trabajadores.
      */
     public static function usuariosElegibles(?int $incluirUsuarioId = null): array
     {
         return Database::todos(
             "SELECT id, nombre, email, rol FROM usuarios
-             WHERE activo = 1 AND rol IN ('admin','vendedor','trabajador')
+             WHERE activo = 1 AND rol IN ('admin','vendedor')
                AND (id NOT IN (SELECT usuario_id FROM trabajadores) OR id = ?)
              ORDER BY nombre",
             [$incluirUsuarioId ?: 0]

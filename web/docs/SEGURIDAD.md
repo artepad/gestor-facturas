@@ -36,11 +36,15 @@ este documento y después, si corresponde, el detalle técnico en `CLAUDE.md`.
 
 ## 2. Autorización (RBAC)
 
-- Matriz `PERMISOS` en `lib/permisos.php`, **4 roles**: `admin`, `vendedor`,
-  `trabajador`, `representante` (este último, externo, no aparece en el
-  selector de `usuarios.php` — se crea desde Compras → Proveedores). Detalle
-  completo de qué puede hacer cada rol en `web/CLAUDE.md` → «Roles y
-  permisos».
+- Matriz `PERMISOS` en `lib/permisos.php`, **3 roles**: `admin`, `vendedor`,
+  `representante` (este último, externo, no aparece en el selector de
+  `usuarios.php` — se crea desde Compras → Proveedores). Detalle completo de
+  qué puede hacer cada rol en `web/CLAUDE.md` → «Roles y permisos» (incluye
+  la nota sobre el rol `trabajador`, retirado el 2026-12-17).
+- **Un rol inválido se rechaza, nunca se degrada en silencio**:
+  `UsuariosController::index()` valida el `rol` recibido contra
+  `roles_disponibles()` y muestra "Rol inválido" si no calza con ninguno —
+  antes de 2026-12-17 un rol desconocido caía en silencio a `vendedor`.
 - Toda pantalla protegida llama `exigir_permiso('modulo')` (o
   `BaseController::exigirPermiso()`/`exigirPermisoAlguno()` en las pantallas
   migradas a capas) — nunca se confía en que el menú solo oculte un botón.

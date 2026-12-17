@@ -1456,9 +1456,13 @@ echo "\n[Modulo Asistencia — Fase 1: arquitectura, BD y permisos]\n";
 // Diseno completo y decisiones clave documentadas en el comentario grande
 // que encabeza este bloque en lib/esquema.sql -- mismas definiciones,
 // copiadas aqui para una BD ya existente. Nada de esto toca una tabla
-// existente salvo agregar el rol 'trabajador' en lib/permisos.php (fuera de
-// la BD). Herramienta de control INTERNO, no oficial ante la Direccion del
-// Trabajo.
+// existente en si (el permiso 'mi_asistencia' vive en lib/permisos.php,
+// fuera de la BD). Herramienta de control INTERNO, no oficial ante la
+// Direccion del Trabajo.
+// NOTA (2026-12-17): en esta misma Fase 1 tambien se agrego un rol
+// 'trabajador' en lib/permisos.php (personal sin acceso al POS); se retiro
+// por decision del dueño -- ver web/docs/CAMBIOS.md. No afecto ningun
+// ALTER/CREATE de este bloque: el rol nunca vivio en una columna de la BD.
 $pdo->exec("CREATE TABLE IF NOT EXISTS trabajadores (
     id            INT AUTO_INCREMENT PRIMARY KEY,
     usuario_id    INT NOT NULL,

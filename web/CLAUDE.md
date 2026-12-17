@@ -3145,20 +3145,16 @@ lectura. Permiso nuevo `gastos_propios` (`lib/permisos.php`, agregado a
 ## Roles y permisos (en `lib/permisos.php` + `lib/auth.php`)
 
 - **Modelo RBAC simple definido en código**: la matriz `PERMISOS` (`lib/permisos.php`)
-  mapea cada rol a los **módulos** que puede usar. **Son 4 roles hoy, no 2** —
-  esta lista estaba desactualizada (solo describía `admin`/`vendedor`) hasta la
-  auditoría de documentación de 2026-12-17; los comentarios inline de
-  `lib/permisos.php` tienen el detalle/historia de cada módulo, acá va el
-  resumen completo y la matriz real:
+  mapea cada rol a los **módulos** que puede usar. **Son 3 roles** — `admin`,
+  `vendedor`, `representante` (hubo un cuarto rol, `trabajador`, del
+  2026-12-12 al 2026-12-17: ver nota al final de este bloque). Los
+  comentarios inline de `lib/permisos.php` tienen el detalle/historia de
+  cada módulo, acá va el resumen completo y la matriz real:
   - **`admin`** — todos los módulos: `ventas`, `facturas`, `fiados`, `ingresos`,
     `gastos`, `productos`, `herramientas`, `negocios`, `usuarios`, `avisos`,
     `reposicion`, `configuracion`, `asistencia`, `mi_asistencia`.
   - **`vendedor`** — `ventas`, `facturas`, `fiados`, `productos`, `herramientas`,
     `gastos_registrar`, `gastos_propios`, `reposicion`, `mi_asistencia`.
-  - **`trabajador`** (2026-12-12) — rol de personal de la casa sin acceso al POS
-    (ej. bodega/limpieza): únicamente `mi_asistencia` (marcar su propia
-    entrada/salida, ver sus propios registros, pedir correcciones). Sí aparece
-    en `ROLES`/el selector de `usuarios.php` (se crea como cualquier otro).
   - **`representante`** (2026-11-22) — único rol **externo** (el vendedor de un
     proveedor, ej. Coca-Cola): únicamente `portal_proveedor` (catálogo de solo
     lectura de su propio proveedor). Deliberadamente **fuera** de
@@ -3184,10 +3180,10 @@ lectura. Permiso nuevo `gastos_propios` (`lib/permisos.php`, agregado a
     negocio vía `negocios_visibles()`), `configuracion` solo admin (claves de
     API, respaldos de la BD). `asistencia` (gestión completa: fichas, turnos,
     planilla, correcciones, cierre) es solo admin; `mi_asistencia` es la
-    versión acotada a la propia ficha, disponible para cualquier rol de la
-    casa (`admin`/`vendedor`/`trabajador`) — la marcación en sí además exige
-    un dispositivo autorizado (`dispositivos_autorizados`), no solo el permiso
-    del módulo. `GastosController::formulario()` es el único caso con dos
+    versión acotada a la propia ficha, disponible para `admin`/`vendedor` —
+    la marcación en sí además exige un dispositivo autorizado
+    (`dispositivos_autorizados`), no solo el permiso del módulo.
+    `GastosController::formulario()` es el único caso con dos
     permisos para la misma pantalla
     (`exigirPermisoAlguno(['gastos', 'gastos_registrar'])`): adentro mira
     `puede($usuario, 'gastos')` para decidir si puede ver/editar/eliminar un
@@ -3195,6 +3191,19 @@ lectura. Permiso nuevo `gastos_propios` (`lib/permisos.php`, agregado a
     de Gastos (`lib/ui.php`) apunta a `gastos.php` si tiene `gastos` o
     `gastos_propios`, o directo a `gasto_form.php` si solo tiene
     `gastos_registrar`.
+  - **Rol `trabajador` retirado (2026-12-17)**: existió del 2026-12-12 al
+    2026-12-17, pensado para personal de la casa sin acceso al POS (ej.
+    bodega/limpieza), con únicamente `mi_asistencia`. Se retiró por
+    decisión del dueño — no se ajustaba a las necesidades reales de sus
+    negocios (ver `docs/CAMBIOS.md`). El módulo Asistencia en sí **no se
+    tocó**: sigue igual para `admin`/`vendedor` — una "ficha de trabajador"
+    (tabla `trabajadores`) siempre se arma sobre una cuenta `admin`/
+    `vendedor` que ya existe (`Trabajador::usuariosElegibles()`). Ningún
+    `ALTER`/`DROP` de base de datos: el rol nunca vivió en una columna
+    (`usuarios.rol` es `VARCHAR(20)` libre, sin `ENUM`). Un `rol` que no
+    esté en `ROLES` ahora se **rechaza** al guardar un usuario
+    (`UsuariosController::index()`, mensaje "Rol inválido"), en vez de
+    degradarse en silencio a `vendedor` como antes.
 - **Agregar un rol** = una fila en `PERMISOS` + etiqueta en `ROLES`. **Agregar un
   módulo** = su clave en la matriz + `exigir_permiso('modulo')` en la página + ítem
   en el menú de `lib/ui.php`. Todo el control vive en un solo lugar.
