@@ -20,6 +20,11 @@ declare(strict_types=1);
  * 2026-12-10 junto con la sincronización por tokens — ver web/CLAUDE.md.)
  */
 
+use App\Controllers\AsistenciaApiController;
+use App\Controllers\AsistenciaCierreController;
+use App\Controllers\AsistenciaCorreccionController;
+use App\Controllers\AsistenciaPlanillaController;
+use App\Controllers\AsistenciaReportesController;
 use App\Controllers\AuthController;
 use App\Controllers\AvisosController;
 use App\Controllers\CajaController;
@@ -35,6 +40,7 @@ use App\Controllers\HerramientasController;
 use App\Controllers\HomeController;
 use App\Controllers\IngresosController;
 use App\Controllers\InventarioController;
+use App\Controllers\MiAsistenciaController;
 use App\Controllers\MigracionDepartamentosController;
 use App\Controllers\NegociosController;
 use App\Controllers\OfertasController;
@@ -47,6 +53,7 @@ use App\Controllers\ProductosController;
 use App\Controllers\ProveedoresController;
 use App\Controllers\ReposicionApiController;
 use App\Controllers\ReposicionController;
+use App\Controllers\TrabajadoresController;
 use App\Controllers\UsuariosController;
 use App\Controllers\VerPdfController;
 use App\Core\Request;
@@ -91,6 +98,7 @@ $ambos('/configuracion_respaldo_generar.php', [ConfiguracionController::class, '
 $ambos('/configuracion_respaldo_descargar.php', [ConfiguracionController::class, 'respaldoDescargar']);
 $ambos('/configuracion_respaldo_eliminar.php', [ConfiguracionController::class, 'respaldoEliminar']);
 $ambos('/configuracion_auditoria.php', [ConfiguracionController::class, 'auditoria']);
+$ambos('/configuracion_dispositivos.php', [ConfiguracionController::class, 'dispositivos']);
 
 // --- Avisos (Recordatorios y avisos del POS) ---
 $ambos('/avisos.php', [AvisosController::class, 'index']);
@@ -135,6 +143,8 @@ $ambos('/catalogo_buscar.php', [CatalogoController::class, 'buscarJson']);
 // --- POS ---
 $ambos('/pos.php', [PosController::class, 'index']);
 $ambos('/pos_api.php', [PosApiController::class, 'index']);
+$ambos('/asistencia_api.php', [AsistenciaApiController::class, 'index']);
+$ambos('/mi_asistencia.php', [MiAsistenciaController::class, 'index']);
 // caja.php: el único puente que no llamaba a un solo método — un match()
 // por "accion" del POST elegía abrir()/movimiento()/cerrar(); se conserva
 // igual acá, dentro de la ruta.
@@ -163,6 +173,17 @@ $ambos('/proveedores_producto_buscar.php', [ProveedoresController::class, 'busca
 $ambos('/portal_proveedor.php', [PortalProveedorController::class, 'index']);
 $ambos('/portal_proveedor_clave.php', [PortalProveedorController::class, 'clave']);
 $ambos('/migrar_departamentos_proveedores.php', [MigracionDepartamentosController::class, 'index']);
+$ambos('/trabajadores.php', [TrabajadoresController::class, 'index']);
+$ambos('/trabajador_form.php', [TrabajadoresController::class, 'formulario']);
+$ambos('/trabajador.php', [TrabajadoresController::class, 'ficha']);
+$ambos('/asistencia_planilla.php', [AsistenciaPlanillaController::class, 'index']);
+$ambos('/asistencia_reportes.php', [AsistenciaReportesController::class, 'index']);
+$ambos('/asistencia_reporte_imprimir.php', [AsistenciaReportesController::class, 'imprimir']);
+$ambos('/asistencia_reporte_excel.php', [AsistenciaReportesController::class, 'excel']);
+$ambos('/asistencia_cierre.php', [AsistenciaCierreController::class, 'index']);
+$ambos('/asistencia_cierre_confirmar.php', [AsistenciaCierreController::class, 'cerrar']);
+$ambos('/asistencia_correcciones.php', [AsistenciaCorreccionController::class, 'index']);
+$ambos('/asistencia_correccion_resolver.php', [AsistenciaCorreccionController::class, 'resolver']);
 $ambos('/promociones.php', [PromocionesController::class, 'index']);
 $ambos('/precios_fv.php', [PreciosFvController::class, 'index']);
 $ambos('/precios_fv_imprimir.php', [PreciosFvController::class, 'imprimir']);

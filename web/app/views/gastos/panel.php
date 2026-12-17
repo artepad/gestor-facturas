@@ -1,9 +1,13 @@
 <?php
 /**
- * Vista de app/Controllers/GastosController::panel().
- * Variables disponibles: $usuario, $negocios, $mismoNegocio, $fNegocio, $fDesde,
- * $fHasta, $fCategoria, $categorias, $flash, $gastos, $viendo, $pagina, $porPag,
- * $total, $paginas.
+ * Vista de app/Controllers/GastosController::panel(). Compartida entre admin
+ * ($puedeGestionar=true, ve todo, puede crear/editar/eliminar) y vendedora
+ * ($puedeGestionar=false, 'gastos_propios': mismo diseño, pero ya sin botón
+ * "+ Registrar gasto", sin clic a gasto_form.php, y los $gastos que llegan
+ * acá ya vienen acotados a los suyos — ver GastosController::panel()).
+ * Variables disponibles: $usuario, $puedeGestionar, $negocios, $mismoNegocio,
+ * $fNegocio, $fDesde, $fHasta, $fCategoria, $categorias, $flash, $gastos,
+ * $viendo, $pagina, $porPag, $total, $paginas.
  */
 
 require_once dirname(__DIR__, 3) . '/lib/ui.php';
@@ -27,10 +31,12 @@ function url_pagina_gasto(int $n): string
                     <?= icono('negocios') ?>
                     Viendo: <strong><?= e($viendo) ?></strong>
                 </span>
+                <?php if ($puedeGestionar): ?>
                 <a class="btn gris" href="categorias_gasto.php">Categorías</a>
                 <a class="btn-pastilla btn-pastilla-rojo" href="gasto_form.php">
                     <?= icono('gastos') ?> Registrar gasto
                 </a>
+                <?php endif; ?>
             </div>
         </div>
 
@@ -115,9 +121,11 @@ function url_pagina_gasto(int $n): string
                 </tr></thead>
                 <tbody>
                 <?php if (!$gastos): ?>
-                    <tr><td class="vacio" colspan="7">No hay gastos en el período. Registra el primero con "+ Registrar gasto".</td></tr>
+                    <tr><td class="vacio" colspan="7"><?= $puedeGestionar
+                        ? 'No hay gastos en el período. Registra el primero con "+ Registrar gasto".'
+                        : 'No registraste ningún gasto en este período.' ?></td></tr>
                 <?php else: foreach ($gastos as $g): ?>
-                    <tr class="fila-click" onclick="location.href='gasto_form.php?id=<?= (int)$g['id'] ?>'">
+                    <tr<?= $puedeGestionar ? ' class="fila-click" onclick="location.href=\'gasto_form.php?id=' . (int)$g['id'] . '\'"' : '' ?>>
                         <td class="hist-fecha">
                             <span class="hf-dia"><?= e(fecha_dmy($g['fecha'])) ?></span>
                             <span class="hf-hora"><?= $g['creado_en'] ? h(date('H:i', strtotime($g['creado_en']))) : '—' ?></span>

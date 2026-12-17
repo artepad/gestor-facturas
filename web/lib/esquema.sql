@@ -1,5 +1,14 @@
 -- Esquema de la base de datos del Sistema de Gestion de Facturas (servidor web).
--- Lo ejecuta setup.php. Todas las tablas en InnoDB + utf8mb4 (soporta tildes/ñ).
+-- Se importa a mano por phpMyAdmin en una instalacion nueva (ver
+-- web/docs/DESPLIEGUE.md, seccion "Instalacion desde cero") -- setup.php, que
+-- antes lo ejecutaba automatico, se borro el 2026-11-08. Todas las tablas en
+-- InnoDB + utf8mb4 (soporta tildes/ñ). CREATE TABLE IF NOT EXISTS hace que se
+-- pueda reimportar sin problema sobre una base ya creada, con una excepcion:
+-- caja_sesiones/reposicion_solicitudes/jornadas_trabajador agregan sus
+-- llaves foraneas en ALTER TABLE aparte (ver el comentario en cada una) --
+-- reimportar sobre una base que YA las tiene falla ahi con "llave duplicada"
+-- (inofensivo, no corrompe nada, pero corta el reimport en ese punto; para
+-- una base ya poblada usar migrar.php, no reimportar este archivo).
 
 CREATE TABLE IF NOT EXISTS negocios (
   id        INT AUTO_INCREMENT PRIMARY KEY,
@@ -562,13 +571,22 @@ CREATE TABLE IF NOT EXISTS caja_sesiones (
   caja_abierta_clave VARCHAR(100) GENERATED ALWAYS AS (
       CASE WHEN estado = 'abierta' THEN CONCAT(negocio_id, '|', COALESCE(caja, '')) ELSE NULL END
   ) STORED,
-  FOREIGN KEY (negocio_id)       REFERENCES negocios(id) ON DELETE CASCADE,
-  FOREIGN KEY (usuario_apertura) REFERENCES usuarios(id) ON DELETE SET NULL,
-  FOREIGN KEY (usuario_cierre)   REFERENCES usuarios(id) ON DELETE SET NULL,
-  FOREIGN KEY (corte_id)         REFERENCES cortes(id)   ON DELETE SET NULL,
   INDEX idx_sesion_negocio (negocio_id, estado),
   UNIQUE KEY uq_caja_sesion_abierta (caja_abierta_clave)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Las llaves foraneas se agregan por separado (no inline arriba) y la de
+-- negocio_id usa RESTRICT en vez de CASCADE: MySQL 8 prohibe una accion
+-- CASCADE/SET NULL/SET DEFAULT sobre una columna que alimenta una columna
+-- GENERATED (acá, negocio_id alimenta caja_abierta_clave) -- error #1215,
+-- confirmado al instalar de cero en app.minimark.cl, 2026-12-16. No cambia
+-- ningun comportamiento real: ningun negocio se borra fisicamente nunca
+-- (siempre se desactiva con activo=0, confirmado por grep en app/Models),
+-- asi que este CASCADE jamas se disparaba en la practica.
+ALTER TABLE caja_sesiones ADD CONSTRAINT fk_cajases_negocio  FOREIGN KEY (negocio_id)       REFERENCES negocios(id) ON DELETE RESTRICT;
+ALTER TABLE caja_sesiones ADD CONSTRAINT fk_cajases_apertura FOREIGN KEY (usuario_apertura) REFERENCES usuarios(id) ON DELETE SET NULL;
+ALTER TABLE caja_sesiones ADD CONSTRAINT fk_cajases_cierre   FOREIGN KEY (usuario_cierre)   REFERENCES usuarios(id) ON DELETE SET NULL;
+ALTER TABLE caja_sesiones ADD CONSTRAINT fk_cajases_corte    FOREIGN KEY (corte_id)         REFERENCES cortes(id)   ON DELETE SET NULL;
 
 -- Entradas/salidas de efectivo del turno (F7/F8 en la pantalla de venta).
 -- uuid (opcional; todo movimiento nuevo lo trae) = idempotencia real: el
@@ -931,13 +949,17 @@ CREATE TABLE IF NOT EXISTS reposicion_solicitudes (
   -- cualquier cantidad de NULL en un indice UNIQUE, asi que el historial
   -- no se ve afectado -- solo se compite por el cupo mientras es borrador.
   borrador_unico TINYINT GENERATED ALWAYS AS (IF(estado = 'borrador', 1, NULL)) VIRTUAL,
-  FOREIGN KEY (negocio_solicitante_id) REFERENCES negocios(id) ON DELETE RESTRICT,
-  FOREIGN KEY (negocio_entrega_id)     REFERENCES negocios(id) ON DELETE RESTRICT,
-  FOREIGN KEY (usuario_solicitante_id) REFERENCES usuarios(id) ON DELETE SET NULL,
   UNIQUE KEY uq_reposicion_borrador (negocio_solicitante_id, negocio_entrega_id, borrador_unico),
   INDEX idx_reposicion_estado (estado),
   INDEX idx_reposicion_negocios (negocio_solicitante_id, negocio_entrega_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Llaves foraneas aparte (ver el comentario igual en caja_sesiones mas
+-- arriba: columna GENERATED + varias FOREIGN KEY en el mismo CREATE TABLE
+-- dispara el error #1215 de MySQL 8).
+ALTER TABLE reposicion_solicitudes ADD CONSTRAINT fk_repsol_negsolic FOREIGN KEY (negocio_solicitante_id) REFERENCES negocios(id) ON DELETE RESTRICT;
+ALTER TABLE reposicion_solicitudes ADD CONSTRAINT fk_repsol_negentrega FOREIGN KEY (negocio_entrega_id)   REFERENCES negocios(id) ON DELETE RESTRICT;
+ALTER TABLE reposicion_solicitudes ADD CONSTRAINT fk_repsol_ususolic FOREIGN KEY (usuario_solicitante_id) REFERENCES usuarios(id) ON DELETE SET NULL;
 
 -- Lineas de producto de una solicitud (mismo patron que compra_items:
 -- codigo/nombre quedan copiados al agregar la linea, asi sobrevive aunque
@@ -1045,4 +1067,270 @@ CREATE TABLE IF NOT EXISTS configuracion (
   actualizado_en         TIMESTAMP NULL,
   FOREIGN KEY (actualizado_por) REFERENCES usuarios(id) ON DELETE SET NULL,
   CONSTRAINT chk_configuracion_fila_unica CHECK (id = 1)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- ===================== Modulo Asistencia (2026-12-12, Fase 1) =====================
+-- Control de asistencia/jornadas/turnos/reemplazos. Herramienta de control
+-- INTERNO y apoyo al contador -- no se presenta como registro oficial ante
+-- la Direccion del Trabajo (eso exigiria ademas un tramite de reporte
+-- periodico que no se construye aqui). Diseno completo discutido con el
+-- dueño antes de programar; resumen de las decisiones clave:
+--
+-- * "trabajador" es SIEMPRE una extension 1 a 1 de un usuario ya existente
+--   (nunca una identidad paralela) -- evita duplicar datos de login/PIN. El
+--   caso "trabajador sin acceso al POS" se resuelve con el rol 'trabajador'
+--   (lib/permisos.php), que solo tiene el modulo 'mi_asistencia'.
+-- * El PIN es el MISMO que ya usa la caja (usuarios.pin_hash) -- decision
+--   explicita del dueño, no se crea un PIN paralelo.
+-- * "jornadas_trabajador" copia el patron ya probado de caja_sesiones
+--   (abierta_en/cerrada_en/estado, nunca se borra fisicamente, UNIQUE
+--   generado para impedir dos sesiones abiertas a la vez) -- mismo mecanismo
+--   que ya resuelve "entrada sin salida"/"jornadas superpuestas" en Caja.
+-- * jornada contractual, turno programado y jornada real quedan en TRES
+--   tablas separadas a proposito -- nunca se fusionan ni se calculan una a
+--   partir de otra directamente.
+-- * NO hay un resumen diario persistente mientras el periodo esta abierto:
+--   los totales (normal/reemplazo/cambio_turno/adicional, lunes-viernes/fin
+--   de semana) se calculan en vivo a partir de jornadas_trabajador +
+--   turnos_programados, para no tener que mantener sincronizado un
+--   acumulado en cada escritura. Solo al CERRAR un periodo (cierres_asistencia)
+--   se congela una fotografia real en cierre_asistencia_detalle (mismo
+--   criterio que cortes/corte_movimientos al cerrar una caja) -- de ahi en
+--   adelante ese periodo queda bloqueado para nuevas jornadas/turnos/
+--   correcciones (se valida en el Modelo, no hay una columna "cerrado" que
+--   mantener sincronizada).
+-- * Una correccion NUNCA sobreescribe una jornada ya registrada: vive como
+--   fila aparte en correcciones_asistencia (valor_anterior/valor_propuesto),
+--   y el calculo usa el valor de la correccion APROBADA mas reciente para
+--   esa jornada si existe, sin tocar la fila original -- conserva todo el
+--   historial de correcciones de una misma jornada. Sin autoaprobacion:
+--   revisado_por nunca puede ser igual a solicitado_por (se valida en el
+--   Modelo, Fase 8).
+-- * No hay calculo monetario de remuneraciones ni recargos legales por hora
+--   extra en este modulo -- solo se guardan y clasifican minutos.
+-- * Colacion/descanso viven SOLO en jornadas_contractuales (nunca repetidos
+--   en turnos_programados), para que el motor de calculo (Fase 4) nunca
+--   pueda descontarlos dos veces por construccion.
+-- * Jornada que cruza medianoche: el motor de calculo (Fase 4) parte el
+--   intervalo trabajado en tramos por dia calendario ANTES de compararlo
+--   contra los turnos programados de cada dia -- asi los reportes por
+--   semana/mes reparten las horas en el dia real en que se trabajaron.
+-- * Concurrencia: evitar dos jornadas abiertas a la vez para el mismo
+--   trabajador se garantiza a nivel de base de datos (ver el UNIQUE sobre
+--   columna generada en jornadas_trabajador, abajo). Evitar turnos/jornadas
+--   superpuestos entre negocios y evitar un doble cierre de mes se validan
+--   en el Modelo dentro de una transaccion con SELECT ... FOR UPDATE sobre
+--   la fila del trabajador/negocio (mismo patron que cerrar_caja() en
+--   lib/pos.php) -- se implementa en las Fases 3/4/7, no hay nada que
+--   agregar al esquema para eso.
+
+-- Ficha de trabajador: SIEMPRE 1 a 1 con un usuario existente.
+CREATE TABLE IF NOT EXISTS trabajadores (
+  id            INT AUTO_INCREMENT PRIMARY KEY,
+  usuario_id    INT NOT NULL,
+  rut_legal     VARCHAR(20) NULL,
+  fecha_ingreso DATE NULL,
+  fecha_termino DATE NULL,
+  activo        TINYINT(1) NOT NULL DEFAULT 1,
+  creado_en     TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_trabajador_usuario (usuario_id),
+  FOREIGN KEY (usuario_id) REFERENCES usuarios(id) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Contrato vigente por fecha (nunca se edita un contrato pasado: se cierra
+-- con vigente_hasta y se crea una fila nueva). Solo el codigo garantiza que
+-- haya como maximo una fila con vigente_hasta IS NULL por trabajador y que
+-- los rangos no se superpongan (Fase 2).
+CREATE TABLE IF NOT EXISTS jornadas_contractuales (
+  id               INT AUTO_INCREMENT PRIMARY KEY,
+  trabajador_id    INT NOT NULL,
+  vigente_desde    DATE NOT NULL,
+  vigente_hasta    DATE NULL,
+  horas_semanales  DECIMAL(5,2) NOT NULL,
+  dias_laborales   CHAR(7) NOT NULL DEFAULT '1111100',  -- lun..dom, '1'=trabaja ese dia
+  hora_entrada     TIME NULL,
+  hora_salida      TIME NULL,
+  colacion_minutos INT NOT NULL DEFAULT 0,
+  notas            VARCHAR(255) NULL,
+  creado_por       INT NULL,
+  creado_en        TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (trabajador_id) REFERENCES trabajadores(id) ON DELETE RESTRICT,
+  FOREIGN KEY (creado_por)    REFERENCES usuarios(id) ON DELETE SET NULL,
+  INDEX idx_jornada_contractual_trabajador (trabajador_id, vigente_desde)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Reglas recurrentes (ej. "todos los lunes 15-21" o "sabado alternado par").
+-- El generador (Fase 3) las materializa en filas concretas de
+-- turnos_programados -- esta tabla nunca se consulta para calcular horas.
+CREATE TABLE IF NOT EXISTS patrones_turno (
+  id                INT AUTO_INCREMENT PRIMARY KEY,
+  trabajador_id     INT NOT NULL,
+  negocio_id        INT NOT NULL,
+  dia_semana        TINYINT NOT NULL,                    -- 1=lunes .. 7=domingo (ISO-8601)
+  hora_inicio       TIME NOT NULL,
+  hora_fin          TIME NOT NULL,
+  tipo              VARCHAR(20) NOT NULL DEFAULT 'normal',
+  alternancia       VARCHAR(10) NOT NULL DEFAULT 'semanal', -- semanal|par|impar
+  semana_referencia DATE NULL,                           -- ancla para calcular par/impar
+  vigente_desde     DATE NOT NULL,
+  vigente_hasta     DATE NULL,
+  activo            TINYINT(1) NOT NULL DEFAULT 1,
+  creado_por        INT NULL,
+  creado_en         TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (trabajador_id) REFERENCES trabajadores(id) ON DELETE RESTRICT,
+  FOREIGN KEY (negocio_id)    REFERENCES negocios(id) ON DELETE RESTRICT,
+  FOREIGN KEY (creado_por)    REFERENCES usuarios(id) ON DELETE SET NULL,
+  INDEX idx_patron_trabajador (trabajador_id, activo)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- El plan/calendario (no la marcacion real). Un dia con reemplazo son DOS
+-- filas (la propia + la cubierta, con trabajador_reemplazado_id) -- ver el
+-- comentario de arriba sobre el motor de calculo por superposicion.
+CREATE TABLE IF NOT EXISTS turnos_programados (
+  id                        INT AUTO_INCREMENT PRIMARY KEY,
+  trabajador_id             INT NOT NULL,
+  negocio_id                INT NOT NULL,
+  fecha                     DATE NOT NULL,
+  hora_inicio               TIME NOT NULL,
+  hora_fin                  TIME NOT NULL,
+  tipo                      VARCHAR(20) NOT NULL DEFAULT 'normal', -- normal|cambio_turno|reemplazo|adicional
+  trabajador_reemplazado_id INT NULL,
+  motivo                    VARCHAR(255) NULL,
+  patron_id                 INT NULL,          -- de que patron recurrente nacio, si aplica
+  creado_por                INT NULL,
+  creado_en                 TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  -- Soft-delete (2026-12-12, Fase 3): nunca se borra fisicamente. Un turno
+  -- eliminado sigue bloqueando su (patron_id, fecha) para que regenerar NO
+  -- lo vuelva a crear solo -- queda disponible para que un admin lo
+  -- restaure a mano cuando corresponda. Todas las lecturas (listado,
+  -- generador, motor de calculo Fase 4) filtran eliminado_en IS NULL.
+  eliminado_en              DATETIME NULL,
+  UNIQUE KEY uq_turno_trabajador_inicio (trabajador_id, fecha, hora_inicio),
+  FOREIGN KEY (trabajador_id)             REFERENCES trabajadores(id) ON DELETE RESTRICT,
+  FOREIGN KEY (negocio_id)                REFERENCES negocios(id) ON DELETE RESTRICT,
+  FOREIGN KEY (trabajador_reemplazado_id) REFERENCES trabajadores(id) ON DELETE SET NULL,
+  FOREIGN KEY (patron_id)                 REFERENCES patrones_turno(id) ON DELETE SET NULL,
+  INDEX idx_turno_fecha (fecha),
+  INDEX idx_turno_trabajador_fecha (trabajador_id, fecha)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- La sesion real de trabajo -- mismo patron que caja_sesiones (ver el
+-- comentario grande de arriba). "abierta_unica" es una columna generada
+-- (mismo truco ya usado en reposicion_solicitudes.borrador_unico) que deja
+-- NULL cuando el estado no es 'abierta': el UNIQUE sobre
+-- (trabajador_id, abierta_unica) le hace cumplir a MySQL, a nivel de motor,
+-- que un trabajador nunca tenga dos jornadas abiertas a la vez, incluso ante
+-- dos peticiones simultaneas.
+CREATE TABLE IF NOT EXISTS jornadas_trabajador (
+  id            INT AUTO_INCREMENT PRIMARY KEY,
+  uuid          CHAR(36) NOT NULL UNIQUE,
+  trabajador_id INT NOT NULL,
+  negocio_id    INT NOT NULL,
+  abierta_en    DATETIME NOT NULL,
+  cerrada_en    DATETIME NULL,
+  estado        VARCHAR(20) NOT NULL DEFAULT 'abierta',  -- abierta|cerrada|pendiente_revision
+  origen        VARCHAR(20) NOT NULL DEFAULT 'pos',      -- pos|mi_asistencia|manual
+  abierta_por   INT NULL,
+  cerrada_por   INT NULL,
+  creado_en     TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  abierta_unica TINYINT GENERATED ALWAYS AS (IF(estado = 'abierta', 1, NULL)) VIRTUAL,
+  UNIQUE KEY uq_jornada_abierta (trabajador_id, abierta_unica),
+  INDEX idx_jornada_trabajador_fecha (trabajador_id, abierta_en),
+  INDEX idx_jornada_estado (trabajador_id, estado)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Llaves foraneas aparte (mismo motivo que caja_sesiones/reposicion_solicitudes
+-- mas arriba: columna GENERATED + FOREIGN KEY en el mismo CREATE TABLE
+-- dispara el error #1215 de MySQL 8).
+ALTER TABLE jornadas_trabajador ADD CONSTRAINT fk_jornada_trabajador FOREIGN KEY (trabajador_id) REFERENCES trabajadores(id) ON DELETE RESTRICT;
+ALTER TABLE jornadas_trabajador ADD CONSTRAINT fk_jornada_negocio    FOREIGN KEY (negocio_id)    REFERENCES negocios(id) ON DELETE RESTRICT;
+ALTER TABLE jornadas_trabajador ADD CONSTRAINT fk_jornada_abrepor    FOREIGN KEY (abierta_por)   REFERENCES usuarios(id) ON DELETE SET NULL;
+ALTER TABLE jornadas_trabajador ADD CONSTRAINT fk_jornada_cierrapor  FOREIGN KEY (cerrada_por)   REFERENCES usuarios(id) ON DELETE SET NULL;
+
+-- Solicitudes de correccion, con aprobacion. NUNCA se sobreescribe la
+-- jornada original -- ver el comentario grande de arriba.
+CREATE TABLE IF NOT EXISTS correcciones_asistencia (
+  id                  INT AUTO_INCREMENT PRIMARY KEY,
+  trabajador_id       INT NOT NULL,
+  jornada_id          INT NULL,             -- NULL si la solicitud es "agregar una jornada que falta"
+  fecha               DATE NOT NULL,
+  tipo_solicitud      VARCHAR(30) NOT NULL, -- ajuste_hora|agregar_jornada|ausencia_justificada|permiso|vacaciones|licencia_medica
+  valor_anterior      TEXT NULL,            -- JSON: snapshot de la jornada antes (si aplica)
+  valor_propuesto     TEXT NOT NULL,        -- JSON: lo que se pide dejar
+  motivo              TEXT NOT NULL,
+  estado              VARCHAR(15) NOT NULL DEFAULT 'pendiente', -- pendiente|aprobada|rechazada
+  solicitado_por       INT NULL,
+  creado_en            TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  revisado_por         INT NULL,
+  revisado_en          DATETIME NULL,
+  comentario_revision  VARCHAR(255) NULL,
+  FOREIGN KEY (trabajador_id)  REFERENCES trabajadores(id) ON DELETE RESTRICT,
+  FOREIGN KEY (jornada_id)     REFERENCES jornadas_trabajador(id) ON DELETE SET NULL,
+  FOREIGN KEY (solicitado_por) REFERENCES usuarios(id) ON DELETE SET NULL,
+  FOREIGN KEY (revisado_por)   REFERENCES usuarios(id) ON DELETE SET NULL,
+  INDEX idx_correccion_jornada (jornada_id, estado),
+  INDEX idx_correccion_trabajador_fecha (trabajador_id, fecha)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Cierre administrativo mensual, por negocio O general. MySQL permite varias
+-- filas con negocio_id NULL bajo este mismo UNIQUE (NULL no choca con NULL):
+-- el indice SI evita duplicar el cierre de un negocio puntual, pero la
+-- unicidad del cierre GENERAL se refuerza en el Modelo (Fase 7) con una
+-- transaccion, igual criterio que otros casos de este proyecto donde una
+-- regla de negocio no cabe limpio en una constraint de BD.
+CREATE TABLE IF NOT EXISTS cierres_asistencia (
+  id          INT AUTO_INCREMENT PRIMARY KEY,
+  anio        SMALLINT NOT NULL,
+  mes         TINYINT NOT NULL,
+  negocio_id  INT NULL,            -- NULL = cierre general (todos los negocios)
+  cerrado_por INT NULL,
+  cerrado_en  TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_cierre_periodo (anio, mes, negocio_id),
+  FOREIGN KEY (negocio_id)  REFERENCES negocios(id) ON DELETE RESTRICT,
+  FOREIGN KEY (cerrado_por) REFERENCES usuarios(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Fotografia congelada al cerrar (mismo criterio que cortes/corte_movimientos
+-- al cerrar una caja): lo que ya se entrego al contador no cambia aunque
+-- despues se intente editar algo de ese periodo (que ademas queda bloqueado).
+CREATE TABLE IF NOT EXISTS cierre_asistencia_detalle (
+  id                   INT AUTO_INCREMENT PRIMARY KEY,
+  cierre_id            INT NOT NULL,
+  trabajador_id        INT NOT NULL,
+  fecha                DATE NOT NULL,
+  minutos_normal       INT NOT NULL DEFAULT 0,
+  minutos_reemplazo    INT NOT NULL DEFAULT 0,
+  minutos_cambio_turno INT NOT NULL DEFAULT 0,
+  minutos_adicional    INT NOT NULL DEFAULT 0,
+  minutos_total        INT NOT NULL DEFAULT 0,
+  estado               VARCHAR(20) NOT NULL,
+  entrada              VARCHAR(5) NULL,       -- "HH:MM" representativo del dia, snapshot (Fase 7)
+  salida               VARCHAR(5) NULL,
+  es_dia_contractual   TINYINT(1) NOT NULL DEFAULT 0, -- snapshot: ese dia de semana era laboral segun el contrato vigente AL CERRAR
+  FOREIGN KEY (cierre_id)     REFERENCES cierres_asistencia(id) ON DELETE CASCADE,
+  FOREIGN KEY (trabajador_id) REFERENCES trabajadores(id) ON DELETE RESTRICT,
+  UNIQUE KEY uq_cierre_detalle (cierre_id, trabajador_id, fecha),
+  INDEX idx_cierre_detalle_trabajador (trabajador_id, fecha)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Dispositivos autorizados a marcar asistencia (no a consultarla -- ver
+-- 'mi_asistencia' en lib/permisos.php). El token real se ve UNA sola vez al
+-- crearlo (se guarda en el dispositivo) y nunca se almacena en claro: se
+-- guarda su hash SHA-256, igual espiritu que un password_hash pero con
+-- busqueda exacta (no hace falta verificar lento, el token ya es aleatorio
+-- de alta entropia). Revocar = marcar revocado_en y activo=0, sin borrar la
+-- fila (se conserva el historial de que existio y cuando se le quito acceso).
+CREATE TABLE IF NOT EXISTS dispositivos_autorizados (
+  id            INT AUTO_INCREMENT PRIMARY KEY,
+  negocio_id    INT NOT NULL,
+  nombre        VARCHAR(80) NOT NULL,
+  token_hash    CHAR(64) NOT NULL,
+  activo        TINYINT(1) NOT NULL DEFAULT 1,
+  creado_por    INT NULL,
+  creado_en     TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  ultimo_uso_en DATETIME NULL,
+  revocado_en   DATETIME NULL,
+  UNIQUE KEY uq_dispositivo_token (token_hash),
+  FOREIGN KEY (negocio_id) REFERENCES negocios(id) ON DELETE RESTRICT,
+  FOREIGN KEY (creado_por) REFERENCES usuarios(id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

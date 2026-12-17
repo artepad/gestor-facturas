@@ -21,15 +21,19 @@
 // vendedoras por decisión del usuario: es más ágil y todo cambio queda
 // auditado. Para quitárselo a las vendedoras basta con borrar 'productos' de
 // su fila.
-// 'gastos_registrar' (2026-11-14) = versión limitada de 'gastos' para
-// vendedoras: pueden REGISTRAR un gasto nuevo (ej. pagarle en efectivo a un
-// proveedor sin factura, como el de los huevos), pero no ven el listado ni
-// pueden editar o eliminar gastos existentes — eso sigue siendo solo de
-// 'gastos' (admin). GastosController::formulario() es la única acción que
-// acepta ambos permisos; panel()/categorias() siguen exigiendo 'gastos' a
-// secas. El Controlador decide adentro qué tanto puede hacer cada quien
-// mirando puede($usuario, 'gastos') (acceso completo) vs. solo
-// 'gastos_registrar' (crear nada más) — ver GastosController::formulario().
+// 'gastos_registrar' (2026-11-14) = permiso para registrar una salida de
+// caja como "Gasto del negocio" desde el POS (PosController/PosApiController
+// — ver lib/pos.php::registrar_movimiento_caja()). Desde 2026-12-15 es la
+// ÚNICA vía con la que una vendedora puede crear un gasto nuevo: ya NO da
+// acceso a gasto_form.php (ver 'gastos_propios' abajo) — GastosController::
+// formulario() exige 'gastos' a secas (solo admin: crear/editar/eliminar).
+// 'gastos_propios' (2026-12-15) = módulo de Gastos de SOLO CONSULTA para
+// vendedoras: mismo panel/diseño que ve el admin (GastosController::panel(),
+// misma vista gastos/panel.php), pero sin el botón "+ Registrar gasto" y
+// filtrado en el propio Modelo (Gasto::listado()/contarListado() reciben
+// $creadoPor) a únicamente los gastos que esa vendedora registró — nunca los
+// de otra vendedora ni los de un admin. No puede entrar a gasto_form.php
+// (ver arriba): clic en una fila no hace nada para quien no tiene 'gastos'.
 // 'representante' (2026-11-22, Etapa 2 de Proveedores) = acceso EXTERNO para
 // un representante de un proveedor (ej. el vendedor de Coca-Cola): la unica
 // persona ajena a la casa que entra al sistema. Su unico modulo es
@@ -58,17 +62,36 @@
 // auditoria, info del sistema), dentro de Administracion. Solo admin --
 // mismo criterio que 'avisos': nadie mas administra claves API ni genera
 // respaldos de la BD.
+// 'asistencia' (2026-12-12, modulo Asistencia, Fase 1) = gestion completa:
+// fichas de trabajadores, jornadas contractuales, turnos/reemplazos,
+// planilla, correcciones (aprobar/rechazar) y cierre mensual. Solo admin --
+// mismo criterio que 'avisos'/'configuracion': informacion laboral sensible.
+// 'mi_asistencia' (2026-12-12) = version acotada para CUALQUIER trabajador
+// (tenga o no acceso al POS): marcar su propia entrada/salida, consultar
+// solo sus propios registros/horas y solicitar correcciones -- nunca ver ni
+// tocar datos de otro trabajador. La marcacion en si queda ademas restringida
+// a un dispositivo autorizado del negocio (ver dispositivos_autorizados en
+// lib/esquema.sql); consultar lo propio NO exige ese dispositivo. Un usuario
+// con 'mi_asistencia' sin ninguna otra fila en PERMISOS (rol 'trabajador',
+// abajo) no puede ver ningun otro modulo -- mismo mecanismo que ya usa
+// 'representante'.
 const PERMISOS = [
-    'admin'          => ['ventas', 'facturas', 'fiados', 'ingresos', 'gastos', 'productos', 'herramientas', 'negocios', 'usuarios', 'avisos', 'reposicion', 'configuracion'],
-    'vendedor'       => ['ventas', 'facturas', 'fiados', 'productos', 'herramientas', 'gastos_registrar', 'reposicion'],
+    'admin'          => ['ventas', 'facturas', 'fiados', 'ingresos', 'gastos', 'productos', 'herramientas', 'negocios', 'usuarios', 'avisos', 'reposicion', 'configuracion', 'asistencia', 'mi_asistencia'],
+    'vendedor'       => ['ventas', 'facturas', 'fiados', 'productos', 'herramientas', 'gastos_registrar', 'gastos_propios', 'reposicion', 'mi_asistencia'],
+    'trabajador'     => ['mi_asistencia'],
     'representante'  => ['portal_proveedor'],
 ];
 
 // Etiquetas legibles de los roles (orden = orden en los formularios).
 // 'representante' no esta aca a proposito (ver nota de PERMISOS arriba).
+// 'trabajador' (2026-12-12) SI esta aca a proposito, a diferencia de
+// 'representante': es personal de la casa (ej. bodega/limpieza) que necesita
+// marcar asistencia pero no vender -- se crea igual que cualquier otro desde
+// usuarios.php, por eso debe aparecer en el selector de roles.
 const ROLES = [
-    'admin'    => 'Administrador',
-    'vendedor' => 'Vendedor',
+    'admin'      => 'Administrador',
+    'vendedor'   => 'Vendedor',
+    'trabajador' => 'Trabajador',
 ];
 
 /** ¿El usuario (por su rol) tiene acceso al módulo dado? */

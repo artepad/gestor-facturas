@@ -20,6 +20,7 @@ final class UsuariosController extends BaseController
         $usuario = $this->exigirPermiso('usuarios');
         require_once dirname(__DIR__, 2) . '/lib/permisos.php'; // roles_disponibles(), nombre_rol()
         require_once dirname(__DIR__, 2) . '/lib/pos.php';      // huella_pin() del cerrojo de la caja
+        require_once dirname(__DIR__, 2) . '/lib/ui.php';       // parsear_monto(), clp()
 
         $error = '';
         $exito = '';
@@ -41,6 +42,20 @@ final class UsuariosController extends BaseController
                 $colorPost = Request::post('color');
                 $color = preg_match('/^#[0-9a-fA-F]{6}$/', $colorPost) ? strtolower($colorPost) : Usuario::colorSugerido();
 
+                // Meta mensual de ventas (Home del vendedor, Fase 4): solo
+                // aplica a rol=vendedor -- cualquier otro rol la deja en
+                // null, aunque el formulario mande algo (ej. se cambió el
+                // rol en el mismo guardado), para que no quede una meta
+                // huérfana en una cuenta que ya no es vendedora. Campo
+                // vacío = sin meta/"desactivada" (parsear_monto ya
+                // devuelve null para una cadena vacía).
+                $metaPost = trim((string)($_POST['meta_mensual'] ?? ''));
+                $metaInvalida = false;
+                $meta = $metaPost === '' ? null : \parsear_monto($metaPost);
+                if ($metaPost !== '' && ($meta === null || $meta < 0)) {
+                    $metaInvalida = true;
+                }
+
                 // Salvaguarda: no dejar el sistema sin ningún administrador
                 $degradaUltimoAdmin = false;
                 if ($uid && $rol !== 'admin' && Usuario::rolDe($uid) === 'admin') {
@@ -59,6 +74,8 @@ final class UsuariosController extends BaseController
                     $error = 'La contraseña debe tener al menos 6 caracteres.';
                 } elseif ($degradaUltimoAdmin) {
                     $error = 'Debe quedar al menos un administrador. Nombra otro admin antes de cambiar este rol.';
+                } elseif ($metaInvalida) {
+                    $error = 'La meta mensual debe ser un monto válido.';
                 } else {
                     try {
                         if ($uid) {
@@ -81,6 +98,17 @@ final class UsuariosController extends BaseController
                         // Reasignar negocios (los roles no-admin trabajan solo sus negocios)
                         $negociosAntes = $antes ? Usuario::negociosIdsDe($uid) : [];
                         Usuario::reasignarNegocios($uid, $rol !== 'admin' ? $negociosSel : []);
+
+                        // Meta mensual de ventas: solo queda guardada si el rol final es
+                        // vendedor (ver comentario de arriba sobre no dejarla huérfana).
+                        $metaAntes = $antes['meta_mensual'] ?? null;
+                        $metaNueva = $rol === 'vendedor' ? $meta : null;
+                        Usuario::actualizarMetaMensual($uid, $metaNueva);
+                        $metaCambio = null; // null = no cambió
+                        if ((float)($metaAntes ?? 0) !== (float)($metaNueva ?? 0) || ($metaAntes === null) !== ($metaNueva === null)) {
+                            $metaCambio = $metaNueva === null ? 'desactivada' : ($metaAntes === null ? 'establecida' : 'modificada');
+                        }
+
                         $exito = 'Usuario guardado.';
 
                         require_once dirname(__DIR__, 2) . '/lib/auditoria.php';
@@ -91,6 +119,10 @@ final class UsuariosController extends BaseController
                             if ($pinCambio !== null) {
                                 \registrar_auditoria(\App\Core\Database::pdo(), $usuario, 'usuarios', 'establecer_pin_usuario', null,
                                     'Estableció el PIN de caja de ' . $nombre, null, 'usuario', $uid, null, true);
+                            }
+                            if ($metaCambio === 'establecida') {
+                                \registrar_auditoria(\App\Core\Database::pdo(), $usuario, 'usuarios', 'cambiar_meta_usuario', null,
+                                    'Asignó una meta mensual de ' . \clp($metaNueva) . ' a ' . $nombre, null, 'usuario', $uid, null, true);
                             }
                         } else {
                             $antesFmt = [
@@ -121,6 +153,16 @@ final class UsuariosController extends BaseController
                                     $pinCambio === 'borrado' ? 'borrar_pin_usuario' : 'cambiar_pin_usuario', null,
                                     ($pinCambio === 'borrado' ? 'Borró' : 'Cambió') . ' el PIN de caja de ' . $nombre,
                                     null, 'usuario', $uid, null, true);
+                            }
+                            if ($metaCambio !== null) {
+                                $descMeta = match ($metaCambio) {
+                                    'desactivada' => 'Desactivó la meta mensual de ' . $nombre,
+                                    'establecida' => 'Asignó una meta mensual de ' . \clp($metaNueva) . ' a ' . $nombre,
+                                    default       => 'Cambió la meta mensual de ' . $nombre . ' a ' . \clp($metaNueva)
+                                        . ' (antes ' . \clp((float)$metaAntes) . ')',
+                                };
+                                \registrar_auditoria(\App\Core\Database::pdo(), $usuario, 'usuarios', 'cambiar_meta_usuario', null,
+                                    $descMeta, null, 'usuario', $uid, null, true);
                             }
                         }
                     } catch (\Throwable $e) {

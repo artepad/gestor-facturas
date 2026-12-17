@@ -1,4 +1,4 @@
-# CLAUDE.md — Plataforma web (admin.minimark.cl)
+# CLAUDE.md — Plataforma web (admin.minimark.cl / app.minimark.cl)
 
 Guía para Claude Code cuando trabaje **dentro de la carpeta `web/`**. Este es un
 proyecto separado en su intención (el dashboard web), aunque vive en el mismo
@@ -6,6 +6,23 @@ repositorio que la app de escritorio de Python. **`web/docs/CONTRATO.md`**
 documentaba el antiguo "puente" de sincronización con el cliente Python; se
 retiró el 2026-12-10 (ver «Qué NO hacer aquí») y ese documento ahora es solo
 histórico.
+
+> **Estado de la migración de dominio (actualizado 2026-12-17).** Hay **dos
+> instalaciones del mismo código** en HostGator mientras dura la transición:
+> - **`admin.minimark.cl`** — la instalación **en producción real** hoy
+>   (negocios, usuarios y ventas reales). Todo este documento describe el
+>   comportamiento del sistema, que es el mismo en los dos dominios — no es
+>   una guía de "cómo era admin.minimark.cl antes".
+> - **`app.minimark.cl`** — instalación **limpia y nueva**, creada el
+>   2026-12-16/17 (Etapa 2 de la migración: subdominio + BD + esquema
+>   corregido + primer admin ya funcionando). **Todavía no tiene negocios
+>   reales cargados ni está en uso** — es la que reemplazará a
+>   `admin.minimark.cl` cuando se complete la carga de datos reales (Etapa 4,
+>   pendiente). Hasta que eso pase, `admin.minimark.cl` sigue siendo la que
+>   usan las vendedoras a diario: **no se toca, no se apaga**.
+> - `web/docs/DESPLIEGUE.md` tiene el detalle operativo de ambas rutas
+>   (actualizar la que está en producción vs. terminar de poner en marcha la
+>   nueva).
 
 > **Todo `web/` sigue la arquitectura en capas** (Router → Controlador →
 > Modelo → Vista, en `app/`): POS, Fiados, Gastos, Sistema, Usuarios,
@@ -78,50 +95,76 @@ web/
 ├── .htaccess            HTTPS forzado + seguridad + reescribe todo lo que no sea un
 │                        archivo real hacia index.php
 │
-├── lib/
+├── lib/                 (14 archivos — lógica de negocio compartida, la mayoría envuelta
+│   │                    por un Modelo de app/, ver más abajo)
 │   ├── db.php           obtener_pdo() (singleton PDO), cargar_config(), responder_json()
-│   ├── auth.php         login/sesión + control de acceso por negocio
+│   ├── auth.php         login/sesión + control de acceso por negocio + bloqueo de intentos
 │   ├── permisos.php     matriz RBAC rol→módulos + exigir_permiso()
 │   ├── ui.php           layout compartido (sidebar, footer) + helpers de formato + íconos SVG
-│   ├── productos.php    carga del catálogo Excel de Eleventa + estado + búsqueda de productos
+│   ├── productos.php    carga del catálogo Excel (propio o de Eleventa) + importación con
+│   │                    vista previa + unificación de catálogos + búsqueda de productos
 │   ├── gastos.php       helpers del módulo Gastos (categorías, totales)
 │   ├── pos.php          TODA la lógica de negocio del POS: caja, ventas, promociones,
-│   │                    inventario y compras — sigue siendo la
+│   │                    inventario, compras y cortes (registrar_corte()) — sigue siendo la
 │   │                    única fuente de verdad del SQL del POS; los Modelos de app/ son
-│   │                    envoltorios sobre estas funciones, no una reescritura (ver abajo).
-│   │                    También tiene registrar_corte() (venía de lib/eleventa.php,
-│   │                    retirado 2026-11-14 — ver módulo Ingresos más abajo)
+│   │                    envoltorios sobre estas funciones, no una reescritura (ver abajo)
 │   ├── auditoria.php    registrar_auditoria() + cambios_json() (antes/después)
 │   ├── factura_ia.php   lectura de cabecera de una factura con IA (Claude), llamada
 │   │                    directo por curl/streams desde "Agregar factura" — puerto de
 │   │                    src/classifier.py+validacion.py del lado Python (ver «Facturas:
 │   │                    subida directa con IA» más abajo)
-│   └── esquema.sql      definición de todas las tablas MySQL
+│   ├── cifrado.php      cifrar_secreto()/descifrar_secreto() (AES-256-GCM) — guarda la
+│   │                    clave de la API de IA cifrada en BD (ver módulo Configuración)
+│   ├── respaldo_bd.php  generar_respaldo_bd() — respaldo manual de la BD en PHP puro
+│   │                    (sin mysqldump/exec), ver módulo Configuración
+│   ├── version.php      VERSION_WEB — fuente única de la versión mostrada en el footer
+│   ├── asistencia_excel.php  informes de Asistencia en PDF/Excel (módulo Asistencia)
+│   └── esquema.sql      definición de todas las 55 tablas MySQL — ver «Modelo de datos»
+│                        más abajo para el inventario completo
 │
 ├── app/
 │   ├── bootstrap.php      arranque: autoload, errores, sesión
 │   ├── routes.php         TABLA DE RUTAS completa: qué dirección va a qué Controlador
 │   │                      (ver «El Router» más abajo)
 │   ├── Core/              Config, Database, Request, Router, Session, View, helpers.php
-│   ├── Controllers/       un Controlador por pantalla migrada, o por grupo de pantallas
-│   │                      relacionadas (POS + Fiados + Gastos + Sistema + Usuarios +
-│   │                      Facturas + Negocios + Ingresos + Herramientas — esta última con
-│   │                      5: Herramientas, Productos, Etiquetas, Ofertas, Catalogo) +
-│   │                      FacturaIaController (JSON, "Agregar factura": ver más abajo)
-│   ├── Models/            envoltorios sobre lib/pos.php (CajaSesion, Venta, Promocion,
-│   │                      Inventario, Compra) + PrecioFV, Cliente, Home, Usuario, Factura,
-│   │                      Negocio y Producto (SQL propio, salvo Producto que además envuelve
-│   │                      lib/productos.php) + Gasto (envuelve lib/gastos.php para lo que
-│   │                      ya existía ahí, SQL propio para el resto) + Corte (SQL propio;
-│   │                      ya no envuelve nada de lib/ — ver «Arquitectura del POS» abajo)
-│   └── views/             una vista PHP por pantalla (caja/, pos/, inventario/, compras/,
-│                          promociones/, precios_fv/imprimir.php, fiados/,
-│                          gastos/, auth/, home/, usuarios/, facturas/, negocios/, ingresos/,
-│                          herramientas/, productos/, etiquetas/, ofertas/, catalogo/).
-│                          ver_pdf.php no tiene vista (responde el PDF directo)
-│   └── partials/           fragmentos sin Controlador propio, incluidos con require
-│                          directo desde más de una vista (ver "Contador de Caja" en
-│                          «Arquitectura del POS» más abajo — el único que hay hoy)
+│   ├── Controllers/       (37 archivos) un Controlador por pantalla migrada, o por grupo de
+│   │                      pantallas relacionadas: Auth, Home, Base (clase padre) + POS
+│   │                      (Pos, PosApi, Caja) + Fiados + Gastos + Facturas + FacturaIa (JSON) +
+│   │                      Negocios + Usuarios + Ingresos + Herramientas (Herramientas,
+│   │                      Productos, Etiquetas, Ofertas, Catalogo, MigracionDepartamentos) +
+│   │                      Inventario + Compras + Proveedores + PortalProveedor +
+│   │                      Promociones + Reposicion + ReposicionApi + Avisos +
+│   │                      Configuracion + VerPdf + Asistencia (AsistenciaApi,
+│   │                      AsistenciaCierre, AsistenciaCorreccion, AsistenciaPlanilla,
+│   │                      AsistenciaReportes, MiAsistencia, Trabajadores)
+│   ├── Models/            (25 archivos) envoltorios sobre lib/pos.php (CajaSesion, Venta,
+│   │                      Promocion, Inventario, Compra) + PrecioFV, Cliente, Home, Usuario,
+│   │                      Factura, Negocio, Respaldo y Producto (SQL propio, salvo Producto
+│   │                      que además envuelve lib/productos.php) + Gasto (envuelve
+│   │                      lib/gastos.php para lo que ya existía ahí, SQL propio para el
+│   │                      resto) + Corte, Auditoria, Aviso, Configuracion,
+│   │                      DispositivoAutorizado, Reposicion, Trabajador y los 4 de
+│   │                      Asistencia (AsistenciaCalculo, AsistenciaCierre,
+│   │                      AsistenciaCorreccion, AsistenciaReporte) — SQL propio, sin
+│   │                      equivalente en lib/
+│   ├── views/             (32 carpetas, una por pantalla o grupo) caja/, pos/, inventario/,
+│   │                      compras/, promociones/, precios_fv/, fiados/, gastos/, auth/,
+│   │                      home/, usuarios/, facturas/, negocios/, ingresos/, herramientas/,
+│   │                      productos/, etiquetas/, ofertas/, catalogo/, proveedores/,
+│   │                      portal_proveedor/, avisos/, configuracion/, reposicion/,
+│   │                      migracion_departamentos/, trabajadores/, mi_asistencia/,
+│   │                      asistencia_planilla/, asistencia_reportes/, asistencia_cierre/,
+│   │                      asistencia_correcciones/ y views/partials/ (ver abajo).
+│   │                      ver_pdf.php no tiene vista (responde el PDF directo)
+│   └── partials/          **ojo: hay DOS carpetas de parciales, no una sola** — inconsistencia
+│                          real encontrada en la auditoría de 2026-12-17, no corregida a
+│                          propósito (es solo de organización, no afecta el funcionamiento):
+│                          `app/views/partials/contador_caja.php` (el original, documentado
+│                          en «Arquitectura del POS» más abajo) y `app/partials/
+│                          asistencia_marcar.php` (del módulo Asistencia, en una carpeta
+│                          hermana nueva). Los dos son fragmentos sin Controlador propio,
+│                          incluidos con require directo desde más de una vista. Si se
+│                          reorganiza alguna vez, unificarlos en una sola ubicación.
 ├── sw.js                service worker: la caja abre y vende sin internet
 ├── manifest.webmanifest hace la caja instalable como aplicación
 │
@@ -147,7 +190,8 @@ web/
 │
 ├── docs/                 toda la documentación que no es código (nada de esto se ejecuta ni
 │   │                     se sirve por la web — FilesMatch "\.md$" en .htaccess las bloquea
-│   │                     igual). Solo 6 documentos a propósito (ver «Documentación» abajo):
+│   │                     igual). 9 documentos a propósito, cada uno con un rol distinto y
+│   │                     sin solaparse entre sí (ampliado 2026-12-17, antes eran 7):
 │   ├── bitacora-migracion.md       registro fase por fase de la migración a capas — el
 │   │                               "cómo y por qué" se llegó a la arquitectura actual
 │   ├── CONTRATO.md                 HISTÓRICO: formato del antiguo contrato de sincronización con
@@ -158,7 +202,15 @@ web/
 │   │                               antes de tocar nada ahí (la arquitectura técnica vigente
 │   │                               está en CLAUDE.md, no acá, para no tener dos fuentes)
 │   ├── INSTALAR_POS.md             instalación del POS en un PC (modo kiosco incluido)
-│   └── MIGRACION_POS.md            guía para migrar un negocio desde Eleventa al POS propio
+│   ├── MIGRACION_POS.md            guía para migrar un negocio desde Eleventa al POS propio
+│   ├── ASISTENCIA_DISENO.md        diseño y decisiones del módulo Asistencia (Fases 1-8, completo) — leer
+│   │                               antes de tocar fichas/jornadas/turnos/reportes/cierre
+│   ├── SEGURIDAD.md                NUEVO (2026-12-17): índice de mecanismos de seguridad
+│   │                               (auth, RBAC, cifrado, CSRF, auditoría) — qué existe y
+│   │                               dónde, sin repetir el detalle técnico de este archivo
+│   └── CAMBIOS.md                  NUEVO (2026-12-17): bitácora de hitos importantes, con
+│                                   fecha, para no depender solo de leer todo CLAUDE.md para
+│                                   saber "cuándo pasó qué" — git log/tags son la fuente exacta
 │
 ├── scripts/              utilidades de consola (guardadas con PHP_SAPI !== 'cli')
 │   ├── smoke.php                   prueba de humo: recorre las rutas clave y compara
@@ -356,7 +408,39 @@ agregar su línea en `app/routes.php` con `$ambos()`. No hace falta tocar el
 
 ## Modelo de datos (MySQL)
 
-Definición canónica en `lib/esquema.sql`. Tablas:
+Definición canónica en `lib/esquema.sql`.
+
+> **Inventario completo verificado (2026-12-17): son 55 tablas** (contadas
+> directamente de `lib/esquema.sql`, confirmado además por la instalación
+> limpia real en `app.minimark.cl` — ver Etapa 2 de la migración de dominio).
+> Esta lista existe porque la descripción módulo por módulo de más abajo,
+> aunque detallada, **nunca fue un inventario exhaustivo** — varias tablas de
+> apoyo (ej. `intentos_login`, `producto_stock`, `aviso_horarios`) solo se
+> mencionan de pasada o ni se nombran en el texto. Si alguna vez una cuenta de
+> tablas no da 55, es señal de que el esquema cambió sin actualizar esta
+> lista — a revisar primero acá.
+>
+> | Módulo | Tablas |
+> |---|---|
+> | Negocios y usuarios (4) | `negocios`, `usuarios`, `usuario_negocio`, `intentos_login` (bloqueo de intentos de login fallidos) |
+> | Facturas (2) | `facturas`, `detalle_factura` |
+> | Fiados (3) | `clientes`, `fiados`, `abonos` |
+> | Auditoría (1) | `auditoria` |
+> | Ingresos / cortes de caja (5) | `correos_corte` (histórico, solo lectura), `cajeros`, `cortes`, `corte_movimientos`, `corte_departamentos` |
+> | Productos y catálogo (9) | `productos`, `producto_stock`, `producto_cargas`, `producto_unificaciones`, `producto_unificacion_items`, `producto_importaciones`, `producto_importacion_items`, `categorias_producto`, `producto_proveedor` |
+> | Gastos (2) | `categorias_gasto`, `gastos` |
+> | Frutas y Verduras (1) | `precios_fv` |
+> | POS: caja / ventas / promociones (7) | `caja_sesiones`, `caja_movimientos`, `ventas`, `venta_items`, `venta_pagos`, `ventas_espera`, `promociones` |
+> | Inventario (1) | `inventario_movimientos` |
+> | Proveedores y Compras (3) | `proveedores`, `compras`, `compra_items` |
+> | Avisos (3) | `avisos`, `aviso_horarios`, `aviso_negocio` |
+> | Reposición entre sucursales (4) | `reposicion_solicitudes`, `reposicion_items`, `reposicion_eventos`, `reposicion_evento_visto` |
+> | Configuración (1) | `configuracion` (fila única, id=1: IA, respaldos) |
+> | Asistencia (9) | `trabajadores`, `jornadas_contractuales`, `patrones_turno`, `turnos_programados`, `jornadas_trabajador`, `correcciones_asistencia`, `cierres_asistencia`, `cierre_asistencia_detalle`, `dispositivos_autorizados` |
+>
+> El detalle de cada tabla (columnas, relaciones, reglas de negocio) sigue
+> viviendo en la descripción de su módulo, más abajo en este documento — esta
+> tabla es solo el índice para poder contar/verificar de un vistazo.
 
 - **`negocios`** — perfil de cada almacén: `slug` (único, identificador corto),
   `nombre`, `rut`, `telefono`, `direccion`, `correo`, `activo`. Se desactiva sin
@@ -2609,35 +2693,474 @@ carrito se guarda en cada cambio, así que sobrevive a un corte de luz. El **PIN
 (`usuarios.pin_hash`) desbloquea la caja localmente: es un cerrojo de terminal, **no
 seguridad fuerte** — está anotado así en `huella_pin()`.
 
+**Módulo Asistencia** (control de jornadas/turnos/reemplazos, 2026-12-13,
+Fases 1-8 — **módulo completo. Diseño y decisiones completas en
+`web/docs/ASISTENCIA_DISENO.md`, leer ese documento antes de tocar nada de
+este módulo**, para no perder el contexto en futuras compactaciones).
+Resumen mínimo: `trabajadores` es siempre 1 a 1 con un `usuario`;
+`jornadas_contractuales`/`turnos_programados`/`jornadas_trabajador` son tres
+tablas separadas (contrato, plan, marcación real) que nunca se fusionan;
+`App\Models\AsistenciaCalculo::calcularRango()` es el único motor de cálculo
+de horas (sin colación — se eliminó a pedido del dueño) y lo reutilizan la
+planilla (`asistencia_planilla.php`, solo admin), "Mi asistencia"
+(`mi_asistencia.php`, cualquier rol, siempre la propia ficha), los
+Reportes/Cierre (Fase 7: informes PDF/Excel por trabajador o por negocio
+en `asistencia_reportes.php`, y cierre mensual por negocio o general en
+`asistencia_cierre.php` solo admin, que congela un snapshot reproducible y
+bloquea el período) y las **Correcciones de asistencia** (Fase 8,
+2026-12-13): desde "Mi asistencia" cualquier trabajadora puede pedir
+corregir una marcación o agregar una que se le olvidó marcar (motivo
+obligatorio); un admin aprueba o rechaza desde
+`asistencia_correcciones.php` (nunca puede aprobar su propia solicitud).
+Las correcciones **aprobadas** se superponen en vivo dentro de
+`AsistenciaCalculo::calcularRango()` — la marcación original en
+`jornadas_trabajador` nunca se toca ni se borra. Sin cálculo de
+remuneraciones ni horas extra en pesos — solo horas. Marcar asistencia
+exige PIN (`usuarios.pin_hash`, el mismo de Caja) + un dispositivo
+autorizado (`dispositivos_autorizados`).
+
+**Home del vendedor — rediseño motivador (2026-12-15, plan de 4 fases
+aprobado por el dueño, Fase 1 implementada — leer esto antes de tocar
+`HomeController`/`Home.php`/`home/vendedor.php`, para no perder el contexto
+en futuras compactaciones).** El dueño pidió un Home distinto para el rol
+`vendedor` (bienvenida personalizada, estadísticas de ventas por período,
+gráfico de evolución, récords personales, meta mensual con barra de
+progreso, reconocimientos automáticos, "Mi actividad" y los accesos a
+Herramientas de siempre), explícitamente **sin** puntos/niveles/rankings
+entre trabajadoras ni desafíos complejos (el negocio tiene 1-2 vendedoras
+por sucursal: no hay a quién rankear). Investigación previa confirmó:
+`ventas.usuario_id` atribuye correctamente una venta a quien la cobró
+(`estado='completada'` excluye las anuladas); `auditoria` (acciones
+`crear_precio_fv`/`editar_precio_fv`/`eliminar_precio_fv` y
+`crear_producto`/`editar_producto`/etc.) es la fuente correcta para "Mi
+actividad" — `productos.actualizado_por` solo guarda el ÚLTIMO editor, no
+un historial; `facturas.creada_por` atribuye una factura subida por web. El
+admin existente (`Home::ventasPorNegocio()` y afines) lee la tabla `cortes`
+(agregado de TURNO, puede mezclar cajeras) — **nunca sirve para una
+estadística personal**, por eso nace un método paralelo que lee `ventas`
+directo filtrado por `usuario_id`.
+
+**Plan aprobado (4 fases, NO avanzar a una fase sin pedirlo el dueño):**
+1. **Diseño inicial y estadísticas de ventas** (implementada en esta
+   entrega): bienvenida + ventas propias hoy/semana/mes/año comparadas
+   contra el período equivalente anterior.
+2. Gráfico de evolución (el dueño pidió explícitamente **curvas
+   interactivas**, no el gráfico de barras SVG que ya usa el Home de
+   admin) + "Mi actividad" (productos agregados/precios actualizados/
+   facturas registradas) — acá hay que **distinguir un cambio real de
+   precio de venta/costo de una edición general del producto** (mirar el
+   diff JSON de `auditoria.detalle`, que arma `cambios_json()`, buscando
+   si `precio_venta`/`precio_costo` aparecen entre los campos que
+   cambiaron — nunca contar todo `editar_producto` como si fuera un
+   cambio de precio).
+3. Récords personales (mejor día/semana/mes) + reconocimientos
+   automáticos (felicitar al superar un récord o la meta) — pensados
+   como un aviso que se calcula al vuelo cada vez (stateless), sin
+   guardar qué reconocimiento ya se mostró.
+4. Meta mensual con barra de progreso — requiere una columna nueva,
+   `usuarios.meta_mensual_ventas DECIMAL(14,2) NULL` (no existe
+   todavía); pensada para que la fije el **administrador**, no la propia
+   vendedora, para que conserve su valor motivador.
+
+**Fase 1 — qué se construyó:** `HomeController::index()` (`app/Controllers/HomeController.php`)
+bifurca al toque, antes de cualquier cálculo del tablero de admin, cuando
+`$usuario['rol'] === 'vendedor'`, hacia `homeVendedor()` — un método
+**separado**, con su propia copia de la lógica de "Requiere atención" y de
+Herramientas (duplicada a propósito en vez de extraída a un método
+compartido con `index()`: así un ajuste futuro al Home de administrador
+nunca puede arrastrar sin querer un cambio de comportamiento a este, ni
+viceversa). `Home::misVentas(int $usuarioId, string $desde, string $hasta)`
+(`app/Models/Home.php`) es el único método nuevo del Modelo — una sola
+consulta (`SUM(total) WHERE usuario_id=? AND estado='completada' AND
+DATE(fecha) BETWEEN ? AND ?`) que sirve los cuatro períodos y sus
+equivalentes anteriores con solo variar las fechas. Vista nueva
+`app/views/home/vendedor.php`, reutilizando los componentes visuales ya
+existentes (`.stat-card`/`.ingresos-stats`/`.saludo-cab`/`.home-tools`/
+`.atencion-item`) — único CSS nuevo: `.stat-card-ic` (ícono chico arriba a
+la derecha de la tarjeta), con el `position:relative` que necesita acotado
+a un contenedor nuevo (`.stats-con-icono`) para no afectar los demás usos
+de `.stat-card` del sitio.
+- **"Comparar períodos equivalentes para evitar porcentajes engañosos"**:
+  "Hoy" no muestra ningún porcentaje (un día a medias contra cualquier otro
+  día completo sería precisamente el tipo de comparación engañosa que se
+  pidió evitar); "Semana" compara contra el mismo tramo corrido 7 días
+  atrás; "Mes" y "Año" comparan contra el mismo rango del período anterior
+  **recortado al mismo día del mes** (`HomeController::diaClamp()`, ej. el
+  15 de diciembre compara contra el 1-15 de noviembre, nunca contra
+  noviembre completo) — a propósito distinto del Home de administrador
+  existente (que sí compara un mes parcial contra el anterior completo:
+  **ese código no se tocó**, el nuevo método es independiente). Sin
+  período anterior con ventas (`anterior <= 0`), no se muestra ningún
+  porcentaje (evita un "+infinito%" sin sentido).
+- **Nada del Home de administrador se tocó**: `index()` sigue siendo
+  exactamente el mismo método, alcanzado solo por `rol !== 'vendedor'`;
+  verificado en el navegador que el Home de admin se ve idéntico a antes.
+  Verificado también en el navegador, con la cuenta de prueba de Carol
+  (vendedora), que los montos y porcentajes mostrados calzan con lo que
+  arroja la base de datos directamente.
+
+**Fase 2 — qué se construyó (2026-12-15):** gráfico de evolución (curvas) +
+"Mi actividad", con un solo selector de período (Semana/Mes/Año,
+`#periodoSelector` en `home/vendedor.php`) que controla los dos bloques a
+la vez — sin AJAX: `homeVendedor()` calcula los 3 períodos de una vez y los
+manda al navegador como JSON (`window.GRAFICO_VENTAS`/`window.MI_ACTIVIDAD`),
+el selector solo alterna qué parte de ese JSON se dibuja.
+- **Gráfico** (`assets/grafico_ventas.js`, SVG dibujado a mano con un spline
+  Catmull-Rom → Bézier, **sin ninguna librería de gráficos** — mismo
+  criterio "sin build, sin npm" del resto del sitio): dos curvas por
+  período, "este período" (sólida, azul, con área sombreada) y "período
+  anterior" (punteada, gris) — a diferencia de las tarjetas de la Fase 1,
+  acá el período anterior se muestra **completo** (el mes/año anterior
+  entero, no recortado al mismo día) porque una curva visual no es un solo
+  número que pueda malinterpretarse como "engañoso": verla completa da más
+  información, no menos. Un día que todavía no ocurre (más adelante que
+  hoy, en la serie "actual") o que no existe en un mes más corto queda
+  `null` — el trazo no se dibuja ahí en vez de inventar un $0. El tooltip
+  (`#graficoTooltip`, posicionado a mano con `mousemove` sobre un `<rect>`
+  transparente encima del SVG) muestra **la fecha propia de cada línea por
+  separado** — ej. "10-12-2026 → Este período: $0" y, aparte, "10-11-2026
+  → Período anterior: $29.400" — nunca una sola fecha compartida: **se
+  encontró y corrigió un bug real durante la prueba manual** donde la
+  primera versión mostraba la fecha de diciembre junto al monto de
+  noviembre (una sola variable `fecha` que privilegiaba la serie "actual"
+  aunque el monto mostrado fuera el de "anterior").
+- **Nuevos métodos en `App\Models\Home`**: `misVentasPorDia()`/
+  `misVentasPorMes()` (agrupan `misVentas()` de la Fase 1 por día/mes, para
+  dibujar la curva en vez de un solo total), `misProductosNuevos()`
+  (`auditoria.accion='crear_producto'`), `misPreciosModificados()` y
+  `misFacturasRegistradas()`.
+- **"Precios realmente modificados" — distinguir el cambio real de una
+  edición general**: se lee `auditoria.detalle` (el diff JSON que arma
+  `cambios_json()` para `editar_producto`) y solo cuenta si `precio_venta`
+  o `precio_costo` aparecen entre los campos que cambiaron — una edición de
+  solo nombre/categoría/etc. no cuenta. **Alcance a propósito**: esta
+  métrica cubre el módulo Productos únicamente, no los precios de Frutas y
+  Verduras (`editar_precio_fv`) — ese módulo no deja un diff estructurado
+  del precio (solo lo menciona en el texto de la `descripcion`), así que
+  sumarlo habría requerido leer texto libre en vez de datos estructurados;
+  si el dueño quiere incluirlo más adelante, es un ajuste aparte.
+- **"Evitar contabilizar modificaciones repetitivas del mismo producto"**:
+  `misPreciosModificados()` cuenta `referencia_id` **distintos**, no filas
+  de `auditoria` — probado con datos reales de Carol en el ambiente local:
+  3 ediciones de precio sobre el MISMO producto (`referencia_id=15075`,
+  2026-11-21/22) cuentan como **1**, no 3.
+- **Facturas registradas**: `facturas.creada_por` + `eliminada_en IS NULL`
+  (una factura borrada con soft-delete no cuenta como actividad).
+- **CSS nuevo, acotado**: `.periodo-selector`/`.tipo-btn.t-azul` (reusa la
+  forma ya existente de `.tipo-btn` de Ofertas, solo con color propio),
+  `.grafico-*` (curvas, leyenda, tooltip) — nada de esto toca clases
+  compartidas con otras pantallas.
+- Probado end-to-end con los datos reales de Carol en el ambiente local:
+  pestaña "Mes" (el mes en curso, sin actividad) muestra 0/0/0 y la curva
+  correcta; pestaña "Año" muestra 2 productos nuevos / 1 precio modificado
+  (deduplicado) / 1 factura, calzando exactamente con una consulta SQL
+  directa; "Semana" también correcta. Sin errores en la consola del
+  navegador. Probado en vista móvil (375px): selector, gráfico y tarjetas
+  se adaptan bien. Confirmado otra vez que el Home de administrador se ve
+  idéntico a antes. `scripts/smoke.php` 76/76 antes y después.
+
+**Fase 3 — qué se construyó (2026-12-15): récords personales +
+reconocimientos automáticos.** Antes de empezar se verificó que el gráfico
+de la Fase 2 nunca dibuja un día futuro como venta de $0 (inspeccionando
+`window.GRAFICO_VENTAS` en vivo: los días posteriores a hoy ya llegaban
+como `null`, confirmado correcto sin tocar nada).
+- **Nuevos métodos en `App\Models\Home`** — todos sobre `ventas`, sin tabla
+  nueva: `misMejoresDias()` (top N históricos, `GROUP BY DATE(fecha) ORDER
+  BY v DESC`), `misMejorSemana()`/`misMejorMes()` (mejor semana/mes
+  históricos — semana vía `YEARWEEK(fecha,3)`, ISO, lunes a domingo, igual
+  criterio que el resto del Home) y sus contrapartes `...AntesDe()` (mejor
+  marca **excluyendo** el día/semana/mes en curso).
+- **"Evitar felicitaciones engañosas"**: una felicitación de récord
+  (`HomeController::homeVendedor()`) solo aparece si YA existía una marca
+  previa mayor que 0 que superar — comparar `$ventasHoy` contra el mejor
+  día **antes de hoy** (nunca contra sí mismo), y lo mismo para
+  semana/mes. La primera venta de la historia de alguien NO dispara un
+  "¡nuevo récord!" (no hay nada previo que superar, sería trivial/engañoso).
+  Probado insertando una venta de prueba de $40.000 (temporal, revertida
+  después) para Carol: aparecieron correctamente las 3 felicitaciones
+  (día/semana/mes), con los montos anterior/nuevo correctos; borrada la
+  venta, el Home volvió exactamente a sus números reales sin ningún rastro.
+- **Reconocimientos de actividad**: reusan **sin ninguna consulta nueva**
+  los conteos semanales de "Mi actividad" ya calculados en la Fase 2
+  (`$actividad['semana']`) — si productos/precios/facturas de esta semana
+  son > 0, aparece una línea de reconocimiento. No hay ponderación ni
+  puntaje: es un simple "sí hubo actividad esta semana", nunca un ranking.
+- **Sin puntos, niveles ni comparación entre trabajadores** (pedido
+  explícito): todo lo que se muestra es exclusivamente del propio usuario
+  autenticado — ninguna consulta compara contra otro `usuario_id`.
+- **Vista**: banner `.reconocimientos` (oculto por completo si no hay
+  ninguno que mostrar — "sin sobrecargar la pantalla") entre "Mis ventas" y
+  "Evolución y actividad", con una entrada suave y escalonada por tarjeta
+  (CSS `@keyframes`, sin JS) en vez de una animación continua — se prefirió
+  así para que se sintiera "profesional" y no un parpadeo molesto. Panel
+  nuevo "Récords personales" (ícono `trofeo`, agregado a `lib/ui.php::icono()`)
+  después de "Mi actividad": lista de los 5 mejores días + dos tarjetas
+  "Mejor semana"/"Mejor mes" (variante de color `.stat-card.t-amarillo`,
+  tono dorado consistente con "récord"). Si el vendedor no tiene ningún
+  historial de ventas todavía, se muestra un aviso en vez de una lista vacía.
+- Probado con los datos reales de Carol: top 5 mostró sus 2 días reales
+  (10-11-2026 $29.400, 13-12-2026 $2.000) en el orden correcto; "Mejor
+  semana" y "Mejor mes" calzaron exactamente con una consulta SQL directa
+  (semana 09-11 al 15-11-2026, mes Noviembre 2026, ambos $29.400). Sin
+  errores en la consola del navegador. Confirmado otra vez, al final, que
+  el Home de administrador sigue idéntico. `scripts/smoke.php` 76/76 antes
+  y después.
+
+**Fase 4 — qué se construyó (2026-12-15): meta mensual de ventas (última
+fase del plan de 4 fases para este rediseño).**
+- **Una sola columna nueva, nullable**: `usuarios.meta_mensual DECIMAL(14,2)
+  NULL` (`migrar.php`). `NULL` = sin meta asignada (oculta toda la sección
+  en el Home) y es también la forma de "desactivarla" — no hace falta una
+  columna aparte de activo/inactivo, volver a `NULL` ya la apaga. Como
+  `Usuario::porId()` ya hace `SELECT *`, no hizo falta tocar ningún otro
+  lado que ya leyera un usuario.
+- **Edición exclusiva de administrador**: campo nuevo "Meta mensual de
+  ventas" en `usuarios/index.php` (Editar usuario), visible solo cuando el
+  rol elegido es `vendedor` (mismo patrón JS que ya usa `#boxNegocios` para
+  mostrar/ocultar según el rol). **Defensa en profundidad en el servidor**
+  (`UsuariosController::index()`): el rol final decide, nunca lo que mandó
+  el formulario — `$metaNueva = $rol === 'vendedor' ? $meta : null`, igual
+  criterio que la línea ya existente `Usuario::reasignarNegocios($uid, $rol
+  !== 'admin' ? $negociosSel : [])` — así un cambio de rol en el mismo
+  guardado nunca deja una meta huérfana en una cuenta que ya no es
+  vendedora. Campo vacío = sin meta (`parsear_monto()` de `lib/ui.php` ya
+  devuelve `null` para una cadena vacía).
+- **"Impedir que los vendedores modifiquen sus propias metas" no necesitó
+  ningún código nuevo**: la matriz `PERMISOS` (ver «Roles y permisos» más
+  abajo) nunca le dio a `vendedor` el módulo `usuarios` — `UsuariosController::
+  index()` ya rebota a cualquier vendedor antes de que pueda llegar al
+  formulario de edición. La garantía es estructural, no un chequeo agregado
+  para esta función.
+- **Auditoría dedicada** (`cambiar_meta_usuario`, mismo criterio que los
+  cambios de PIN — una acción propia en vez de mezclarla en el diff general
+  de `editar_usuario`, para no pasar un monto formateado con separador de
+  miles por `cambios_json()`, que lo interpretaría mal — ver la advertencia
+  ya documentada sobre eso más arriba): tres mensajes según la transición
+  (`establecida`/`modificada`/`desactivada`), con los montos en texto plano
+  vía `clp()`. Probado en el navegador, por el formulario real (no solo por
+  SQL directo), las tres transiciones: sin meta → $X ("Asignó..."), $X → $Y
+  ("Cambió... (antes $X)") y $Y → vacío ("Desactivó...") — las tres quedaron
+  en `auditoria` con el texto esperado.
+- **Panel en el Home del vendedor, sin ninguna consulta nueva**: reutiliza
+  `$ventasMes` (ya calculado en `HomeController::homeVendedor()` para la
+  tarjeta "Mes" desde la Fase 1). "Reiniciar automáticamente el progreso al
+  comenzar un nuevo mes, manteniendo la meta configurada" no necesitó
+  ningún código propio: `$ventasMes` ya es "ventas de este mes a la fecha",
+  así que al cruzar a un mes nuevo vuelve solo a $0 contra la misma meta
+  guardada en la BD. Barra de progreso animada (`.meta-barra-fill`, azul en
+  progreso → verde al cumplir), objetivo/vendido/falta (o "superado por" al
+  pasar el 100%) y una felicitación dorada con ícono de trofeo al llegar o
+  superar el 100% — mismo lenguaje visual que las felicitaciones de récords
+  de la Fase 3, en su propio bloque dentro del panel de meta (no mezclado
+  con el arreglo `$reconocimientos`, para mantener cada felicitación
+  contextualmente ligada a su propio panel). Sección completa oculta si
+  `meta_mensual` es `NULL`.
+- Probado en el navegador, con datos reales y vía el formulario real de
+  Usuarios (no solo SQL directo): progreso parcial (10%, "Falta $X"),
+  cumplida/superada (200%, barra verde, felicitación con trofeo, "Superado
+  por $X") y sin meta asignada (sección ausente por completo, sin hueco en
+  el diseño). Verificado también en vista móvil (375px): barra, porcentaje
+  y la fila Objetivo/Vendido/Falta se leen bien sin cortarse, igual la
+  felicitación dorada. Confirmado una vez más que el Home de administrador
+  sigue idéntico. `scripts/smoke.php` 76/76 antes y después; `php -l` limpio
+  en los 7 archivos tocados (`migrar.php`, `app/Models/Usuario.php`,
+  `app/Controllers/UsuariosController.php`, `app/views/usuarios/index.php`,
+  `app/Controllers/HomeController.php`, `lib/ui.php`,
+  `app/views/home/vendedor.php`).
+
+**Con esto se completan las 4 fases del rediseño del Home del vendedor**
+(bienvenida/stats, gráfico+actividad, récords+reconocimientos, meta
+mensual) — ninguna fase adicional quedó pendiente ni se mencionó.
+
+**Ronda de ajustes post-4-fases (2026-12-15): "Mi actividad" arriba, gráfico
+más compacto, "Récords personales" reemplazado por un podio entre
+vendedores.** A pedido del dueño, sobre el Home ya completo de arriba:
+- **"Mi actividad" sube al lugar de "Mis ventas"**: se eliminaron las 4
+  tarjetas Hoy/Semana/Mes/Año (y todo el código que solo alimentaba sus
+  comparaciones contra el período anterior — `$misStats`, el cálculo de
+  `ventasSemanaAnt`/`ventasMesAnt`/`ventasAnioAnt` y el closure `$variacion`,
+  nada de eso se usaba en otro lado). En su lugar quedan 4 tarjetas:
+  Productos agregados, Precios actualizados, Facturas registradas (las
+  mismas 3 de siempre, mismo mecanismo de siempre: el selector Semana/Mes/Año
+  que queda junto al gráfico más abajo sigue alternando sus valores — la
+  relocalización es solo de HTML, el JS (`actualizarActividad()`) no sabe ni
+  le importa dónde viven esos `id`) + **Mi mejor día** (nueva, estática —
+  el récord histórico completo de un día, no cambia con el selector):
+  `Home::misMejoresDias($uid, 1)` (el mismo método de la Fase 3, ahora
+  llamado con límite 1 en vez de 5).
+- **Gráfico más compacto**: alto del `viewBox` de 220 a 150 (`vendedor.php`
+  y la constante `VB_H` de `assets/grafico_ventas.js` — los dos SIEMPRE
+  deben coincidir, es el mismo contrato de antes). Curvas, comparación
+  contra el período anterior y los filtros Semana/Mes/Año, intactos.
+- **"Récords personales" (el top-5 de días + Mejor semana/Mejor mes) se
+  eliminó por completo**, reemplazado por un **podio de vendedores**:
+  ranking por monto vendido entre **compañeras del mismo negocio** (no
+  personal — a diferencia de la Fase 3, que explícitamente pedía "sin
+  rankings entre trabajadores", esta ronda pide exactamente lo contrario,
+  así que se construyó así a propósito). `Home::podioVendedores($negocioIds,
+  $desde, $hasta, $limite=3)` — `JOIN` (no `LEFT JOIN`) entre `usuarios` y
+  `ventas` filtrado a `rol='vendedor'` y `estado='completada'`: un vendedor
+  sin ninguna venta en el período simplemente no aparece (nunca un puesto en
+  $0), y nunca entra un `admin` ni un `representante` aunque hayan hecho
+  ventas de prueba. **Alcance**: los negocios visibles de quien mira
+  (`negocios_visibles($usuario)`, la misma variable que ya usaba "Requiere
+  atención" — se subió su cálculo al principio del método para no
+  duplicarlo) — el ranking es "contra mis compañeras de local", no contra
+  todo el sistema. Mismos 3 períodos precalculados que el gráfico
+  (semana/mes/año), con su **propio** selector independiente
+  (`#periodoPodio`, mismo componente visual `.periodo-selector`/`.tipo-btn`
+  de siempre) en vez de compartir el del gráfico — Mes queda seleccionado
+  por defecto.
+  - **Vista** (`assets/podio_vendedores.js`, nuevo archivo, mismo criterio
+    sin librerías externas que `grafico_ventas.js`): arma como mucho 3
+    columnas, ordenadas 2°-izquierda / 1°-centro / 3°-derecha — "si existen
+    menos de tres vendedores con ventas, mostrar únicamente las posiciones
+    reales" se cumple solo no agregando la columna que no exista (nunca un
+    puesto vacío de relleno); con cero vendedores muestra un aviso (reusa
+    `.sin-records`). Medallas 🥇🥈🥉 como emoji directo (mismo criterio ya
+    usado en el saludo del Home, `👋`) sobre un "bloque" de altura
+    decreciente (1°>2°>3°) con el número de puesto adentro, en dorado/plata/
+    bronce. Si el usuario logueado aparece en el podio, su columna se
+    resalta (`.podio-mio`) con una medalla "Tú" junto al nombre
+    (`window.MI_USUARIO_ID`, inyectado igual que `window.GRAFICO_VENTAS`).
+    Entrada escalonada + hover con elevación (mismo lenguaje de animación
+    "sutil, sin sobrecargar" ya usado en `.reconocimiento` de la Fase 3).
+  - **Ícono nuevo inline en `<h3 class="dash-titulo">`** (el trofeo de
+    "Podio de vendedores"): se encontró que `.dash-titulo` nunca había
+    llevado un ícono adentro (solo `.panel-titulo` tenía la regla `.ic{width:
+    17px...}`) — sin esa regla el SVG se dibujaba enorme (sin tope de
+    tamaño). Se agregó `.dash-titulo .ic` con el mismo tamaño que
+    `.panel-titulo .ic`.
+  - **Responsive**: a 480px de ancho, 3 columnas de 100px no entraban en el
+    `.panel` disponible (`~293px` medido en vivo, confirmado con
+    `getBoundingClientRect()`) y el navegador las partía en dos filas — se
+    achicaron a 88px + gap de 8px (antes 18px) para que las 3 quepan
+    siempre en una sola fila también en celular.
+- Probado en el navegador con 3 usuarios `vendedor` reales (2 temporales,
+  borrados al terminar) y ventas de montos distintos por período: podio
+  completo de 3 (mes), solo 1 posición real cuando únicamente una vendedora
+  tenía ventas esa semana, y el orden cambiando correctamente en Año (otra
+  vendedora pasó a liderar). Una venta `anulada` de $999.999 insertada a
+  propósito no alteró el monto de su vendedora — confirma la exclusión.
+  Verificado en celular (375px): las 4 tarjetas de "Mi actividad" se apilan
+  bien, el gráfico compacto se lee bien, y el podio cabe las 3 columnas en
+  una fila sin desbordar. Confirmado otra vez que el Home de administrador
+  sigue idéntico (sus KPIs usan `cortes`, no `ventas`, así que los datos de
+  prueba de esta ronda nunca lo tocaron). `scripts/smoke.php` 76/76; `php -l`
+  limpio en los 3 archivos PHP tocados y los 2 JS (`node --check`).
+
+**"Podio de vendedores" oculto temporalmente (2026-12-15)**: a pedido del
+dueño, se va a rediseñar en la próxima actualización (ver el informe de
+funcionamiento que se le entregó: sin desempate en empates, sin distinguir
+medio de pago/fiado, sin actualización en vivo). Se ocultó solo la vista —
+`$mostrarPodio = false` en `vendedor.php`, justo antes de ese bloque de
+markup — sin tocar `Home::podioVendedores()`, el cálculo de `$podio` en el
+Controlador, `window.PODIO_VENDEDORES`/`window.MI_USUARIO_ID` ni
+`assets/podio_vendedores.js` (el script sigue cargado; como el contenedor
+`#podioVendedores` ya no existe en el DOM, no hace nada — `if (!cont)
+return;` ya estaba ahí desde que se escribió). Volver a `true` esa variable
+alcanza para reactivarlo tal cual estaba.
+
+**Módulo Gastos de solo consulta para vendedoras (2026-12-15)**: hasta
+ahora una vendedora no tenía ningún acceso a `gastos.php` (su único permiso,
+`gastos_registrar`, solo habilitaba crear un gasto suelto desde
+`gasto_form.php`, sin verlo después). Ahora ve el **mismo panel que el
+admin** (misma vista `gastos/panel.php`, reutilizada tal cual — ningún CSS
+ni estructura nueva), pero acotado a **lo que ella misma registró**, de solo
+lectura. Permiso nuevo `gastos_propios` (`lib/permisos.php`, agregado a
+`vendedor` junto al `gastos_registrar` que ya tenía).
+- **`GastosController::panel()`** ahora acepta `exigirPermisoAlguno(['gastos',
+  'gastos_propios'])`; `$puedeGestionar = puede($usuario,'gastos')` decide
+  todo lo demás. Cuando es `false` (vendedora), se arma
+  `$creadoPor = (int)$usuario['id']` y se lo pasa a `Gasto::listado()`/
+  `contarListado()` (ambos ganaron un parámetro `$creadoPor` al final, con
+  default `0` = sin filtro — no rompe ningún llamador existente) que agregan
+  `AND creado_por = ?` a la consulta — **el filtro vive en el Modelo, no
+  solo se oculta en la vista**: una vendedora no puede ver el gasto de otra
+  ni el de un admin cambiando filtros de la URL a mano. `negocios_visibles()`
+  sigue acotando igual que siempre a qué sucursales puede mirar.
+- **`gastos/panel.php`** recibe la nueva variable `$puedeGestionar`: oculta
+  "+ Registrar gasto"/"Categorías" cuando es `false`, y la fila de la tabla
+  deja de ser clickeable (sin `onclick`) — ya no tiene sentido llevar a
+  `gasto_form.php`, que ahora rechaza a cualquiera sin `gastos` (ver abajo).
+  El mensaje de "sin resultados" cambia de texto según el rol.
+- **`GastosController::formulario()`** (`gasto_form.php`, crear/editar/
+  eliminar) pasó de `exigirPermisoAlguno(['gastos','gastos_registrar'])` a
+  **`exigirPermiso('gastos')` a secas** — una vendedora ya no puede entrar
+  ahí de ninguna forma (ni para crear un gasto suelto, ni para ver/editar
+  uno propio), aunque arme la URL a mano con un `id` suyo. Probado:
+  `gasto_form.php?id=N` con la sesión de Carol redirige a `home.php` sin
+  mostrar nada.
+- **`gastos_registrar` no se tocó** y sigue siendo exactamente lo que ya
+  era: el permiso que revisan `PosController`/`PosApiController` para
+  ofrecer "Gasto del negocio" al registrar una salida de caja en el POS —
+  **la única vía que le queda a una vendedora para crear un gasto nuevo**,
+  tal como se pidió ("exclusivamente desde pos.html"). `lib/ui.php` (menú
+  lateral) se simplificó: el ítem "Gastos" ahora aparece con
+  `puede($usuario,'gastos') || puede($usuario,'gastos_propios')`, siempre
+  apuntando a `gastos.php` (antes, con solo `gastos_registrar`, apuntaba a
+  `gasto_form.php` — ese camino ya no existe para una vendedora).
+- **Probado de punta a punta** con datos de prueba temporales (un gasto de
+  Carol y uno del admin de prueba, mismo negocio y mismo período — borrados
+  al terminar): Carol en `gastos.php` ve únicamente su propio gasto
+  ($3.000), nunca el del admin ($777.000); intentar `gasto_form.php?id=` de
+  cualquiera de los dos la redirige a `home.php`; el admin sigue viendo el
+  panel completo sin cambios. `scripts/smoke.php` 76/76; `php -l` limpio en
+  los 4 archivos PHP tocados.
+
 ## Roles y permisos (en `lib/permisos.php` + `lib/auth.php`)
 
-- **Modelo RBAC simple definido en código**: la matriz `PERMISOS` mapea cada rol a
-  los **módulos** que puede usar (`facturas`, `fiados`, `ingresos`, `gastos`,
-  `gastos_registrar`, `productos`, `ventas`, `herramientas`, `negocios`, `usuarios`).
-  Roles actuales: **`admin`** (todos los módulos) y **`vendedor`** (`ventas`,
-  `facturas`, `fiados`, `productos`, `herramientas`, `gastos_registrar`).
-  **`ventas` se habilitó para vendedoras el 2026-11-08** (antes era solo admin,
-  mientras el POS se construía y probaba sin que las vendedoras vieran nada —
-  ver `docs/MIGRACION_POS.md` paso 5. Ya se probó en producción, así que se
-  habilitó). Da acceso a `pos.php` y `caja.php`: las vendedoras ya pueden
-  vender y abrir/cerrar su propio turno.
-  **`productos`** (crear/editar catálogo y promociones) lo tienen ambos por decisión
-  del usuario: es más ágil y todo cambio queda auditado y consultable. `usuarios.rol` es `VARCHAR(20)` (agregar roles no requiere
-  `ALTER`). El módulo `ingresos` es solo admin (información financiera del
-  dueño). El módulo `precios` (Frutas y Verduras) ya no existe: esa pantalla
-  vive dentro de `ventas` (ver «Arquitectura del POS»).
-  **`gastos_registrar`** (2026-11-14) es un permiso aparte de `gastos`, para
-  vendedoras: pueden **crear** un gasto nuevo (ej. pagarle en efectivo a un
-  proveedor sin factura, como el de los huevos), pero no ven el listado ni
-  pueden editar o eliminar uno existente — eso sigue siendo solo de `gastos`
-  (admin). Es el único caso con dos permisos para la misma pantalla:
-  `GastosController::formulario()` acepta ambos
-  (`exigirPermisoAlguno(['gastos', 'gastos_registrar'])`) y adentro mira
-  `puede($usuario, 'gastos')` para decidir si puede ver/editar/eliminar un
-  gasto existente (`$puedeGestionar`) o solo crear uno nuevo. `panel()` y
-  `categorias()` siguen exigiendo `gastos` a secas. El ítem de menú de
-  Gastos (`lib/ui.php`) apunta a `gastos.php` si tiene `gastos`, o directo a
-  `gasto_form.php` si solo tiene `gastos_registrar`.
+- **Modelo RBAC simple definido en código**: la matriz `PERMISOS` (`lib/permisos.php`)
+  mapea cada rol a los **módulos** que puede usar. **Son 4 roles hoy, no 2** —
+  esta lista estaba desactualizada (solo describía `admin`/`vendedor`) hasta la
+  auditoría de documentación de 2026-12-17; los comentarios inline de
+  `lib/permisos.php` tienen el detalle/historia de cada módulo, acá va el
+  resumen completo y la matriz real:
+  - **`admin`** — todos los módulos: `ventas`, `facturas`, `fiados`, `ingresos`,
+    `gastos`, `productos`, `herramientas`, `negocios`, `usuarios`, `avisos`,
+    `reposicion`, `configuracion`, `asistencia`, `mi_asistencia`.
+  - **`vendedor`** — `ventas`, `facturas`, `fiados`, `productos`, `herramientas`,
+    `gastos_registrar`, `gastos_propios`, `reposicion`, `mi_asistencia`.
+  - **`trabajador`** (2026-12-12) — rol de personal de la casa sin acceso al POS
+    (ej. bodega/limpieza): únicamente `mi_asistencia` (marcar su propia
+    entrada/salida, ver sus propios registros, pedir correcciones). Sí aparece
+    en `ROLES`/el selector de `usuarios.php` (se crea como cualquier otro).
+  - **`representante`** (2026-11-22) — único rol **externo** (el vendedor de un
+    proveedor, ej. Coca-Cola): únicamente `portal_proveedor` (catálogo de solo
+    lectura de su propio proveedor). Deliberadamente **fuera** de
+    `ROLES`/`roles_disponibles()`: no se crea desde `usuarios.php`, sino desde
+    Compras → Proveedores (`ProveedoresController`), que es quien sabe a qué
+    proveedor pertenece. Ver «Proveedores — Etapa 2» más arriba.
+  - `usuarios.rol` es `VARCHAR(20)` (agregar un rol nuevo no requiere `ALTER`).
+  - **Todos los módulos y qué hacen** (más allá de los ya evidentes por su
+    nombre): `ventas` da acceso a `pos.php`/`caja.php` (se habilitó para
+    vendedoras el 2026-11-08, ver `docs/MIGRACION_POS.md` paso 5) e incluye
+    Frutas y Verduras (el módulo `precios` de antes ya no existe). `productos`
+    (crear/editar catálogo y promociones) lo tienen ambos roles de la casa por
+    decisión del dueño — es más ágil y todo cambio queda auditado. `ingresos`
+    es solo admin (información financiera). `gastos_registrar` (2026-11-14) deja
+    a una vendedora **crear** un gasto nuevo únicamente desde el POS (salida de
+    caja como "Gasto del negocio"), nunca ver el listado ni editar/eliminar.
+    `gastos_propios` (2026-12-15) le da a la vendedora el mismo panel de
+    Gastos que ve el admin, pero de **solo lectura y acotado a lo que ella
+    misma registró** (`Gasto::listado()` filtra por `creado_por` en el propio
+    Modelo, no solo en la vista). `avisos`, `reposicion` y `configuracion` son
+    módulos del POS/panel agregados entre el 2026-12-06 y el 2026-12-10 — los
+    dos primeros compartidos admin+vendedor (`reposicion` acota además por
+    negocio vía `negocios_visibles()`), `configuracion` solo admin (claves de
+    API, respaldos de la BD). `asistencia` (gestión completa: fichas, turnos,
+    planilla, correcciones, cierre) es solo admin; `mi_asistencia` es la
+    versión acotada a la propia ficha, disponible para cualquier rol de la
+    casa (`admin`/`vendedor`/`trabajador`) — la marcación en sí además exige
+    un dispositivo autorizado (`dispositivos_autorizados`), no solo el permiso
+    del módulo. `GastosController::formulario()` es el único caso con dos
+    permisos para la misma pantalla
+    (`exigirPermisoAlguno(['gastos', 'gastos_registrar'])`): adentro mira
+    `puede($usuario, 'gastos')` para decidir si puede ver/editar/eliminar un
+    gasto existente (`$puedeGestionar`) o solo crear uno nuevo. El ítem de menú
+    de Gastos (`lib/ui.php`) apunta a `gastos.php` si tiene `gastos` o
+    `gastos_propios`, o directo a `gasto_form.php` si solo tiene
+    `gastos_registrar`.
 - **Agregar un rol** = una fila en `PERMISOS` + etiqueta en `ROLES`. **Agregar un
   módulo** = su clave en la matriz + `exigir_permiso('modulo')` en la página + ítem
   en el menú de `lib/ui.php`. Todo el control vive en un solo lugar.

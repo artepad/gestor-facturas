@@ -1452,4 +1452,198 @@ if ($idsSinColor) {
     echo "  - no hay negocios sin color\n";
 }
 
+echo "\n[Modulo Asistencia — Fase 1: arquitectura, BD y permisos]\n";
+// Diseno completo y decisiones clave documentadas en el comentario grande
+// que encabeza este bloque en lib/esquema.sql -- mismas definiciones,
+// copiadas aqui para una BD ya existente. Nada de esto toca una tabla
+// existente salvo agregar el rol 'trabajador' en lib/permisos.php (fuera de
+// la BD). Herramienta de control INTERNO, no oficial ante la Direccion del
+// Trabajo.
+$pdo->exec("CREATE TABLE IF NOT EXISTS trabajadores (
+    id            INT AUTO_INCREMENT PRIMARY KEY,
+    usuario_id    INT NOT NULL,
+    rut_legal     VARCHAR(20) NULL,
+    fecha_ingreso DATE NULL,
+    fecha_termino DATE NULL,
+    activo        TINYINT(1) NOT NULL DEFAULT 1,
+    creado_en     TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_trabajador_usuario (usuario_id),
+    FOREIGN KEY (usuario_id) REFERENCES usuarios(id) ON DELETE RESTRICT
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+echo "  ~ tabla trabajadores lista\n";
+
+$pdo->exec("CREATE TABLE IF NOT EXISTS jornadas_contractuales (
+    id               INT AUTO_INCREMENT PRIMARY KEY,
+    trabajador_id    INT NOT NULL,
+    vigente_desde    DATE NOT NULL,
+    vigente_hasta    DATE NULL,
+    horas_semanales  DECIMAL(5,2) NOT NULL,
+    dias_laborales   CHAR(7) NOT NULL DEFAULT '1111100',
+    hora_entrada     TIME NULL,
+    hora_salida      TIME NULL,
+    colacion_minutos INT NOT NULL DEFAULT 0,
+    notas            VARCHAR(255) NULL,
+    creado_por       INT NULL,
+    creado_en        TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (trabajador_id) REFERENCES trabajadores(id) ON DELETE RESTRICT,
+    FOREIGN KEY (creado_por)    REFERENCES usuarios(id) ON DELETE SET NULL,
+    INDEX idx_jornada_contractual_trabajador (trabajador_id, vigente_desde)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+echo "  ~ tabla jornadas_contractuales lista\n";
+
+$pdo->exec("CREATE TABLE IF NOT EXISTS patrones_turno (
+    id                INT AUTO_INCREMENT PRIMARY KEY,
+    trabajador_id     INT NOT NULL,
+    negocio_id        INT NOT NULL,
+    dia_semana        TINYINT NOT NULL,
+    hora_inicio       TIME NOT NULL,
+    hora_fin          TIME NOT NULL,
+    tipo              VARCHAR(20) NOT NULL DEFAULT 'normal',
+    alternancia       VARCHAR(10) NOT NULL DEFAULT 'semanal',
+    semana_referencia DATE NULL,
+    vigente_desde     DATE NOT NULL,
+    vigente_hasta     DATE NULL,
+    activo            TINYINT(1) NOT NULL DEFAULT 1,
+    creado_por        INT NULL,
+    creado_en         TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (trabajador_id) REFERENCES trabajadores(id) ON DELETE RESTRICT,
+    FOREIGN KEY (negocio_id)    REFERENCES negocios(id) ON DELETE RESTRICT,
+    FOREIGN KEY (creado_por)    REFERENCES usuarios(id) ON DELETE SET NULL,
+    INDEX idx_patron_trabajador (trabajador_id, activo)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+echo "  ~ tabla patrones_turno lista\n";
+
+$pdo->exec("CREATE TABLE IF NOT EXISTS turnos_programados (
+    id                        INT AUTO_INCREMENT PRIMARY KEY,
+    trabajador_id             INT NOT NULL,
+    negocio_id                INT NOT NULL,
+    fecha                     DATE NOT NULL,
+    hora_inicio               TIME NOT NULL,
+    hora_fin                  TIME NOT NULL,
+    tipo                      VARCHAR(20) NOT NULL DEFAULT 'normal',
+    trabajador_reemplazado_id INT NULL,
+    motivo                    VARCHAR(255) NULL,
+    patron_id                 INT NULL,
+    creado_por                INT NULL,
+    creado_en                 TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    eliminado_en              DATETIME NULL,
+    UNIQUE KEY uq_turno_trabajador_inicio (trabajador_id, fecha, hora_inicio),
+    FOREIGN KEY (trabajador_id)             REFERENCES trabajadores(id) ON DELETE RESTRICT,
+    FOREIGN KEY (negocio_id)                REFERENCES negocios(id) ON DELETE RESTRICT,
+    FOREIGN KEY (trabajador_reemplazado_id) REFERENCES trabajadores(id) ON DELETE SET NULL,
+    FOREIGN KEY (patron_id)                 REFERENCES patrones_turno(id) ON DELETE SET NULL,
+    INDEX idx_turno_fecha (fecha),
+    INDEX idx_turno_trabajador_fecha (trabajador_id, fecha)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+echo "  ~ tabla turnos_programados lista\n";
+agregar_columna($pdo, 'turnos_programados', 'eliminado_en', 'DATETIME NULL');
+
+$pdo->exec("CREATE TABLE IF NOT EXISTS jornadas_trabajador (
+    id            INT AUTO_INCREMENT PRIMARY KEY,
+    uuid          CHAR(36) NOT NULL UNIQUE,
+    trabajador_id INT NOT NULL,
+    negocio_id    INT NOT NULL,
+    abierta_en    DATETIME NOT NULL,
+    cerrada_en    DATETIME NULL,
+    estado        VARCHAR(20) NOT NULL DEFAULT 'abierta',
+    origen        VARCHAR(20) NOT NULL DEFAULT 'pos',
+    abierta_por   INT NULL,
+    cerrada_por   INT NULL,
+    creado_en     TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    abierta_unica TINYINT GENERATED ALWAYS AS (IF(estado = 'abierta', 1, NULL)) VIRTUAL,
+    FOREIGN KEY (trabajador_id) REFERENCES trabajadores(id) ON DELETE RESTRICT,
+    FOREIGN KEY (negocio_id)    REFERENCES negocios(id) ON DELETE RESTRICT,
+    FOREIGN KEY (abierta_por)   REFERENCES usuarios(id) ON DELETE SET NULL,
+    FOREIGN KEY (cerrada_por)   REFERENCES usuarios(id) ON DELETE SET NULL,
+    UNIQUE KEY uq_jornada_abierta (trabajador_id, abierta_unica),
+    INDEX idx_jornada_trabajador_fecha (trabajador_id, abierta_en),
+    INDEX idx_jornada_estado (trabajador_id, estado)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+echo "  ~ tabla jornadas_trabajador lista\n";
+
+$pdo->exec("CREATE TABLE IF NOT EXISTS correcciones_asistencia (
+    id                  INT AUTO_INCREMENT PRIMARY KEY,
+    trabajador_id       INT NOT NULL,
+    jornada_id          INT NULL,
+    fecha               DATE NOT NULL,
+    tipo_solicitud      VARCHAR(30) NOT NULL,
+    valor_anterior      TEXT NULL,
+    valor_propuesto     TEXT NOT NULL,
+    motivo              TEXT NOT NULL,
+    estado              VARCHAR(15) NOT NULL DEFAULT 'pendiente',
+    solicitado_por      INT NULL,
+    creado_en           TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    revisado_por        INT NULL,
+    revisado_en         DATETIME NULL,
+    comentario_revision VARCHAR(255) NULL,
+    FOREIGN KEY (trabajador_id)  REFERENCES trabajadores(id) ON DELETE RESTRICT,
+    FOREIGN KEY (jornada_id)     REFERENCES jornadas_trabajador(id) ON DELETE SET NULL,
+    FOREIGN KEY (solicitado_por) REFERENCES usuarios(id) ON DELETE SET NULL,
+    FOREIGN KEY (revisado_por)   REFERENCES usuarios(id) ON DELETE SET NULL,
+    INDEX idx_correccion_jornada (jornada_id, estado),
+    INDEX idx_correccion_trabajador_fecha (trabajador_id, fecha)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+echo "  ~ tabla correcciones_asistencia lista\n";
+
+$pdo->exec("CREATE TABLE IF NOT EXISTS cierres_asistencia (
+    id          INT AUTO_INCREMENT PRIMARY KEY,
+    anio        SMALLINT NOT NULL,
+    mes         TINYINT NOT NULL,
+    negocio_id  INT NULL,
+    cerrado_por INT NULL,
+    cerrado_en  TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_cierre_periodo (anio, mes, negocio_id),
+    FOREIGN KEY (negocio_id)  REFERENCES negocios(id) ON DELETE RESTRICT,
+    FOREIGN KEY (cerrado_por) REFERENCES usuarios(id) ON DELETE SET NULL
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+echo "  ~ tabla cierres_asistencia lista\n";
+
+$pdo->exec("CREATE TABLE IF NOT EXISTS cierre_asistencia_detalle (
+    id                   INT AUTO_INCREMENT PRIMARY KEY,
+    cierre_id            INT NOT NULL,
+    trabajador_id        INT NOT NULL,
+    fecha                DATE NOT NULL,
+    minutos_normal       INT NOT NULL DEFAULT 0,
+    minutos_reemplazo    INT NOT NULL DEFAULT 0,
+    minutos_cambio_turno INT NOT NULL DEFAULT 0,
+    minutos_adicional    INT NOT NULL DEFAULT 0,
+    minutos_total        INT NOT NULL DEFAULT 0,
+    estado               VARCHAR(20) NOT NULL,
+    FOREIGN KEY (cierre_id)     REFERENCES cierres_asistencia(id) ON DELETE CASCADE,
+    FOREIGN KEY (trabajador_id) REFERENCES trabajadores(id) ON DELETE RESTRICT,
+    UNIQUE KEY uq_cierre_detalle (cierre_id, trabajador_id, fecha),
+    INDEX idx_cierre_detalle_trabajador (trabajador_id, fecha)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+echo "  ~ tabla cierre_asistencia_detalle lista\n";
+
+// Fase 7 (2026-12-12): snapshot ampliado para que los reportes de un periodo
+// ya cerrado no necesiten recalcular nada -- entrada/salida representativas
+// del dia y si ese dia de semana era laboral segun el contrato vigente AL
+// CERRAR (para la modalidad de informe "dias contractuales").
+agregar_columna($pdo, 'cierre_asistencia_detalle', 'entrada', "VARCHAR(5) NULL AFTER estado");
+agregar_columna($pdo, 'cierre_asistencia_detalle', 'salida', "VARCHAR(5) NULL AFTER entrada");
+agregar_columna($pdo, 'cierre_asistencia_detalle', 'es_dia_contractual', "TINYINT(1) NOT NULL DEFAULT 0 AFTER salida");
+
+$pdo->exec("CREATE TABLE IF NOT EXISTS dispositivos_autorizados (
+    id            INT AUTO_INCREMENT PRIMARY KEY,
+    negocio_id    INT NOT NULL,
+    nombre        VARCHAR(80) NOT NULL,
+    token_hash    CHAR(64) NOT NULL,
+    activo        TINYINT(1) NOT NULL DEFAULT 1,
+    creado_por    INT NULL,
+    creado_en     TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    ultimo_uso_en DATETIME NULL,
+    revocado_en   DATETIME NULL,
+    UNIQUE KEY uq_dispositivo_token (token_hash),
+    FOREIGN KEY (negocio_id) REFERENCES negocios(id) ON DELETE RESTRICT,
+    FOREIGN KEY (creado_por) REFERENCES usuarios(id) ON DELETE SET NULL
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+echo "  ~ tabla dispositivos_autorizados lista\n";
+
+// Home del vendedor, Fase 4 (2026-12-15): meta mensual de ventas,
+// configurable solo por un admin desde Usuarios -> Editar usuario. NULL =
+// sin meta asignada (oculta la seccion en su Home); se "desactiva" volviendo
+// a NULL -- un solo campo basta, sin columna aparte de activo/inactivo.
+agregar_columna($pdo, 'usuarios', 'meta_mensual', "DECIMAL(14,2) NULL");
+
 echo "\nListo. Migraciones aplicadas.\n";

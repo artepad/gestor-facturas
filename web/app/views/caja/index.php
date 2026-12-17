@@ -17,21 +17,105 @@ require_once dirname(__DIR__, 3) . '/lib/ui.php';
 <?php cabecera_dashboard($usuario, 'ventas', 'Caja', $temaPos); ?>
 
     <div class="contenido">
-        <div class="cab-modulo modulo-turquesa">
+        <div class="cab-modulo modulo-verde">
             <div class="cab-modulo-tit">
                 <span class="modulo-badge"><?= icono('caja') ?></span>
                 <h2>Caja</h2>
             </div>
-            <?php if ($sesion): ?>
             <div class="cab-modulo-der">
+                <?php if ($tieneFichaAsistencia): ?>
+                    <!-- Sin jornada activa (ficha activa, $debeMarcarEntrada):
+                         el botón palpita suave para llamar la atención en vez
+                         del recuadro rojo + "Marcar mi entrada" de antes --
+                         ver CajaController::index(). El botón en sí se queda
+                         siempre plomo (como antes); el verde/gris de la
+                         pelotita (#asisDotExterno, debajo) es lo que indica
+                         si la jornada está activa. -->
+                    <button type="button"
+                            class="btn gris js-abrir-asistencia<?= $debeMarcarEntrada ? ' btn-asistencia-pulso' : '' ?>"
+                            id="btnAsistencia">
+                        <span class="punto-venta <?= $jornadaAbiertaPropia ? 'punto-venta-verde' : 'punto-venta-gris' ?>" id="asisDotExterno" style="margin-right:4px"></span>
+                        Asistencia
+                    </button>
+                <?php endif; ?>
+                <?php if ($sesion): ?>
                 <a class="btn-pastilla btn-pastilla-verde" href="pos.php"><?= icono('ventas') ?> Ir a vender</a>
                 <button type="button" class="btn-pastilla btn-pastilla-rojo btn-pastilla-sm" id="btnAbrirCerrarCaja"
                         <?= $enEspera > 0 ? 'disabled title="Tienes ventas en espera: cóbralas o descártalas antes de cerrar la caja."' : '' ?>>
                     <?= icono('caja') ?> Cerrar caja
                 </button>
+                <?php endif; ?>
             </div>
-            <?php endif; ?>
         </div>
+
+        <?php if ($tieneFichaAsistencia): ?>
+        <!-- Un solo modal de Asistencia para toda la pantalla (ver
+             CajaController::index()): normalmente es OPCIONAL (lo abre el
+             botón de la cabecera, se puede cerrar como cualquier modal) pero
+             cuando $debeDecidirJornada es true (Integración Caja <->
+             Asistencia, Fase 7: se acaba de cerrar la última caja bajo tu
+             responsabilidad y tu jornada sigue activa) se abre solo, pierde
+             el botón "Cerrar" y el cierre por click afuera/Escape -- hay que
+             elegir "Finalizar jornada" o "Continuar trabajando" sí o sí. El
+             botón "Marcar mi entrada" del panel de abrir caja (más abajo)
+             también reutiliza este mismo modal. -->
+        <div class="modal-fondo" id="asisFondo" hidden></div>
+        <section class="modal-confirmar" id="asisModal" hidden aria-label="Asistencia">
+            <div class="modal-confirmar-icono"><?= icono('candado') ?></div>
+            <h2>Asistencia</h2>
+            <?php if ($debeDecidirJornada): ?>
+                <p class="modal-confirmar-ayuda">
+                    Ya no tienes ninguna caja abierta. Marca tu salida para finalizar tu jornada
+                    laboral, o elige "Continuar trabajando" si vas a seguir en otra tarea sin
+                    cerrarla todavía (nunca se cierra sola).
+                </p>
+            <?php endif; ?>
+            <?php require __DIR__ . '/../../partials/asistencia_marcar.php'; ?>
+            <div class="modal-confirmar-btns">
+                <?php if ($debeDecidirJornada): ?>
+                    <button type="button" class="btn gris" id="btnContinuarTrabajando">Continuar trabajando</button>
+                <?php else: ?>
+                    <button type="button" class="btn gris" id="btnCerrarAsistencia">Cerrar</button>
+                <?php endif; ?>
+            </div>
+        </section>
+        <script>
+        (function () {
+            var fondo = document.getElementById('asisFondo'), modal = document.getElementById('asisModal'),
+                btnCerrar = document.getElementById('btnCerrarAsistencia'),
+                btnContinuar = document.getElementById('btnContinuarTrabajando'),
+                obligatorio = <?= $debeDecidirJornada ? 'true' : 'false' ?>;
+            if (!fondo || !modal) return;
+            function abrir() { fondo.hidden = false; modal.hidden = false; }
+            function cerrar() { fondo.hidden = true; modal.hidden = true; }
+            // Todo botón marcado con esta clase abre el mismo modal: el de la
+            // cabecera ("Asistencia") y, cuando corresponda, el de "Marcar mi
+            // entrada" del panel de abrir caja. Delegado en document porque
+            // este script corre ANTES de que el HTML de más abajo (el botón
+            // "Marcar mi entrada") exista todavía en el DOM.
+            document.addEventListener('click', function (e) {
+                if (e.target.closest('.js-abrir-asistencia')) abrir();
+            });
+            if (btnCerrar) btnCerrar.addEventListener('click', cerrar);
+            if (btnContinuar) btnContinuar.addEventListener('click', cerrar);
+            if (!obligatorio) {
+                fondo.addEventListener('click', cerrar);
+                document.addEventListener('keydown', function (ev) {
+                    if (ev.key === 'Escape' && !modal.hidden) cerrar();
+                });
+            }
+            // Tras marcar entrada o salida desde adentro de este modal,
+            // recargar: el servidor vuelve a decidir si ya puede abrir caja
+            // o si ya no hace falta seguir preguntando por la jornada.
+            document.addEventListener('asistenciaMarcada', function () { location.reload(); });
+            if (obligatorio) abrir();
+        })();
+        </script>
+        <?php endif; ?>
+
+        <?php if ($avisoJornadaLarga): ?>
+            <p class="aviso-caja-larga"><?= icono('reloj') ?> <?= h($avisoJornadaLarga) ?></p>
+        <?php endif; ?>
 
         <?php if ($error): ?><div class="error"><?= h($error) ?></div><?php endif; ?>
         <?php if ($aviso): ?>
@@ -71,9 +155,41 @@ require_once dirname(__DIR__, 3) . '/lib/ui.php';
                 <?php if (!$negocios): ?>
                     <p class="vacio">No tienes negocios asignados.</p>
                 <?php else: ?>
+                <!-- Integración Caja <-> Asistencia (Fase 7): con ficha de
+                     trabajador activa, no se puede abrir ninguna caja sin
+                     antes marcar la entrada -- revalidado en el servidor
+                     (CajaController::abrir()); esto solo evita el viaje en
+                     vano. Ya no hay recuadro ni botón propios acá: el botón
+                     "Asistencia" de la cabecera palpita para llamar la
+                     atención (ver btn-asistencia-pulso en estilo.css) y abre
+                     el mismo modal único de Asistencia. -->
                 <form method="post" class="filtros" id="formAbrirCaja">
                     <?= campo_csrf() ?>
                     <input type="hidden" name="accion" value="abrir">
+                    <?php if ($debeMarcarEntrada && $esAdmin): ?>
+                    <!-- Excepción administrativa de emergencia (solo admin):
+                         requiere motivo obligatorio, queda en Auditoría
+                         aparte (ver CajaController::abrir()). -->
+                    <details class="bloque" id="bloqueExcepcionEmergencia">
+                        <summary>¿No puedes marcar? Abrir con excepción administrativa de emergencia</summary>
+                        <div class="bloque-cuerpo">
+                            <p class="campo-ayuda">
+                                Esto abre la caja sin marcar tu entrada. Queda registrado en Auditoría
+                                con el motivo que escribas -- úsalo solo si de verdad no puedes marcar
+                                (ej. PIN olvidado, dispositivo revocado, falla del sistema).
+                            </p>
+                            <div class="campo">
+                                <label>Motivo de la excepción (obligatorio)</label>
+                                <textarea name="excepcion_motivo" id="txtExcepcionMotivo" rows="2" style="width:100%"
+                                          placeholder="Ej: el dispositivo autorizado quedó revocado y todavía no hay uno nuevo"></textarea>
+                            </div>
+                            <label style="display:flex;align-items:center;gap:8px;font-weight:400">
+                                <input type="checkbox" name="excepcion_emergencia" value="1" id="chkExcepcionEmergencia" style="width:auto">
+                                Usar esta excepción para abrir la caja ahora
+                            </label>
+                        </div>
+                    </details>
+                    <?php endif; ?>
                     <?php if (count($negocios) > 1): ?>
                     <div class="campo">
                         <label>Negocio</label>
@@ -121,6 +237,7 @@ require_once dirname(__DIR__, 3) . '/lib/ui.php';
                         <div><dt>Monto inicial</dt><dd id="confFondo">—</dd></div>
                     </dl>
                     <p class="modal-confirmar-aviso" id="confAviso" hidden></p>
+                    <p class="modal-confirmar-aviso" id="confExcepcion" hidden></p>
                     <div class="modal-confirmar-btns">
                         <button type="button" class="btn gris" id="btnCancelarAbrir">Cancelar</button>
                         <button type="button" class="btn verde" id="btnConfirmarAbrir">Iniciar caja</button>
@@ -158,9 +275,32 @@ require_once dirname(__DIR__, 3) . '/lib/ui.php';
                         confCaja = document.getElementById('confCaja'),
                         confFondo = document.getElementById('confFondo'),
                         confAviso = document.getElementById('confAviso'),
+                        confExcepcion = document.getElementById('confExcepcion'),
                         btnOk  = document.getElementById('btnConfirmarAbrir'),
-                        btnCancelar = document.getElementById('btnCancelarAbrir');
+                        btnCancelar = document.getElementById('btnCancelarAbrir'),
+                        btnAbrirCaja = document.getElementById('btnAbrirCaja'),
+                        chkExcepcion = document.getElementById('chkExcepcionEmergencia'),
+                        txtMotivoExcepcion = document.getElementById('txtExcepcionMotivo');
                     if (!form || !modal || !fondoModal) return;
+
+                    // Integración Caja <-> Asistencia (Fase 7): con
+                    // $debeMarcarEntrada, el botón de abrir caja empieza
+                    // deshabilitado -- solo se habilita si un admin activa la
+                    // excepción de emergencia con un motivo real. El servidor
+                    // vuelve a exigir exactamente esto mismo (nunca confía en
+                    // que el botón ya estaba habilitado).
+                    var debeMarcarEntrada = <?= $debeMarcarEntrada ? 'true' : 'false' ?>;
+                    function actualizarBotonAbrir() {
+                        if (!debeMarcarEntrada) { return; }
+                        var excepcionOk = !!(chkExcepcion && chkExcepcion.checked
+                            && txtMotivoExcepcion && txtMotivoExcepcion.value.trim().length >= 5);
+                        btnAbrirCaja.disabled = !excepcionOk;
+                    }
+                    if (debeMarcarEntrada) {
+                        btnAbrirCaja.disabled = true;
+                        if (chkExcepcion) chkExcepcion.addEventListener('change', actualizarBotonAbrir);
+                        if (txtMotivoExcepcion) txtMotivoExcepcion.addEventListener('input', actualizarBotonAbrir);
+                    }
 
                     function negocioIdElegido() {
                         if (selNeg) return parseInt(selNeg.value, 10);
@@ -224,6 +364,13 @@ require_once dirname(__DIR__, 3) . '/lib/ui.php';
                         } else {
                             confAviso.hidden = true;
                         }
+                        if (debeMarcarEntrada && chkExcepcion && chkExcepcion.checked) {
+                            confExcepcion.textContent = 'Se abrirá sin marcar tu entrada (excepción administrativa de emergencia). Motivo: "'
+                                + (txtMotivoExcepcion.value.trim() || '—') + '".';
+                            confExcepcion.hidden = false;
+                        } else {
+                            confExcepcion.hidden = true;
+                        }
                         fondoModal.hidden = false;
                         modal.hidden = false;
                         btnOk.focus();
@@ -259,6 +406,7 @@ require_once dirname(__DIR__, 3) . '/lib/ui.php';
                     form.addEventListener('submit', function (ev) {
                         if (modal.dataset.confirmado === '1') return;
                         ev.preventDefault();
+                        if (debeMarcarEntrada) { actualizarBotonAbrir(); if (btnAbrirCaja.disabled) return; }
                         abrirModal();
                     });
                     btnCancelar.addEventListener('click', cerrarModal);

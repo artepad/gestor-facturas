@@ -31,11 +31,14 @@ $rutas = [
     'gasto_form.php', 'productos.php',
     'herramientas.php', 'negocios.php', 'usuarios.php', 'avisos.php', 'aviso_form.php',
     'configuracion.php', 'configuracion_info.php', 'configuracion_ia.php',
-    'configuracion_respaldos.php', 'configuracion_auditoria.php',
+    'configuracion_respaldos.php', 'configuracion_auditoria.php', 'configuracion_dispositivos.php',
+    'trabajadores.php', 'trabajador_form.php', 'trabajador.php', 'asistencia_planilla.php', 'mi_asistencia.php',
+    'asistencia_reportes.php', 'asistencia_cierre.php', 'asistencia_correcciones.php',
     'caja.php', 'pos.php', 'inventario.php', 'compras.php', 'proveedores.php', 'promociones.php',
     'historial_productos.php', 'herramienta_unificar_productos.php', 'producto_exportar.php',
     'categorias_productos.php',
     'precios_fv.php?accion=listar',
+    'asistencia_api.php',
 ];
 
 // Fragmentos que delatan un error de PHP colado en el HTML.

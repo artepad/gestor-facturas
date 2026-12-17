@@ -24,6 +24,7 @@ function icono(string $nombre, string $extra = ''): string
         'flecha-izq' => '<path d="M19 12H5"/><path d="M12 19l-7-7 7-7"/>',
         'chevron'  => '<path d="M6 9l6 6 6-6"/>',
         'reloj'    => '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+        'mi_asistencia' => '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
         'historial'=> '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/>',
         'fiados'   => '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18"/><path d="M7 15h4"/>',
         'basurero' => '<path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/>',
@@ -87,6 +88,12 @@ function icono(string $nombre, string $extra = ''): string
         // Configuración: engranaje clásico (círculo central + 6 dientes).
         'configuracion' => '<circle cx="12" cy="12" r="3"/>'
             . '<path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/>',
+        // Récords personales / reconocimientos del Home de vendedoras (Fase 3,
+        // ver web/CLAUDE.md): copa de trofeo clásica.
+        'trofeo' => '<path d="M8 21h8"/><path d="M12 17v4"/><path d="M7 4h10v5a5 5 0 0 1-10 0z"/>'
+            . '<path d="M17 5h3a2 2 0 0 1-2 4h-1"/><path d="M7 5H4a2 2 0 0 0 2 4h1"/>',
+        // Meta mensual del Home de vendedoras (Fase 4, ver web/CLAUDE.md): blanco de tiro.
+        'meta' => '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5.5"/><circle cx="12" cy="12" r="2"/>',
     ];
     $d = $svg[$nombre] ?? '';
     $clase = 'ic' . ($extra !== '' ? ' ' . $extra : '');
@@ -96,11 +103,37 @@ function icono(string $nombre, string $extra = ''): string
 }
 
 /**
+ * ¿Tiene este usuario, ahora mismo, una caja abierta bajo su
+ * responsabilidad o una jornada de asistencia activa? Integración
+ * Caja <-> Asistencia <-> Cierre de sesión: la usan el aviso al hacer clic
+ * en "Cerrar sesión" (más abajo en este archivo), el aviso `beforeunload`
+ * de todo el panel (`cabecera_dashboard()`, acá mismo) y de `pos.php`
+ * (arma su propio `<head>` aparte, ver ese archivo), y
+ * `AuthController::logout()` -- la misma validación, del lado del
+ * servidor, para que no baste con saltarse el aviso del navegador. Nunca
+ * cierra nada sola, solo informa.
+ */
+function estado_pendiente_salida(array $usuario): array
+{
+    $caja = \App\Models\CajaSesion::abiertaDe((int)$usuario['id']);
+    $trabajador = \App\Models\Trabajador::porUsuarioId((int)$usuario['id']);
+    $jornada = ($trabajador && (bool)$trabajador['activo'])
+        ? \App\Models\Trabajador::jornadaAbiertaDe((int)$trabajador['id'])
+        : null;
+    return [
+        'caja_abierta'   => $caja !== null,
+        'caja_info'      => $caja ? (($caja['caja'] ?: 'Caja') . ' - ' . $caja['negocio_nombre']) : null,
+        'jornada_activa' => $jornada !== null,
+    ];
+}
+
+/**
  * Abre el layout completo: documento HTML + franjas + header oscuro + sidebar +
  * área de contenido. Cada página solo agrega su <div class="contenido">…</div>.
  */
 function cabecera_dashboard(array $usuario, string $activo = 'facturas', string $titulo = 'Minimark', ?string $temaPos = null): void
 {
+    $estadoSalida = estado_pendiente_salida($usuario);
     $esAdmin = ($usuario['rol'] ?? '') === 'admin';
     $nombre = htmlspecialchars($usuario['nombre'] ?? '');
     $rol = htmlspecialchars(nombre_rol($usuario['rol'] ?? ''));
@@ -125,6 +158,17 @@ function cabecera_dashboard(array $usuario, string $activo = 'facturas', string 
     <?php endif; ?>
 </head>
 <body<?= $temaPos !== null ? ' data-tema="' . htmlspecialchars($temaPos) . '"' : '' ?>>
+    <?php
+    // Integración Caja <-> Asistencia <-> Cierre de sesión: aviso de salida
+    // (beforeunload) en TODO el panel mientras haya una caja abierta o una
+    // jornada activa -- pos.php arma su propio <head> aparte y repite este
+    // mismo bloque (ver ese archivo), con $estadoSalida calculado arriba en
+    // cabecera_dashboard(). El aviso al hacer clic en "Cerrar sesión" (más
+    // abajo, junto al sidebar) lee esta misma variable global.
+    $jsAvisoV = @filemtime(__DIR__ . '/../assets/aviso_salida.js') ?: time();
+    ?>
+    <script>window.AVISO_SALIDA = <?= json_encode($estadoSalida) ?>;</script>
+    <script src="assets/aviso_salida.js?v=<?= $jsAvisoV ?>"></script>
     <?php
     // Fase 6A: notificaciones/contadores de Reposición en TODO el panel, vía
     // este layout compartido (no solo pos.php/reposicion.php). Agregado por
@@ -158,7 +202,9 @@ function cabecera_dashboard(array $usuario, string $activo = 'facturas', string 
         $ic = $icono ? icono($icono) : '';
         return "<a class=\"$cls\" href=\"$href\">$ic<span class=\"txt\">$txt</span></a>";
     };
-    $adminAbierto = in_array($activo, ['negocios', 'usuarios', 'avisos', 'configuracion'], true);
+    $asistenciaIds = ['mi_asistencia', 'trabajadores', 'asistencia_planilla', 'asistencia_correcciones', 'asistencia_reportes', 'asistencia_cierre'];
+    $adminAbierto = in_array($activo, array_merge(['negocios', 'usuarios', 'avisos', 'configuracion'], $asistenciaIds), true);
+    $asistenciaAbierto = in_array($activo, $asistenciaIds, true);
     $productosAbierto = in_array($activo, ['productos', 'proveedores', 'compras', 'inventario', 'reposicion'], true);
     ?>
     <!-- Barras superiores (franja verde + header oscuro), como en el escritorio -->
@@ -217,12 +263,11 @@ function cabecera_dashboard(array $usuario, string $activo = 'facturas', string 
           <?php endif; ?>
           <?php if (puede($usuario, 'ingresos')): ?><?= $item('ingresos', 'Ingresos', 'ingresos.php') ?><?php endif; ?>
           <?php if (puede($usuario, 'facturas')): ?><?= $item('facturas', 'Facturas', 'panel_facturas.php') ?><?php endif; ?>
-          <?php if (puede($usuario, 'gastos')): ?><?= $item('gastos', 'Gastos', 'gastos.php') ?>
-          <?php elseif (puede($usuario, 'gastos_registrar')): ?><?= $item('gastos', 'Gastos', 'gasto_form.php') ?>
+          <?php if (puede($usuario, 'gastos') || puede($usuario, 'gastos_propios')): ?><?= $item('gastos', 'Gastos', 'gastos.php') ?>
           <?php endif; ?>
           <?php if (puede($usuario, 'fiados')): ?><?= $item('fiados', 'Fiados', 'fiados.php') ?><?php endif; ?>
           <?php if (puede($usuario, 'herramientas')): ?><?= $item('herramientas', 'Herramientas', 'herramientas.php') ?><?php endif; ?>
-          <?php if (puede($usuario, 'negocios') || puede($usuario, 'usuarios') || puede($usuario, 'avisos') || puede($usuario, 'configuracion')): ?>
+          <?php if (puede($usuario, 'negocios') || puede($usuario, 'usuarios') || puede($usuario, 'avisos') || puede($usuario, 'configuracion') || puede($usuario, 'asistencia')): ?>
             <div class="nav-grupo <?= $adminAbierto ? 'abierto' : '' ?>" id="grupoAdmin">
               <button class="nav-item grupo-toggle" id="btnAdmin" type="button" title="Administración">
                 <?= icono('admin') ?>
@@ -232,10 +277,36 @@ function cabecera_dashboard(array $usuario, string $activo = 'facturas', string 
               <div class="subnav">
                 <?php if (puede($usuario, 'negocios')): ?><?= $sub('negocios', 'Negocios', 'negocios.php', 'negocios') ?><?php endif; ?>
                 <?php if (puede($usuario, 'usuarios')): ?><?= $sub('usuarios', 'Usuarios', 'usuarios.php', 'usuarios') ?><?php endif; ?>
+                <?php if (puede($usuario, 'asistencia')): ?>
+                  <div class="nav-grupo subnav-grupo <?= $asistenciaAbierto ? 'abierto' : '' ?>" id="grupoAsistencia">
+                    <button class="subnav-item grupo-toggle" id="btnAsistencia" type="button" title="Asistencia">
+                      <?= icono('reloj') ?><span class="txt">Asistencia</span><span class="chevron"><?= icono('chevron') ?></span>
+                    </button>
+                    <div class="subnav subnav-anidado">
+                      <?= $sub('mi_asistencia', 'Mi asistencia', 'mi_asistencia.php', 'candado') ?>
+                      <?= $sub('trabajadores', 'Trabajadores', 'trabajadores.php', 'usuarios') ?>
+                      <?= $sub('asistencia_planilla', 'Planilla', 'asistencia_planilla.php', 'inventario') ?>
+                      <?= $sub('asistencia_correcciones', 'Correcciones', 'asistencia_correcciones.php', 'lapiz') ?>
+                      <?= $sub('asistencia_reportes', 'Reportes', 'asistencia_reportes.php', 'historial') ?>
+                      <?= $sub('asistencia_cierre', 'Cierre mensual', 'asistencia_cierre.php', 'configuracion') ?>
+                    </div>
+                  </div>
+                <?php endif; ?>
                 <?php if (puede($usuario, 'avisos')): ?><?= $sub('avisos', 'Avisos', 'avisos.php', 'avisos') ?><?php endif; ?>
                 <?php if (puede($usuario, 'configuracion')): ?><?= $sub('configuracion', 'Configuración', 'configuracion.php', 'configuracion') ?><?php endif; ?>
               </div>
             </div>
+          <?php endif; ?>
+          <?php
+          // Asistencia para quien NO es admin (vendedor/trabajador, permiso
+          // 'mi_asistencia' sin 'asistencia'): ítem independiente al final
+          // del menú -- ya no anidado dentro de Administración (ese grupo ni
+          // siquiera se le muestra). mi_asistencia.php concentra ahí mismo
+          // "Mi asistencia" + "Reportes" + "Solicitar corrección" en una sola
+          // página (MiAsistenciaController) -- ver ese archivo.
+          ?>
+          <?php if (puede($usuario, 'mi_asistencia') && !puede($usuario, 'asistencia')): ?>
+            <?= $item('mi_asistencia', 'Asistencia', 'mi_asistencia.php') ?>
           <?php endif; ?>
         </nav>
         <div class="sidebar-bottom">
@@ -252,14 +323,17 @@ function cabecera_dashboard(array $usuario, string $activo = 'facturas', string 
         </div>
       </aside>
       <div class="backdrop" id="backdrop"></div>
-      <!-- Confirmación de cierre de sesión (y aviso de operaciones pendientes en el
-           POS): mismo lenguaje visual que los modales de confirmación de Caja. -->
+      <!-- Confirmación de cierre de sesión (y aviso de operaciones pendientes: en
+           el POS, o -- Integración Caja <-> Asistencia -- una caja abierta o una
+           jornada activa, ver estado_pendiente_salida() más arriba): mismo
+           lenguaje visual que los modales de confirmación de Caja. -->
       <div class="modal-fondo" id="logoutFondo" hidden></div>
-      <section class="modal-confirmar" id="logoutAviso" hidden aria-label="Operaciones pendientes en el POS">
+      <section class="modal-confirmar" id="logoutAviso" hidden aria-label="Operaciones pendientes">
         <div class="modal-confirmar-icono rojo"><?= icono('caja') ?></div>
         <h2>Tienes operaciones pendientes</h2>
         <p class="modal-confirmar-ayuda" id="logoutAvisoTexto"></p>
         <div class="modal-confirmar-btns">
+          <button type="button" class="btn gris" id="logoutBtnIrCaja" hidden>Ir a Caja</button>
           <button type="button" class="btn" id="logoutBtnEntendido">Entendido</button>
         </div>
       </section>
@@ -344,6 +418,7 @@ function pie_dashboard(): void
         var avisoTexto = document.getElementById('logoutAvisoTexto');
         var modalConfirmar = document.getElementById('logoutConfirmar');
         var btnEntendido = document.getElementById('logoutBtnEntendido');
+        var btnIrCaja = document.getElementById('logoutBtnIrCaja');
         var btnOk = document.getElementById('logoutBtnOk');
         var btnCancelar = document.getElementById('logoutBtnCancelar');
         if (!link || !fondo || !modalAviso || !modalConfirmar) return;
@@ -358,6 +433,7 @@ function pie_dashboard(): void
         if (btnEntendido) btnEntendido.addEventListener('click', cerrarModales);
         if (btnCancelar) btnCancelar.addEventListener('click', cerrarModales);
         if (btnOk) btnOk.addEventListener('click', function () { window.location.href = link.href; });
+        if (btnIrCaja) btnIrCaja.addEventListener('click', function () { window.location.href = 'caja.php'; });
 
         function operacionesPendientesPOS() {
           return new Promise(function (resolve) {
@@ -393,15 +469,32 @@ function pie_dashboard(): void
 
         link.addEventListener('click', function (e) {
           e.preventDefault();
+          // Integración Caja <-> Asistencia: con caja abierta o jornada
+          // activa, el cierre de sesión queda impedido de entrada (nunca es
+          // "avisa y deja seguir" como las ventas sin subir de abajo) --
+          // revalidado también en el servidor, ver AuthController::logout().
+          var av = window.AVISO_SALIDA || {};
+          var motivos = [];
+          var mostrarIrCaja = false;
+          if (av.caja_abierta) {
+            motivos.push('tienes una caja abierta' + (av.caja_info ? ' (' + av.caja_info + ')' : ''));
+            mostrarIrCaja = true;
+          }
+          if (av.jornada_activa) {
+            motivos.push('tu jornada de asistencia sigue activa');
+            mostrarIrCaja = true;
+          }
           operacionesPendientesPOS().then(function (r) {
             if (r && (r.carrito || r.cola > 0)) {
-              var motivos = [];
               if (r.carrito) motivos.push('tienes una venta sin finalizar en el carrito del POS');
               if (r.cola > 0) motivos.push(r.cola === 1
                 ? 'hay 1 venta hecha sin conexión que todavía no se subió'
                 : 'hay ' + r.cola + ' ventas hechas sin conexión que todavía no se subieron');
+            }
+            if (motivos.length) {
               avisoTexto.textContent = 'Antes de cerrar sesión, resuelve lo siguiente: '
                 + motivos.join(' y ') + '. Nada se descarta automáticamente.';
+              if (btnIrCaja) btnIrCaja.hidden = !mostrarIrCaja;
               fondo.hidden = modalAviso.hidden = false;
             } else {
               fondo.hidden = modalConfirmar.hidden = false;
@@ -561,6 +654,40 @@ function fecha_dmy($iso): string
     if (!$iso) return '';
     $p = explode('-', $iso);
     return count($p) === 3 ? "$p[2]-$p[1]-$p[0]" : $iso;
+}
+
+/**
+ * Resume una jornada contractual (columna CHAR(7) lun..dom, '1'=trabaja ese
+ * día) en un texto corto para tablas/fichas: "Lun-Vie", "Lun-Dom" o la lista
+ * de días sueltos (ej. "Vie, Sáb, Dom" para un fin de semana alternado).
+ * Usado por el módulo Asistencia (app/Models/Trabajador).
+ */
+function dias_laborales_resumen(?string $dias): string
+{
+    if (!$dias || strlen($dias) !== 7) return '—';
+    $etq = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
+    if ($dias === '1111111') return 'Lun-Dom';
+    if ($dias === '1111100') return 'Lun-Vie';
+    $activos = [];
+    for ($i = 0; $i < 7; $i++) {
+        if ($dias[$i] === '1') $activos[] = $etq[$i];
+    }
+    return $activos ? implode(', ', $activos) : 'Sin días';
+}
+
+/** Minutos -> "H:MM" (ej. 360 -> "6:00"); "—" si no hay nada que mostrar. Usado en Planilla/Mi asistencia. */
+function horas_colon(int $minutos): string
+{
+    if ($minutos <= 0) return '—';
+    return sprintf('%d:%02d', intdiv($minutos, 60), $minutos % 60);
+}
+
+/** Minutos -> horas en decimal con coma chilena, sin ceros de sobra (ej. 90 -> "1,5", 360 -> "6"); "—" si no hay nada que mostrar. */
+function horas_decimal(int $minutos): string
+{
+    if ($minutos <= 0) return '—';
+    $texto = rtrim(rtrim(number_format($minutos / 60, 2, ',', ''), '0'), ',');
+    return $texto === '' ? '0' : $texto;
 }
 
 /**

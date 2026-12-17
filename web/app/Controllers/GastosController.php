@@ -10,12 +10,16 @@ use App\Models\Gasto;
 
 /**
  * Gastos operacionales del negocio (agua, luz, gas, sueldos, arriendo...).
- * panel() y categorias() son solo administrador ('gastos'). formulario() la
- * comparte con las vendedoras, que solo pueden CREAR un gasto nuevo
- * ('gastos_registrar', ver lib/permisos.php) — ni ven el listado, ni editan
- * ni eliminan uno existente.
- *   gastos.php              -> panel()       (dashboard del período, solo admin)
- *   gasto_form.php[?id=N]   -> formulario()  (crear siempre; editar/eliminar solo admin)
+ * categorias() y formulario() son solo administrador ('gastos': CRUD
+ * completo). panel() también la ve una vendedora con 'gastos_propios'
+ * (2026-12-15) — mismo panel/vista que el admin, reutilizado tal cual, pero
+ * sin el botón "+ Registrar gasto" y acotado en el Modelo a únicamente los
+ * gastos que ELLA registró ($creadoPor, ver $puedeGestionar abajo); no
+ * puede entrar a gasto_form.php para ver/editar/eliminar ninguno (ni propio
+ * ni ajeno) — su única vía para crear un gasto nuevo es el POS ("Gasto del
+ * negocio" al registrar una salida de caja, 'gastos_registrar').
+ *   gastos.php              -> panel()       (dashboard del período; admin ve todo, vendedora solo lo suyo)
+ *   gasto_form.php[?id=N]   -> formulario()  (crear/editar/eliminar, solo admin)
  *   categorias_gasto.php    -> categorias()  (CRUD de categorías, solo admin)
  *
  * Igual que Fiados: el código viejo no tenía CSRF en estos formularios, acá
@@ -26,7 +30,12 @@ final class GastosController extends BaseController
 {
     public function panel(array $parametros = []): void
     {
-        $usuario = $this->exigirPermiso('gastos');
+        // 'gastos' = acceso completo (admin): ve todos los gastos del
+        // negocio. 'gastos_propios' = solo vendedoras: mismo panel, pero
+        // acotado a los gastos que ELLAS registraron (ver $creadoPor abajo)
+        // — nunca los de otra vendedora ni los de un admin.
+        $usuario = $this->exigirPermisoAlguno(['gastos', 'gastos_propios']);
+        $puedeGestionar = \puede($usuario, 'gastos');
         require_once dirname(__DIR__, 2) . '/lib/auth.php'; // negocios_visibles()
         require_once dirname(__DIR__, 2) . '/lib/ui.php';   // clp(), icono()
 
@@ -44,10 +53,13 @@ final class GastosController extends BaseController
         $fCategoria = Request::entero('categoria');
 
         $ids = $fNegocio ? [$fNegocio] : $idsVisibles;
+        // Backend, no solo vista: una vendedora sin 'gastos' nunca recibe
+        // filas de otra persona, sin importar qué filtros mande por la URL.
+        $creadoPor = $puedeGestionar ? 0 : (int)$usuario['id'];
 
         $pagina = max(1, Request::entero('p', 1));
         $porPag = 20;
-        $total = Gasto::contarListado($ids, $fDesde, $fHasta, $fCategoria);
+        $total = Gasto::contarListado($ids, $fDesde, $fHasta, $fCategoria, $creadoPor);
         $paginas = max(1, (int)ceil($total / $porPag));
         $pagina = min($pagina, $paginas);
 
@@ -55,7 +67,7 @@ final class GastosController extends BaseController
         $gastos = [];
         $categorias = Gasto::categorias(false);
         if ($ids) {
-            $gastos = Gasto::listado($ids, $fDesde, $fHasta, $fCategoria, $pagina, $porPag);
+            $gastos = Gasto::listado($ids, $fDesde, $fHasta, $fCategoria, $pagina, $porPag, $creadoPor);
         }
 
         if ($fNegocio) {
@@ -66,18 +78,22 @@ final class GastosController extends BaseController
         $viendo = $viendo ?? 'Todos los negocios';
 
         View::render('gastos/panel', compact(
-            'usuario', 'negocios', 'mismoNegocio', 'fNegocio', 'fDesde', 'fHasta', 'fCategoria',
+            'usuario', 'puedeGestionar', 'negocios', 'mismoNegocio', 'fNegocio', 'fDesde', 'fHasta', 'fCategoria',
             'categorias', 'flash', 'gastos', 'viendo', 'pagina', 'porPag', 'total', 'paginas'
         ));
     }
 
     public function formulario(array $parametros = []): void
     {
-        // 'gastos' = acceso completo (admin): ve el listado, edita, elimina.
-        // 'gastos_registrar' = solo vendedoras: únicamente pueden crear un
-        // gasto nuevo, nunca ver, editar ni eliminar uno existente (ver
-        // lib/permisos.php). $puedeGestionar distingue cuál es cuál adentro.
-        $usuario = $this->exigirPermisoAlguno(['gastos', 'gastos_registrar']);
+        // Exclusivo admin desde 2026-12-15 (ver lib/permisos.php):
+        // crear/editar/eliminar un gasto "suelto" (no vinculado a caja) ya
+        // no es parte del acceso de una vendedora — su única vía para
+        // registrar un gasto nuevo es el POS ("Gasto del negocio" al hacer
+        // una salida de caja, 'gastos_registrar', que no pasa por acá).
+        // $puedeGestionar queda en true siempre; se conserva la variable
+        // (en vez de borrarla) porque el resto del método todavía la usa
+        // para distinguir crear de editar/eliminar.
+        $usuario = $this->exigirPermiso('gastos');
         $puedeGestionar = \puede($usuario, 'gastos');
         require_once dirname(__DIR__, 2) . '/lib/auth.php'; // negocios_visibles(), puede_ver_negocio()
         require_once dirname(__DIR__, 2) . '/lib/ui.php';   // icono(), parsear_monto()

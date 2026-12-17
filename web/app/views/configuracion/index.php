@@ -44,6 +44,13 @@ require_once dirname(__DIR__, 3) . '/lib/ui.php';
                 <p>Datos reales del estado del sistema: versión, base de datos,
                    almacenamiento y conteos generales.</p>
             </a>
+
+            <a class="herramienta-card" href="configuracion_dispositivos.php">
+                <span class="h-ic"><?= icono('candado') ?></span>
+                <h3>Dispositivos autorizados</h3>
+                <p>Autoriza o revoca qué dispositivos pueden marcar asistencia
+                   (consultar la propia asistencia no requiere esto).</p>
+            </a>
         </div>
     </div>
     <?php pie_dashboard(); ?>

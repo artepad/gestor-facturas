@@ -44,6 +44,24 @@ final class CajaSesion
         return \sesion_por_id(Database::pdo(), $sesionId);
     }
 
+    /**
+     * Integración Caja <-> Asistencia: ¿este usuario abrió (y, para llegar
+     * acá ya sabemos que cerró) alguna caja desde que empezó su jornada
+     * actual? Distingue "recién marcó entrada, todavía no abre ninguna
+     * caja" (no corresponde preguntar nada) de "cerró la última caja que
+     * tenía bajo su responsabilidad" (sí corresponde el popup obligatorio
+     * de CajaController::index()) — las dos situaciones comparten
+     * "jornada abierta + cero cajas abiertas ahora", así que hace falta
+     * esta distinción aparte.
+     */
+    public static function huboCajaDesde(int $usuarioId, string $desdeFecha): bool
+    {
+        return (bool)Database::valor(
+            "SELECT 1 FROM caja_sesiones WHERE usuario_apertura = ? AND abierto_en >= ? LIMIT 1",
+            [$usuarioId, $desdeFecha]
+        );
+    }
+
     public static function corteEsPropio(int $corteId, int $usuarioId): bool
     {
         self::cargar();

@@ -111,6 +111,18 @@ final class Usuario
         Database::consultar('UPDATE usuarios SET pin_hash = ? WHERE id = ?', [$pinHash, $id]);
     }
 
+    /**
+     * Meta mensual de ventas del vendedor (Home del vendedor, Fase 4, ver
+     * web/CLAUDE.md) — solo la toca un admin desde Usuarios → Editar
+     * usuario. `null` = sin meta asignada (oculta la sección en su Home);
+     * es también la forma de "desactivarla": no hace falta una columna
+     * aparte, volver a `null` ya la apaga.
+     */
+    public static function actualizarMetaMensual(int $id, ?float $meta): void
+    {
+        Database::consultar('UPDATE usuarios SET meta_mensual = ? WHERE id = ?', [$meta, $id]);
+    }
+
     /** Reemplaza por completo los negocios asignados (los roles no-admin trabajan solo los suyos). */
     public static function reasignarNegocios(int $id, array $negocioIds): void
     {

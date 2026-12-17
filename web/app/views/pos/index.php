@@ -16,6 +16,11 @@
  */
 require_once dirname(__DIR__, 3) . '/lib/ui.php';
 $rutaWeb = dirname(__DIR__, 3);
+// Integración Caja <-> Asistencia <-> Cierre de sesión: mismo aviso de
+// salida (beforeunload) que cabecera_dashboard() usa en el resto del panel
+// -- acá se repite porque esta pantalla arma su propio <head>, sin pasar
+// por ese layout. Ver lib/ui.php::estado_pendiente_salida().
+$estadoSalida = estado_pendiente_salida($usuario);
 ?>
 <!doctype html>
 <html lang="es">
@@ -32,6 +37,8 @@ $rutaWeb = dirname(__DIR__, 3);
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#0d9488">
 <link rel="icon" type="image/svg+xml" href="assets/pos-icono.svg">
+<script>window.AVISO_SALIDA = <?= json_encode($estadoSalida) ?>;</script>
+<script src="assets/aviso_salida.js?v=<?= @filemtime($rutaWeb . '/assets/aviso_salida.js') ?>"></script>
 </head>
 <body class="pos-body" data-tema="<?= h($temaPos) ?>">
 

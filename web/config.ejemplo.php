@@ -14,9 +14,11 @@ return [
         'charset' => 'utf8mb4',
     ],
 
-    // --- Clave para correr setup.php una sola vez (invéntala, larga) ---
-    // Se usa asi:  https://admin.minimark.cl/setup.php?key=ESTA_CLAVE
-    // Borra setup.php despues de usarlo.
+    // --- Clave interna del sistema (invéntala, larga y única por servidor) ---
+    // setup.php ya no existe (se borró del repo, 2026-11-08): hoy esta clave
+    // se usa como sal del hash de IP para el bloqueo de intentos de login
+    // fallidos (lib/auth.php) y como clave de acceso de scripts de un solo
+    // uso que puedas necesitar a futuro. Nunca reutilizar la de otro ambiente.
     'setup_key' => 'CAMBIA_ESTA_CLAVE_POR_UNA_LARGA_Y_SECRETA',
 
     // --- Carpeta donde se guardan los PDF subidos (relativa a este archivo) ---

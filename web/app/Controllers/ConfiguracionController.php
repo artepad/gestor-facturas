@@ -5,9 +5,11 @@ namespace App\Controllers;
 
 use App\Core\Database;
 use App\Core\Request;
+use App\Core\Session;
 use App\Core\View;
 use App\Models\Auditoria;
 use App\Models\Configuracion;
+use App\Models\DispositivoAutorizado;
 use App\Models\Respaldo;
 use PDO;
 
@@ -302,6 +304,68 @@ final class ConfiguracionController extends BaseController
 
         View::render('configuracion/auditoria', compact(
             'usuario', 'filtros', 'pagina', 'porPag', 'total', 'paginas', 'filas', 'modulos', 'autores', 'negocios'
+        ));
+    }
+
+    /**
+     * Administración de dispositivos autorizados a marcar asistencia (Fase 6
+     * del módulo Asistencia -- ver dispositivos_autorizados en lib/esquema.sql).
+     * El token nuevo se muestra UNA sola vez, justo tras crearlo, vía
+     * Session::flash() (mismo mecanismo que ya usa $error en Caja): si se
+     * recarga la pantalla, desaparece -- es la garantía de que nunca queda
+     * en texto plano en ningún otro lado.
+     */
+    public function dispositivos(array $parametros = []): void
+    {
+        $usuario = $this->exigirPermiso('configuracion');
+        require_once dirname(__DIR__, 2) . '/lib/ui.php';
+        require_once dirname(__DIR__, 2) . '/lib/auditoria.php';
+        $pdo = Database::pdo();
+
+        if (Request::metodo() === 'POST') {
+            $this->verificarCsrf('configuracion_dispositivos.php');
+            $accion = Request::post('accion');
+
+            if ($accion === 'crear') {
+                $negocioId = Request::entero('negocio_id');
+                $nombre = trim((string)Request::post('nombre'));
+                $negocios = Database::todos("SELECT id FROM negocios WHERE activo = 1");
+                if ($nombre === '' || !in_array($negocioId, array_column($negocios, 'id'), true)) {
+                    \redirigir('configuracion_dispositivos.php?msg=error&detalle=' . urlencode('Indica un nombre y un negocio válido.'));
+                }
+                $creado = DispositivoAutorizado::crear($negocioId, $nombre, (int)$usuario['id']);
+                \registrar_auditoria($pdo, $usuario, 'configuracion', 'crear_dispositivo', null,
+                    'Autorizó el dispositivo "' . $nombre . '" para marcar asistencia', null,
+                    'dispositivo_autorizado', $creado['id'], $negocioId);
+                Session::flash('dispositivo_token_nuevo', $creado['token']);
+                Session::flash('dispositivo_nombre_nuevo', $nombre);
+                \redirigir('configuracion_dispositivos.php?msg=creado');
+            }
+
+            if ($accion === 'revocar' || $accion === 'reactivar') {
+                $id = Request::entero('id');
+                if ($accion === 'revocar') {
+                    DispositivoAutorizado::revocar($id);
+                } else {
+                    DispositivoAutorizado::reactivar($id);
+                }
+                \registrar_auditoria($pdo, $usuario, 'configuracion', $accion . '_dispositivo', null,
+                    ($accion === 'revocar' ? 'Revocó' : 'Reactivó') . ' el acceso del dispositivo #' . $id, null,
+                    'dispositivo_autorizado', $id);
+                \redirigir('configuracion_dispositivos.php?msg=ok');
+            }
+            \redirigir('configuracion_dispositivos.php');
+        }
+
+        $dispositivos = DispositivoAutorizado::listado();
+        $negociosTodos = Database::todos("SELECT id, nombre FROM negocios WHERE activo = 1 ORDER BY nombre");
+        $tokenNuevo = Session::flash('dispositivo_token_nuevo');
+        $nombreNuevo = Session::flash('dispositivo_nombre_nuevo');
+        $msg = Request::get('msg');
+        $detalleMsg = Request::get('detalle');
+
+        View::render('configuracion/dispositivos', compact(
+            'usuario', 'dispositivos', 'negociosTodos', 'tokenNuevo', 'nombreNuevo', 'msg', 'detalleMsg'
         ));
     }
 

@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace App\Controllers;
 
 use App\Core\Request;
+use App\Core\Session;
 use App\Core\View;
 
 /**
@@ -70,6 +71,29 @@ final class AuthController
     public function logout(array $parametros = []): void
     {
         require_once dirname(__DIR__, 2) . '/lib/auth.php';
+        require_once dirname(__DIR__, 2) . '/lib/ui.php'; // estado_pendiente_salida()
+
+        // Integración Caja <-> Asistencia: revalidado del lado del servidor
+        // -- el aviso del navegador (lib/ui.php, "Cerrar sesión") ya impide
+        // llegar hasta acá en el uso normal, pero esto cubre a quien escriba
+        // logout.php directo en la URL. Nunca cierra nada sola, solo impide
+        // la sesión y manda a resolverlo en Caja.
+        $usuario = \usuario_actual();
+        if ($usuario) {
+            $estado = \estado_pendiente_salida($usuario);
+            if ($estado['caja_abierta'] || $estado['jornada_activa']) {
+                $motivos = [];
+                if ($estado['caja_abierta']) {
+                    $motivos[] = 'tienes una caja abierta' . ($estado['caja_info'] ? ' (' . $estado['caja_info'] . ')' : '');
+                }
+                if ($estado['jornada_activa']) {
+                    $motivos[] = 'tu jornada de asistencia sigue activa';
+                }
+                Session::flash('error', 'No puedes cerrar sesión: ' . implode(' y ', $motivos) . '. Ciérrala primero en Caja.');
+                \redirigir('caja.php');
+            }
+        }
+
         \cerrar_sesion();
         \redirigir('login.php');
     }

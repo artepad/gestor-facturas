@@ -1,14 +1,23 @@
-# Despliegue — admin.minimark.cl
+# Despliegue — admin.minimark.cl / app.minimark.cl
 
 No hay CI/CD: todo se sube a mano por el Administrador de archivos de cPanel.
-`admin.minimark.cl` está **en producción desde el 2026-11-08**, con negocios,
-usuarios y ventas reales — **nunca se parte de cero** salvo que de verdad se
-esté armando un servidor nuevo (caso raro, cubierto al final de esta guía).
 
-> **Convención de rutas**: el ejemplo usa el usuario de cPanel `migue492` y el
-> docroot del subdominio `/home/migue492/admin.minimark.cl`. Si tu cuenta usa otra
-> ruta, reemplázala. Para ver la tuya: cPanel → *Dominios* → la fila de
-> `admin.minimark.cl` muestra el "Document Root".
+> **Dos instalaciones en transición (actualizado 2026-12-17)**: hoy conviven
+> dos subdominios con el mismo código en el mismo cPanel. **Usá la sección
+> "Actualizar el servidor" de abajo para `admin.minimark.cl`** — está **en
+> producción desde el 2026-11-08**, con negocios, usuarios y ventas reales,
+> **nunca se parte de cero** ahí. **`app.minimark.cl`** es la instalación
+> **limpia y nueva** (Etapa 2 de la migración de dominio, 2026-12-16/17):
+> siguió la sección "Instalación desde cero" de abajo, ya tiene el esquema y
+> el primer admin, pero **todavía no tiene negocios reales ni está en uso** —
+> hasta que se complete la carga de datos (Etapa 4, pendiente), cualquier
+> actualización de código real sigue yendo primero a `admin.minimark.cl`.
+> Los ejemplos de ruta de abajo usan el docroot real de cada subdominio tal
+> como lo mostró cPanel al crearlos: `/home/migue492/admin.minimark.cl` y
+> `/home1/migue492/app.minimark.cl` (**el prefijo cambia, "home" vs
+> "home1" — no es un error de tipeo**, cPanel les asignó discos distintos).
+> Para ver el de tu cuenta: cPanel → *Dominios* → la fila del subdominio
+> muestra su "Document Root" real.
 
 ---
 
@@ -31,12 +40,15 @@ Fases 19-21, para el detalle de esos dos cambios.
 
 ## 2. Qué subir
 
-Todo el contenido de la carpeta `web/` del repo **tal cual está**, con una
-sola excepción: **nunca subas `config.php`** (tiene las claves reales del
-servidor; cada ambiente tiene el suyo y no viaja por git ni por FTP). Todo lo
-demás — incluidos `index.php`, `app/` completo, `.htaccess`, `documentos/`
-(con su `.htaccess` adentro), `logs/` (con el suyo) — se sube igual, son
-parte del código.
+Todo el contenido de la carpeta `web/` del repo **tal cual está**, con dos
+excepciones: **nunca subas `config.php`** (tiene las claves reales del
+servidor; cada ambiente tiene el suyo y no viaja por git ni por FTP) y
+**no subas `scripts/prueba_avisos.php`** (script de prueba manual, de uso
+exclusivo en tu PC — ya se autolimita a `localhost` por diseño, pero no
+tiene sentido llevarlo a un servidor real). Todo lo demás — incluidos
+`index.php`, `app/` completo, `.htaccess`, `documentos/` (con su
+`.htaccess` adentro), `logs/` (con el suyo) — se sube igual, son parte del
+código.
 
 1. Comprime el **contenido** de `web/` en un `.zip` (excluyendo `config.php`
    y la carpeta `.git`; los `.md` son inofensivos, el `.htaccess` ya los
@@ -74,9 +86,13 @@ de nuevo cada vez que el esquema cambia.
    aparece ni escribiendo su URL directo.
 5. Abrir una factura con PDF real → **Ver PDF** descarga el archivo
    (confirma `documentos/facturas/` y `VerPdfController`).
-6. `…/api/facturas.php` abierto en el navegador (GET) → `{"error":"Metodo no
-   permitido..."}`  con código 405 (correcto: ese endpoint es solo POST desde
-   la app de escritorio).
+6. **"Agregar factura"** (`panel_facturas.php`) sube un PDF de prueba y la IA
+   devuelve los datos de cabecera en el pop-up de verificación (confirma que
+   `config.php['anthropic']` o la clave guardada en Configuración están
+   bien, y que `documentos/facturas/_tmp/` es escribible). **Ojo**: el
+   endpoint viejo `api/facturas.php` (sincronización con la app de
+   escritorio) **ya no existe** — se retiró el 2026-12-10, no es parte de
+   esta verificación aunque alguna guía vieja lo mencione.
 7. Si tocaste algo del POS: abrir caja, una venta de prueba, cerrar caja —
    el corte debe aparecer en Ingresos.
 
@@ -132,10 +148,12 @@ Igual que el paso 2 de "Actualizar el servidor" arriba: todo `web/` menos
 No está en git: vive solo en el servidor.
 1. Copia `config.ejemplo.php` → renómbralo `config.php`.
 2. Edítalo y en el bloque de **producción** pon: `db.clave` (la contraseña
-   del paso 2), `setup_key` (una clave larga y secreta — ya no la usa ningún
-   archivo del repo, pero la dejan otros scripts de un solo uso que puedas
-   necesitar en el futuro), `cortes_imap` con `usuario`/`clave` vacíos por
-   ahora.
+   del paso 2), `setup_key` (una clave larga y secreta, generada solo para
+   este servidor — hoy la usa `lib/auth.php` como sal del hash de IP del
+   bloqueo de login, y queda disponible para algún script de un solo uso que
+   puedas necesitar en el futuro) y `clave_cifrado` (base64 de 32 bytes
+   aleatorios, `php -r "echo base64_encode(random_bytes(32));"` — exclusiva
+   de este servidor, no reusar la de otro ambiente).
 
 > El archivo detecta el ambiente por el dominio: en el servidor usa el
 > bloque de producción; en tu PC (XAMPP) usa el local. No toques el bloque
@@ -173,40 +191,37 @@ cortos, nada queda expuesto en el servidor:
    VALUES ('tu-correo@ejemplo.cl', 'PEGA_AQUI_EL_HASH', 'Tu Nombre', 'admin');
    ```
 
-## 9. Cargar negocios, usuarios, catálogos y tokens de máquina
+## 9. Cargar negocios, usuarios, catálogos y configuración
 
 Todo esto ya se hace desde el panel, con tu admin recién creado — no hace
-falta ningún script más:
+falta ningún script más. **Ya no existe la pantalla "Tokens (PCs)"**
+(sincronización con la app de escritorio): se retiró por completo el
+2026-12-10 — las facturas se cargan directo en la web, no hace falta ningún
+token ni PC con la app de Python instalada.
 
 - **Administración → Negocios → + Crear negocio**: el primer negocio real.
-- **Negocios → Tokens (PCs) → + Generar token**: el token que va en el
-  `config.yaml` del PC de ese negocio para activar la sincronización de
-  facturas (ver `docs/CONTRATO.md`). Se muestra **una sola vez** — cópialo
-  antes de salir de la pantalla.
 - **Administración → Usuarios**: el resto de los usuarios, su rol
-  (Administrador / Vendedor) y los negocios asignados.
-- **Herramientas → Base de Datos de Productos**: sube el Excel de Eleventa
-  de cada negocio.
+  (Administrador / Vendedor / Trabajador) y los negocios asignados.
+- **Productos → Catálogo de productos → Cargar Excel**: sube el catálogo de
+  cada negocio (acepta tanto el formato propio del sistema como un Excel
+  viejo exportado de Eleventa — ver `docs/MIGRACION_POS.md`). Desde
+  2026-12-02 la carga arma una vista previa para revisar antes de aplicar.
+- **Configuración → Inteligencia artificial**: activa la lectura de
+  facturas con IA y guarda la clave de la API (se valida contra la API real
+  antes de cifrarla y guardarla — ver `docs/SEGURIDAD.md`).
 
 ## 10. Cron jobs
 
-Tres, independientes entre sí — agregalos los que vayas a usar:
+Dos, independientes entre sí — agregalos los que vayas a usar:
 
 **a) Respaldo de los PDF de facturas** (`scripts/respaldo_pdfs.php` —
 pendiente de activar, ver `docs/bitacora-migracion.md`, sección
 "Pendientes"):
 ```
-0 4 * * * /usr/local/bin/ea-php84 /home/migue492/admin.minimark.cl/scripts/respaldo_pdfs.php >/dev/null 2>&1
+0 4 * * * /usr/local/bin/ea-php84 /home1/migue492/app.minimark.cl/scripts/respaldo_pdfs.php >/dev/null 2>&1
 ```
 
-**b) Correo de cortes de Eleventa** (módulo Ingresos, si aplica):
-completa el bloque `cortes_imap` de `config.php`, activa la extensión
-`imap` en PHP, y:
-```
-*/10 * * * * /usr/local/bin/ea-php84 /home/migue492/admin.minimark.cl/procesar_cortes.php >/dev/null 2>&1
-```
-
-**c) Respaldo diario de la base de datos** (recomendado, aparte del
+**b) Respaldo diario de la base de datos** (recomendado, aparte del
 respaldo completo de cuenta que ya hace HostGator): para no poner la
 contraseña en el cron, usa un archivo de credenciales privado.
 
@@ -233,6 +248,20 @@ contraseña en el cron, usa un archivo de credenciales privado.
    0 4 * * * /home/migue492/respaldos_bd/respaldo.sh >/dev/null 2>&1
    ```
 4. Pruébalo una vez a mano y confirma que aparece un `.sql.gz` en la carpeta.
+
+**c) Copia externa del respaldo (fuera del hosting)** — decisión tomada en
+la Etapa 0 de puesta en producción: el plan "Negocios" de HostGator no trae
+backup remoto propio (sin JetBackup), pero sí tiene **SSH** habilitado, así
+que la copia sale con `rclone` hacia Google Drive, agregada al mismo script
+del paso b):
+1. Por SSH, instalar y configurar `rclone` una sola vez (`rclone config`,
+   remoto de tipo Google Drive, autorización vía navegador).
+2. Agregar al final de `respaldo.sh` (después de la línea del `gzip`):
+   ```bash
+   rclone copy "$DEST/minimark_$FECHA.sql.gz" remoto-drive:respaldos/app/
+   ```
+3. Confirmar una vez a mano que el archivo llega al Drive antes de darlo
+   por activo.
 
 ## 11. Verificación
 

@@ -128,21 +128,36 @@ body.repo-embebido { display: block; height: auto; overflow: visible; }
 /* Grupo Administración (submenú acordeón) */
 .grupo-toggle .chevron { margin-left: auto; display: flex; transition: transform .15s; }
 .grupo-toggle .chevron .ic { width: 16px; height: 16px; }
-.nav-grupo.abierto .grupo-toggle .chevron { transform: rotate(180deg); }
+/* Combinador de hijo directo (>): un acordeón anidado (ver "Asistencia" más
+   abajo) no debe abrirse ni rotar su chevron solo porque el acordeón que lo
+   contiene (Administración) esté abierto -- cada nivel abre el suyo. */
+.nav-grupo.abierto > .grupo-toggle .chevron { transform: rotate(180deg); }
 .app.colapsado .grupo-toggle .chevron { display: none; }
 .subnav { display: none; flex-direction: column; gap: 2px;
   margin: 2px 0 2px 16px; padding-left: 12px;
-  border-left: 1px solid rgba(255,255,255,.12); }
-.nav-grupo.abierto .subnav { display: flex; }
+  border-left: 1px solid rgba(255,255,255,.12); min-width: 0; }
+.nav-grupo.abierto > .subnav { display: flex; }
 .app.colapsado .subnav { display: none !important; }
 .subnav-item {
   display: flex; align-items: center; gap: 10px;
   color: #aeb7c0; text-decoration: none; font-size: 13.5px; font-weight: 500;
   padding: 9px 12px; border-radius: 7px; white-space: nowrap;
+  background: none; border: none; cursor: pointer; width: 100%;
+  font-family: inherit; text-align: left; overflow: hidden;
 }
 .subnav-item .ic { width: 16px; height: 16px; flex-shrink: 0; }
+.subnav-item .txt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .subnav-item:hover { background: rgba(255,255,255,.08); color: #fff; }
 .subnav-item.activo { color: #fff; background: var(--azul); }
+/* Subgrupo anidado (ej. "Asistencia" dentro de "Administración"): mismo
+   acordeón que .nav-grupo, un nivel más adentro -- indentación más chica
+   para no acumular demasiado ancho perdido en un sidebar de 240px. */
+.subnav-grupo { margin: 0; }
+.subnav-grupo > .subnav-item.grupo-toggle { color: #cfd6dd; }
+.subnav .subnav-anidado {
+  margin: 2px 0 2px 10px; padding-left: 8px;
+  border-left: 1px solid rgba(255,255,255,.1);
+}
 
 .sidebar-bottom { border-top: 1px solid rgba(255,255,255,.08);
   padding: 12px; display: flex; flex-direction: column; gap: 6px; }
@@ -366,6 +381,20 @@ body.repo-embebido { display: block; height: auto; overflow: visible; }
 .btn.gris { background: var(--texto-sec); }
 .btn.gris:hover { background: #5a6268; }
 
+/* Integración Caja <-> Asistencia: llama la atención al botón "Asistencia"
+   de caja.php cuando la ficha activa todavía no marcó su entrada (en vez del
+   recuadro rojo + botón propio que había antes). Solo box-shadow -- nunca
+   tamaño/posición -- para que el palpitar sea suave y no mueva nada del
+   layout alrededor del botón. */
+@keyframes asistencia-pulso {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(108, 117, 125, .45); }
+  50%      { box-shadow: 0 0 0 7px rgba(108, 117, 125, 0); }
+}
+.btn-asistencia-pulso { animation: asistencia-pulso 2s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .btn-asistencia-pulso { animation: none; box-shadow: 0 0 0 3px rgba(108, 117, 125, .45); }
+}
+
 /* Tabla */
 /* Un formulario de filtros seguido de su tabla necesita aire: sin esto los
    campos quedan pegados al encabezado oscuro y se leen como una sola pieza. */
@@ -456,7 +485,19 @@ tr:hover td { background: #eef5ff; }
 .punto-venta-verde    { background: var(--verde-ok); }
 .punto-venta-amarillo { background: var(--amarillo); }
 .punto-venta-rojo     { background: var(--rojo); }
+.punto-venta-gris     { background: #b0b8c1; }
 .col-venta { text-align: center; }
+
+/* Widget de marcación de asistencia (Fase 6), compartido entre el botón
+   "Asistencia" del POS/Caja y "Mi asistencia" (app/partials/asistencia_marcar.php).
+   Base: alineado a la izquierda (uso dentro de un .panel normal, ej.
+   mi_asistencia.php). Dentro de un .modal-confirmar (el pop-up de Caja/POS)
+   se recentra más abajo -- ver esa sección: todo pop-up del sitio debe
+   quedar prolijo y centrado, no solo este widget. */
+.asis-estado { display: flex; align-items: center; gap: 8px; font-weight: 600; margin-bottom: 10px; }
+.asis-datos { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; margin-bottom: 14px; }
+.asis-datos dt { font-size: 12px; color: var(--texto-sec); margin-bottom: 2px; }
+.asis-datos dd { margin: 0; font-weight: 600; }
 
 .color-elige { display: flex; align-items: center; gap: 12px; margin-top: 6px; }
 .color-elige input[type="color"] { width: 44px; height: 34px; padding: 2px;
@@ -883,6 +924,7 @@ tr:hover td { background: #eef5ff; }
 /* ===== Tablero de inicio (home) ===== */
 .saludo-cab { margin-bottom: 20px; }
 .dash-titulo { font-size: 15px; margin: 4px 2px 12px; color: var(--texto); }
+.dash-titulo .ic { width: 17px; height: 17px; color: #8a5a00; vertical-align: -3px; margin-right: 4px; }
 /* Tarjetas de estado por negocio */
 .negocios-resumen { display: grid; gap: 14px; margin-bottom: 20px;
   grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); }
@@ -1336,6 +1378,161 @@ details.bloque > p, details.bloque > pre { padding: 0 18px 14px; }
   transition: box-shadow .15s ease, transform .15s ease, border-color .15s ease; }
 .stat-card.stat-link:hover { box-shadow: 0 4px 14px rgba(0,0,0,.10); transform: translateY(-2px); }
 .stat-card.stat-link:focus-visible { outline: 2px solid var(--azul); outline-offset: 2px; }
+/* Home del vendedor (Fase 1, ver web/CLAUDE.md): ícono chico arriba a la
+   derecha de cada tarjeta -- el position:relative queda adentro de este
+   contenedor nuevo para no afectar los demás .stat-card del sitio
+   (Facturas, Ingresos, Gastos, Home de administrador, etc.). */
+.stats-con-icono .stat-card { position: relative; }
+.stat-card-ic { position: absolute; top: 14px; right: 14px;
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 30px; height: 30px; border-radius: 8px; }
+.stat-card-ic .ic { width: 16px; height: 16px; }
+.stat-card.t-azul    .stat-card-ic { background: rgba(21,101,192,.12); color: var(--azul); }
+.stat-card.t-naranjo .stat-card-ic { background: rgba(230,126,34,.12); color: #e67e22; }
+.stat-card.t-verde   .stat-card-ic { background: rgba(39,174,96,.12); color: var(--verde-ok); }
+.stat-card.t-morado  .stat-card-ic { background: rgba(142,68,173,.12); color: #8e44ad; }
+
+/* Home del vendedor: "Mi actividad" con fondo de color completo por tarjeta
+   (a diferencia de .stat-card, que solo colorea el borde superior) -- grid
+   propio para no tocar ningún otro uso de .stat-card en el sitio. */
+.actividad-grid { display: grid; gap: 14px; margin-bottom: 20px;
+  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); grid-auto-rows: 1fr; }
+.act-card { border-radius: 10px; padding: 16px 18px; display: flex; flex-direction: column;
+  gap: 5px; position: relative; box-shadow: 0 2px 8px rgba(0,0,0,.06);
+  transition: transform .15s ease, box-shadow .15s ease; }
+.act-card:hover { transform: translateY(-3px); box-shadow: 0 8px 20px rgba(0,0,0,.12); }
+.act-card-ic { position: absolute; top: 14px; right: 14px;
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 32px; height: 32px; border-radius: 8px; background: rgba(255,255,255,.22); }
+.act-card-ic .ic { width: 17px; height: 17px; }
+.act-label { font-size: 12.5px; font-weight: 600; opacity: .92; }
+.act-valor { font-size: 28px; font-weight: 800; line-height: 1.15; }
+.act-valor-vacio { opacity: .75; }
+.act-comp { font-size: 12px; font-weight: 600; opacity: .85; margin-top: -2px; }
+.act-verde    { background: linear-gradient(135deg, #22c55e, #15803d); color: #fff; }
+.act-verde    .act-card-ic { color: #fff; }
+.act-naranjo  { background: linear-gradient(135deg, #fb923c, #ea580c); color: #fff; }
+.act-naranjo  .act-card-ic { color: #fff; }
+.act-celeste  { background: linear-gradient(135deg, #38bdf8, #0284c7); color: #fff; }
+.act-celeste  .act-card-ic { color: #fff; }
+.act-amarillo { background: linear-gradient(135deg, #fde047, #eab308); color: #5c4400; }
+.act-amarillo .act-card-ic { color: #5c4400; background: rgba(0,0,0,.08); }
+@media (max-width: 480px) {
+  .act-valor { font-size: 24px; }
+}
+
+/* Home del vendedor: el cursor de texto (I-beam) que el navegador muestra
+   por defecto al pasar sobre cualquier letra se ve poco profesional sobre
+   títulos/números/indicadores que no son editables. .contenido.home-vendedor
+   fuerza el cursor normal para todo el contenido de esta página -- un botón
+   o link conserva su cursor de mano igual (un <a> ya lo trae del navegador,
+   y .tipo-btn/.home-tool ya lo declaran explícito), porque un cursor
+   especificado directamente sobre el propio elemento siempre gana por
+   sobre el heredado del contenedor. */
+.contenido.home-vendedor { cursor: default; }
+
+/* Home del vendedor (Fase 2): fila de título + selector de período
+   (Semana/Mes/Año), compartido por el gráfico y "Mi actividad" de abajo. */
+.panel-titulo-fila { display: flex; align-items: center; justify-content: space-between;
+  flex-wrap: wrap; gap: 10px; margin: 4px 2px 12px; }
+.panel-titulo-fila .dash-titulo { margin: 0; }
+.periodo-selector { display: flex; gap: 8px; }
+.tipo-btn.t-azul { color: var(--azul); }
+.tipo-btn.activo.t-azul { background: var(--azul); border-color: var(--azul); color: #fff; }
+/* Gráfico de evolución de ventas (curvas suaves, Fase 2) */
+.grafico-leyenda { display: flex; gap: 18px; font-size: 12.5px; color: var(--texto-sec); margin-bottom: 10px; }
+.leyenda-item { display: inline-flex; align-items: center; gap: 6px; }
+.leyenda-linea { display: inline-block; width: 18px; height: 0; border-top: 3px solid var(--azul); }
+.leyenda-linea.leyenda-anterior { border-top: 3px dashed var(--texto-tenue); }
+.grafico-ventas-wrap { position: relative; width: 100%; }
+.grafico-curvas { width: 100%; height: auto; display: block; }
+.grafico-linea { fill: none; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+.grafico-linea-actual { stroke: var(--azul); }
+.grafico-linea-anterior { stroke: var(--texto-tenue); stroke-width: 2; stroke-dasharray: 5 4; }
+.grafico-eje-texto { font-size: 10.5px; fill: var(--texto-sec); }
+.grafico-tooltip { position: absolute; opacity: 0; pointer-events: none; z-index: 5;
+  background: var(--texto); color: #fff; font-size: 12.5px; line-height: 1.5;
+  padding: 7px 11px; border-radius: 8px; white-space: nowrap;
+  box-shadow: 0 4px 14px rgba(0,0,0,.18); transition: opacity .1s ease; }
+/* Home del vendedor (Fase 3): récords personales + reconocimientos */
+.stat-card.t-amarillo .stat-card-ic { background: rgba(138,90,0,.12); color: #8a5a00; }
+/* Reconocimientos automáticos: una entrada suave y escalonada por tarjeta
+   (no un parpadeo continuo -- "pequeñas animaciones, sin sobrecargar"). */
+.reconocimientos { display: flex; flex-direction: column; gap: 10px; margin-bottom: 20px; }
+.reconocimiento { display: flex; align-items: center; gap: 12px; padding: 12px 16px;
+  background: linear-gradient(135deg, #fff8e6, #fff); border: 1px solid #f0dca0; border-radius: 10px;
+  font-size: 13.5px; font-weight: 600; color: #6b4d00;
+  animation: reconocimiento-entra .35s ease-out backwards; }
+.reconocimiento:nth-child(2) { animation-delay: .07s; }
+.reconocimiento:nth-child(3) { animation-delay: .14s; }
+.reconocimiento:nth-child(4) { animation-delay: .21s; }
+.reconocimiento:nth-child(5) { animation-delay: .28s; }
+.reconocimiento:nth-child(6) { animation-delay: .35s; }
+.reconocimiento .ic { width: 22px; height: 22px; color: #c79100; flex-shrink: 0;
+  animation: reconocimiento-ic-pop .5s cubic-bezier(.34,1.56,.64,1) .15s backwards; }
+@keyframes reconocimiento-entra {
+  from { opacity: 0; transform: translateY(6px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+@keyframes reconocimiento-ic-pop {
+  from { transform: scale(0); }
+  to   { transform: scale(1); }
+}
+.sin-records { color: var(--texto-sec); font-size: 13.5px; padding: 4px 2px 14px; }
+/* Podio de vendedores: ranking por monto vendido, 2do a la izquierda, 1ro al
+   centro (más alto), 3ro a la derecha -- solo se arman las columnas que de
+   verdad existen (JS). Entrada suave y escalonada, mismo criterio que
+   .reconocimiento. */
+.podio { display: flex; align-items: flex-end; justify-content: center; gap: 18px;
+  flex-wrap: wrap; padding: 10px 4px 4px; }
+.podio-puesto { display: flex; flex-direction: column; align-items: center; gap: 6px;
+  width: 140px; animation: podio-entra .4s ease-out backwards;
+  transition: transform .15s ease; }
+.podio-puesto:hover { transform: translateY(-4px); }
+.podio-puesto:nth-child(2) { animation-delay: .08s; }
+.podio-puesto:nth-child(3) { animation-delay: .16s; }
+.podio-medalla { font-size: 30px; line-height: 1; }
+.podio-nombre { font-weight: 700; font-size: 13.5px; text-align: center;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.podio-tu { display: inline-block; margin-left: 4px; padding: 1px 7px; border-radius: 999px;
+  background: var(--azul); color: #fff; font-size: 10.5px; font-weight: 700; vertical-align: middle; }
+.podio-monto { font-weight: 800; font-size: 16px; font-variant-numeric: tabular-nums; }
+.podio-bloque { width: 100%; border-radius: 10px 10px 0 0; display: flex; align-items: flex-start;
+  justify-content: center; padding-top: 8px; box-shadow: 0 -2px 10px rgba(0,0,0,.06); }
+.podio-num { font-size: 22px; font-weight: 800; color: #fff; }
+.podio-bloque-1 { height: 92px; background: linear-gradient(180deg, #ffd758, #e0a706); }
+.podio-bloque-2 { height: 68px; background: linear-gradient(180deg, #d8dde3, #9aa4b1); }
+.podio-bloque-3 { height: 48px; background: linear-gradient(180deg, #e6b17e, #ad6a35); }
+.podio-puesto.podio-oro .podio-monto { color: #8a5a00; }
+.podio-puesto.podio-mio { background: #eaf3fb; border-radius: 12px; padding: 8px 6px 0; margin: -8px -6px 0; }
+@keyframes podio-entra {
+  from { opacity: 0; transform: translateY(10px) scale(.96); }
+  to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+@media (max-width: 480px) {
+  .podio { gap: 8px; }
+  .podio-puesto { width: 88px; }
+  .podio-medalla { font-size: 22px; }
+  .podio-nombre { font-size: 11.5px; }
+  .podio-monto { font-size: 12.5px; }
+  .podio-bloque-1 { height: 72px; }
+  .podio-bloque-2 { height: 54px; }
+  .podio-bloque-3 { height: 38px; }
+}
+/* Home del vendedor (Fase 4): meta mensual de ventas */
+.meta-felicitacion { display: flex; align-items: center; gap: 10px; padding: 10px 14px; margin-bottom: 14px;
+  background: linear-gradient(135deg, #fff8e6, #fff); border: 1px solid #f0dca0; border-radius: 10px;
+  font-size: 13.5px; font-weight: 600; color: #6b4d00; }
+.meta-felicitacion .ic { width: 20px; height: 20px; color: #c79100; flex-shrink: 0; }
+.meta-barra-wrap { display: flex; align-items: center; gap: 12px; margin: 4px 0 18px; }
+.meta-barra { flex: 1; height: 16px; background: #eef1f4; border-radius: 999px; overflow: hidden; }
+.meta-barra-fill { height: 100%; border-radius: 999px; background: linear-gradient(90deg, #1565c0, #42a5f5);
+  transition: width .5s ease; }
+.meta-cumplida .meta-barra-fill { background: linear-gradient(90deg, #16a085, #2ecc71); }
+.meta-porcentaje { font-weight: 700; font-size: 14px; min-width: 58px; text-align: right; font-variant-numeric: tabular-nums; }
+.meta-detalle { display: flex; gap: 28px; flex-wrap: wrap; }
+.meta-detalle-label { display: block; font-size: 12px; color: var(--texto-sec); }
+.meta-detalle-valor { display: block; font-size: 16px; font-weight: 700; font-variant-numeric: tabular-nums; }
 /* ===== Módulo Gastos ===== */
 /* Aviso de éxito (verde), contraparte de .error */
 .aviso-ok { background: #eafaf1; border: 1px solid #b7e4c7; color: #1e7e44;
@@ -1440,8 +1637,10 @@ th.col-num { text-align: right; }
 .dif-preview-linea { margin: 6px 0 0; font-size: 14px; color: var(--texto-sec); }
 
 /* Tablas de Caja: mismo patrón que el resto del sistema (acento de color del
-   módulo + columna "identidad" en negrita). Turquesa, color de Ventas/POS. */
-.tabla-turnos thead tr, .tabla-otras-cajas thead tr { border-bottom: 3px solid #0d9488; }
+   módulo + columna "identidad" en negrita). Verde, igual que .modulo-verde
+   de la cabecera de esta misma pantalla (antes turquesa, antes de que el
+   módulo completo pasara a verde). */
+.tabla-turnos thead tr, .tabla-otras-cajas thead tr { border-bottom: 3px solid var(--verde-ok); }
 .tabla-turnos td:nth-child(2), .tabla-otras-cajas td:first-child { font-weight: 600; } /* Negocio */
 
 /* Aviso de "Cajas abiertas ahora mismo" en el panel de Abrir caja: mismo azul
@@ -2614,6 +2813,22 @@ a.stat-card:hover { box-shadow: 0 4px 14px rgba(0,0,0,.09); transform: translate
 }
 .modal-confirmar-btns .btn { flex: 1; justify-content: center; }
 
+/* Widget de Asistencia (.asis-estado/.asis-datos, ver más arriba) dentro de
+   un pop-up: recentrado y en 3 columnas fijas con separador -- el widget ya
+   se ve bien suelto en un .panel normal (mi_asistencia.php), pero adentro
+   de .modal-confirmar el punto+texto quedaba pegado a la izquierda y la
+   grilla de 3 datos se desarmaba en 2+1 según el ancho. Regla general: todo
+   pop-up (.modal-confirmar y sus variantes) tiene que verse prolijo y
+   centrado, no solo este caso. */
+.modal-confirmar .asis-estado { justify-content: center; margin-bottom: 14px; }
+.modal-confirmar .asis-datos {
+  grid-template-columns: repeat(3, 1fr); gap: 0; text-align: center;
+  border: 1px solid var(--borde); border-radius: 10px; padding: 12px 4px;
+}
+.modal-confirmar .asis-datos > div + div { border-left: 1px solid var(--borde); }
+.modal-confirmar #asisForm .campo { text-align: left; margin-top: 16px; }
+.modal-confirmar #asisForm .btn { width: 100%; margin-top: 10px; }
+
 /* ====== Agregar factura (subida con IA): botón de cabecera + panel
    desplegable + pop-up editable — todo dentro de panel_facturas.php, sin
    cambiar de pantalla (ver app/views/facturas/panel.php). El pop-up reusa el
@@ -2995,6 +3210,10 @@ tr.repo-fila-completo, tr.repo-fila-completo td         { background: var(--pos-
 tr.repo-fila-parcial, tr.repo-fila-parcial td           { background: var(--pos-pat-amarillo-bg, #fff8e8); }
 tr.repo-fila-sin-disp, tr.repo-fila-sin-disp td         { background: var(--pos-pat-rojo-bg, #fdecea); }
 tr.repo-fila-diferencia, tr.repo-fila-diferencia td     { background: var(--pos-pat-amarillo-bg, #fff8e8); }
+
+/* Planilla de asistencia (Fase 5): reemplazos en azul claro, inasistencias en rojo claro. */
+tr.fila-reemplazo, tr.fila-reemplazo td { background: var(--pos-pat-azul-bg, #dbe9fb); }
+tr.fila-ausente, tr.fila-ausente td     { background: var(--pos-pat-rojo-bg, #fdecea); }
 
 /* Botón pequeño "corrección excepcional" (admin), junto al valor ya fijado. */
 .repo-corregir { display: inline-flex; align-items: center; justify-content: center;

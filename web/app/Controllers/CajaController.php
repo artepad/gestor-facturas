@@ -8,6 +8,7 @@ use App\Core\Request;
 use App\Core\Session;
 use App\Core\View;
 use App\Models\CajaSesion;
+use App\Models\Trabajador;
 
 /**
  * Caja: abrir/cerrar turno, movimientos de efectivo, arqueo.
@@ -68,10 +69,47 @@ final class CajaController extends BaseController
         // venta — el selector en sí vive únicamente en pos.php.
         $temaPos       = (string)(Database::valor('SELECT tema_pos FROM usuarios WHERE id = ?', [$usuario['id']]) ?: 'clasico');
 
+        // Fase 6 (Asistencia): botón "Asistencia" en la cabecera (funciona con
+        // o sin caja abierta). Integración Caja <-> Asistencia (Fase 7): el
+        // botón se muestra con la ficha exista o no esté activa (igual que
+        // antes); las tres reglas nuevas de abajo exigen además que esté
+        // ACTIVA -- una ficha desactivada (ex trabajador) no debe bloquear
+        // nada, aunque el registro siga existiendo para no perder historial.
+        $tieneFichaAsistencia = \puede($usuario, 'mi_asistencia');
+        $trabajadorPropio = $tieneFichaAsistencia ? Trabajador::porUsuarioId((int)$usuario['id']) : null;
+        $tieneFichaAsistencia = $trabajadorPropio !== null;
+        $fichaActiva = $trabajadorPropio !== null && (bool)$trabajadorPropio['activo'];
+        $jornadaAbiertaPropia = $trabajadorPropio ? Trabajador::jornadaAbiertaDe((int)$trabajadorPropio['id']) : null;
+
+        // Regla 1 (Apertura): con ficha activa y sin jornada abierta, no se
+        // puede abrir ninguna caja (Principal/Secundaria/Express, todas pasan
+        // por el mismo CajaController::abrir()) hasta marcar la entrada --
+        // revalidado siempre en el servidor, esto es solo para la interfaz.
+        $debeMarcarEntrada = $fichaActiva && !$jornadaAbiertaPropia;
+        // Jornada "probablemente olvidada" (lleva demasiado tiempo abierta):
+        // nunca se cierra sola, solo se avisa.
+        $avisoJornadaLarga = $jornadaAbiertaPropia ? Trabajador::avisoJornadaLarga($jornadaAbiertaPropia) : null;
+        // Regla 2 (Cierre): tras cerrar la ÚLTIMA caja bajo su responsabilidad
+        // (hoy, como mucho hay una caja abierta por usuario -- ver
+        // sesion_abierta_de() en lib/pos.php -- así que "sin $sesion" ya
+        // equivale a "ninguna caja propia abierta"), con jornada todavía
+        // activa, se le exige decidir: finalizar jornada o seguir
+        // trabajando. Nunca se decide sola -- se vuelve a preguntar en cada
+        // visita a esta pantalla mientras quede pendiente. "Jornada abierta +
+        // cero cajas abiertas" también es cierto apenas se marca la entrada,
+        // antes de abrir la primera caja del día -- eso NO debe disparar este
+        // popup (todavía no cerró nada), así que además se exige que ya haya
+        // abierto alguna caja desde que empezó esta jornada.
+        $debeDecidirJornada = $fichaActiva && $jornadaAbiertaPropia && !$sesion
+            && CajaSesion::huboCajaDesde((int)$usuario['id'], (string)$jornadaAbiertaPropia['abierta_en']);
+        $csrfToken = Session::tokenCsrf();
+
         View::render('caja/index', compact(
             'usuario', 'negocios', 'esAdmin', 'sesion', 'error', 'aviso', 'corteNuevo',
             'resumen', 'movimientos', 'enEspera', 'otrasAbiertas', 'historial',
-            'avisoLarga', 'sesionesAbiertas', 'esExpress', 'temaPos'
+            'avisoLarga', 'sesionesAbiertas', 'esExpress', 'temaPos',
+            'tieneFichaAsistencia', 'jornadaAbiertaPropia', 'csrfToken',
+            'debeMarcarEntrada', 'avisoJornadaLarga', 'debeDecidirJornada'
         ));
     }
 
@@ -87,6 +125,27 @@ final class CajaController extends BaseController
             if (CajaSesion::abiertaDe((int)$usuario['id'])) {
                 throw new \RuntimeException('Ya tienes una caja abierta.');
             }
+
+            // Integración Caja <-> Asistencia (Fase 7): con ficha de
+            // trabajador ACTIVA, exigir jornada laboral activa para abrir
+            // CUALQUIER caja (Principal/Secundaria/Express pasan todas por
+            // acá). Un admin sin ficha nunca entra a este bloque. La única
+            // salida es la excepción administrativa de emergencia, solo para
+            // rol admin y con motivo obligatorio -- queda en Auditoría aparte
+            // de la del alta de la caja. Esta es la validación de SERVIDOR;
+            // la interfaz (caja/index.php) solo evita el viaje en vano.
+            $trabajador = Trabajador::porUsuarioId((int)$usuario['id']);
+            $excepcionMotivo = null;
+            if ($trabajador && (bool)$trabajador['activo'] && !Trabajador::jornadaAbiertaDe((int)$trabajador['id'])) {
+                $esAdminSolicitante = ($usuario['rol'] ?? '') === 'admin';
+                $motivo = trim((string)Request::post('excepcion_motivo'));
+                if ($esAdminSolicitante && Request::post('excepcion_emergencia') === '1' && $motivo !== '') {
+                    $excepcionMotivo = $motivo;
+                } else {
+                    throw new \RuntimeException('Debes marcar tu entrada de asistencia antes de abrir una caja.');
+                }
+            }
+
             $negocioId = Request::entero('negocio_id');
             $idsVisibles = array_map(fn($n) => (int)$n['id'], \negocios_visibles($usuario));
             if (!in_array($negocioId, $idsVisibles, true)) {
@@ -101,11 +160,17 @@ final class CajaController extends BaseController
                 throw new \RuntimeException('El fondo inicial no puede superar $300.000.');
             }
             $caja = Request::post('caja');
-            CajaSesion::abrir($usuario, $negocioId, $caja, $fondo, $tipo);
+            $sesionId = CajaSesion::abrir($usuario, $negocioId, $caja, $fondo, $tipo);
             \registrar_auditoria(\App\Core\Database::pdo(), $usuario, 'ventas', 'abrir_caja', null,
                 'Abrió la caja ' . ($caja !== '' ? $caja : '(sin nombre)')
                 . ($tipo === 'express' ? ' (Express, sin efectivo)' : ' con fondo ' . \clp($fondo)),
                 null, 'negocio', $negocioId, $negocioId);
+
+            if ($excepcionMotivo !== null) {
+                \registrar_auditoria(\App\Core\Database::pdo(), $usuario, 'asistencia', 'excepcion_asistencia_apertura_caja', null,
+                    'Abrió la caja sin marcar su entrada de asistencia (excepción administrativa de emergencia). Motivo: ' . $excepcionMotivo,
+                    null, 'caja_sesion', $sesionId, $negocioId);
+            }
         } catch (\Throwable $e) {
             Session::flash('error', $e->getMessage());
             \redirigir('caja.php');
@@ -175,6 +240,15 @@ final class CajaController extends BaseController
                 'Cerró la caja. Esperado ' . \clp($r['efectivo_esperado']) . ', contado ' . \clp($contado)
                 . ', diferencia ' . \clp($r['diferencia']),
                 null, 'caja_sesion', (int)$sesion['id'], (int)$sesion['negocio_id']);
+
+            // Integración Caja <-> Asistencia (Fase 7): la pregunta "¿finalizas
+            // tu jornada?" ya NO se decide acá (antes era un checkbox del
+            // mismo formulario de cierre) -- ahora caja/index.php, al volver
+            // a renderizar tras este redirect, decide sola si corresponde
+            // mostrar el popup obligatorio (ver $debeDecidirJornada en
+            // CajaController::index()), y esa decisión se toma con PIN,
+            // aparte, nunca junto con el cierre de la caja.
+
             \redirigir('caja.php?cerrada=' . (int)($r['corte_id'] ?? 0));
         } catch (\Throwable $e) {
             Session::flash('error', $e->getMessage());

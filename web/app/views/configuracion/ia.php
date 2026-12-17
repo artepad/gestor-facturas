@@ -38,7 +38,12 @@ require_once dirname(__DIR__, 3) . '/lib/ui.php';
         <div class="info-bloques">
             <div class="panel">
                 <h3><?= icono('activar') ?> Estado del servicio</h3>
-                <p style="margin:0 0 12px;">
+                <p style="margin:0 0 12px; display:flex; gap:8px; flex-wrap:wrap;">
+                    <?php if ($cfgIa['ultima_prueba_en'] && $cfgIa['ultima_prueba_ok']): ?>
+                        <span class="ia-estado-pill on"><span class="dot"></span> Conectada</span>
+                    <?php else: ?>
+                        <span class="ia-estado-pill off"><span class="dot"></span> No conectada</span>
+                    <?php endif; ?>
                     <?php if ($cfgIa['activada']): ?>
                         <span class="ia-estado-pill on"><span class="dot"></span> Activado</span>
                     <?php else: ?>

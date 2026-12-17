@@ -74,6 +74,16 @@ require_once dirname(__DIR__, 3) . '/lib/permisos.php'; // roles_disponibles(), 
                         <?php endforeach; ?>
                     </select>
                 </div>
+                <div class="campo" id="boxMeta">
+                    <label>Meta mensual de ventas</label>
+                    <input type="text" name="meta_mensual" id="inputMeta" inputmode="numeric" autocomplete="off"
+                           placeholder="Sin meta asignada"
+                           value="<?= isset($e['meta_mensual']) && $e['meta_mensual'] !== null ? e(number_format((float)$e['meta_mensual'], 0, ',', '.')) : '' ?>">
+                    <small class="texto-tenue">
+                        Se compara contra las ventas reales del vendedor cada mes, en su Home.
+                        Déjala vacía para no asignarle ninguna meta (o para quitársela).
+                    </small>
+                </div>
                 <div class="campo" id="boxNegocios">
                     <label>Negocios asignados</label>
                     <p class="campo-ayuda">El usuario solo verá los negocios que marques.</p>
@@ -148,6 +158,24 @@ require_once dirname(__DIR__, 3) . '/lib/permisos.php'; // roles_disponibles(), 
       var box = document.getElementById('boxNegocios');
       function actualizar() { if (sel && box) box.style.display = sel.value !== 'admin' ? '' : 'none'; }
       if (sel) { sel.addEventListener('change', actualizar); actualizar(); }
+
+      // Meta mensual de ventas: solo tiene sentido para rol=vendedor (ver
+      // web/CLAUDE.md, Home del vendedor Fase 4) -- se oculta para los demás
+      // roles. El servidor igual la fuerza a null si el rol final no es
+      // vendedor, aunque este campo quedara con algo tipeado.
+      var boxMeta = document.getElementById('boxMeta');
+      function actualizarMeta() { if (sel && boxMeta) boxMeta.style.display = sel.value === 'vendedor' ? '' : 'none'; }
+      if (sel) { sel.addEventListener('change', actualizarMeta); actualizarMeta(); }
+
+      var inputMeta = document.getElementById('inputMeta');
+      if (inputMeta) {
+        inputMeta.addEventListener('input', function () {
+          var pos = inputMeta.selectionStart, antes = inputMeta.value.length;
+          var v = inputMeta.value.replace(/[^0-9]/g, '').slice(0, 9);
+          inputMeta.value = v === '' ? '' : v.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+          inputMeta.selectionStart = inputMeta.selectionEnd = pos + (inputMeta.value.length - antes);
+        });
+      }
 
       // Vista previa del chip (selector de color o paleta sugerida), mismo
       // cálculo de fondo claro que lib/ui.php::color_mas_claro()

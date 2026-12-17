@@ -95,10 +95,11 @@ final class Gasto
     }
 
     public static function listado(
-        array $ids, string $desde, string $hasta, int $categoriaId = 0, int $pagina = 1, int $porPag = 20
+        array $ids, string $desde, string $hasta, int $categoriaId = 0, int $pagina = 1, int $porPag = 20,
+        int $creadoPor = 0
     ): array {
         if (!$ids) return [];
-        [$cond, $par] = self::condicionPeriodo('g.negocio_id', $ids, $desde, $hasta, $categoriaId, 'g.categoria_id');
+        [$cond, $par] = self::condicionPeriodo('g.negocio_id', $ids, $desde, $hasta, $categoriaId, 'g.categoria_id', $creadoPor, 'g.creado_por');
         return Database::todos(
             "SELECT g.*, cg.nombre AS categoria, n.nombre AS negocio,
                     u.nombre AS creado_por_nombre, u.color AS creado_por_color
@@ -112,20 +113,26 @@ final class Gasto
     }
 
     /** Cantidad total de gastos que calzan con el período/categoría (para la paginación). */
-    public static function contarListado(array $ids, string $desde, string $hasta, int $categoriaId = 0): int
-    {
+    public static function contarListado(
+        array $ids, string $desde, string $hasta, int $categoriaId = 0, int $creadoPor = 0
+    ): int {
         if (!$ids) return 0;
-        [$cond, $par] = self::condicionPeriodo('negocio_id', $ids, $desde, $hasta, $categoriaId);
+        [$cond, $par] = self::condicionPeriodo('negocio_id', $ids, $desde, $hasta, $categoriaId, 'categoria_id', $creadoPor, 'creado_por');
         return (int)Database::valor("SELECT COUNT(*) FROM gastos WHERE $cond", $par);
     }
 
     private static function condicionPeriodo(
-        string $campoNegocio, array $ids, string $desde, string $hasta, int $categoriaId, string $campoCategoria = 'categoria_id'
+        string $campoNegocio, array $ids, string $desde, string $hasta, int $categoriaId,
+        string $campoCategoria = 'categoria_id', int $creadoPor = 0, string $campoCreadoPor = 'creado_por'
     ): array {
         $ph = implode(',', array_fill(0, count($ids), '?'));
         $cond = "$campoNegocio IN ($ph) AND fecha BETWEEN ? AND ?";
         $par = [...$ids, $desde, $hasta];
         if ($categoriaId) { $cond .= " AND $campoCategoria = ?"; $par[] = $categoriaId; }
+        // Vendedoras ven solo lo que ELLAS registraron (GastosController::panel()),
+        // nunca lo de otras vendedoras ni lo de un admin -- filtro aplicado acá,
+        // en el Modelo, no solo ocultado en la vista.
+        if ($creadoPor) { $cond .= " AND $campoCreadoPor = ?"; $par[] = $creadoPor; }
         return [$cond, $par];
     }
 
