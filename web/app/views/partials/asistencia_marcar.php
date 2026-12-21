@@ -195,6 +195,12 @@
           }).catch(function () { elBtnMarcar.disabled = false; mostrarError('No se pudo registrar la marcación.'); });
     });
 
+    // Permite a la página que embebe este partial forzar un refresco (ej. al
+    // reabrir un modal, para no mostrar un estado que quedó desactualizado
+    // mientras el modal estaba cerrado) -- nadie lo llama por defecto, así
+    // que no cambia nada para quien no lo use (ver mi_asistencia/index.php).
+    window.asisRefrescar = cargarEstado;
+
     cargarEstado();
 })();
 </script>

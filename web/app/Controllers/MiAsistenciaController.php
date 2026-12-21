@@ -35,7 +35,7 @@ use RuntimeException;
  * reportes) y "Solicitar corrección" -- y SIN el widget de marcación (se
  * sacó de acá: ahora la vendedora marca entrada/salida únicamente desde el
  * botón "Asistencia" del POS, que sigue usando
- * app/partials/asistencia_marcar.php sin cambios). El menú lateral
+ * app/views/partials/asistencia_marcar.php sin cambios). El menú lateral
  * (lib/ui.php) ya no anida esto bajo "Administración": para quien tiene
  * 'mi_asistencia' sin 'asistencia' es un ítem propio al final del menú.
  *   mi_asistencia.php -> index()

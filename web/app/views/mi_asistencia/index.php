@@ -4,8 +4,20 @@
  * sola página con 3 apartados, en este orden: "Mi asistencia" (tabla, con
  * los filtros ocultos por defecto), "Reportes" (enlaces a los mismos
  * asistencia_reporte_imprimir.php/asistencia_reporte_excel.php que usa el
- * admin) y "Solicitar corrección". Ya NO incluye el widget de marcación
- * (asistencia_marcar.php) -- eso se hace solo desde el POS.
+ * admin) y "Solicitar corrección".
+ *
+ * "Registrar asistencia" (2026-12-17): botón en la cabecera que abre el
+ * widget de marcación (app/views/partials/asistencia_marcar.php) dentro de un
+ * modal -- mismo componente, mismo asistencia_api.php y misma validación
+ * que ya usa el botón "Asistencia" de caja.php/pos.php (Fase 6); se
+ * reutiliza tal cual, sin lógica nueva. Al marcar, el propio partial
+ * dispara el evento 'asistenciaMarcada' y esta página se recarga sola
+ * (mismo patrón que caja/index.php) -- conserva los filtros de la URL
+ * porque `location.reload()` recarga la misma dirección, query string
+ * incluido. Al abrir el modal se llama `window.asisRefrescar()` (expuesto
+ * por el propio partial) para no mostrar un estado que haya quedado
+ * desactualizado si se marcó algo desde otra pestaña/el POS mientras esta
+ * página seguía abierta.
  * Variables disponibles: $usuario, $trabajador, $periodo, $desde, $hasta,
  * $usaRango, $calculo, $semanas, $csrfToken, $negociosPropios, $solicitud,
  * $mostrarFormSolicitud, $error, $exito, $misCorrecciones, $urlFiltros,
@@ -26,12 +38,56 @@ $vistaDiasLabel = ['todos' => 'Todos los días', 'semana' => 'Solo lunes a viern
 <?php cabecera_dashboard($usuario, 'mi_asistencia', 'Asistencia'); ?>
 
     <div class="contenido">
-        <div class="cab-modulo modulo-morado">
+        <div class="cab-modulo modulo-celeste">
             <div class="cab-modulo-tit">
                 <span class="modulo-badge"><?= icono('mi_asistencia') ?></span>
                 <h2>Asistencia</h2>
             </div>
+            <?php if ($trabajador): ?>
+            <div class="cab-modulo-der">
+                <button type="button" class="btn-pastilla btn-pastilla-celeste" id="btnAbrirAsistencia">
+                    <?= icono('reloj') ?> Registrar asistencia
+                </button>
+            </div>
+            <?php endif; ?>
         </div>
+
+        <?php if ($trabajador): ?>
+        <div class="modal-fondo" id="asisFondo" hidden></div>
+        <section class="modal-confirmar" id="asisModal" hidden aria-label="Asistencia">
+            <div class="modal-confirmar-icono"><?= icono('candado') ?></div>
+            <h2>Asistencia</h2>
+            <?php require dirname(__DIR__) . '/partials/asistencia_marcar.php'; ?>
+            <div class="modal-confirmar-btns">
+                <button type="button" class="btn gris" id="btnCerrarAsistencia">Cerrar</button>
+            </div>
+        </section>
+        <script>
+        (function () {
+            var fondo = document.getElementById('asisFondo'), modal = document.getElementById('asisModal'),
+                btnAbrir = document.getElementById('btnAbrirAsistencia'),
+                btnCerrar = document.getElementById('btnCerrarAsistencia');
+            if (!fondo || !modal) return;
+            function abrir() {
+                // Refresca el estado cada vez que se abre -- evita mostrar una
+                // jornada ya desactualizada si se marcó algo desde otra
+                // pestaña/el POS mientras esta página estaba abierta.
+                if (window.asisRefrescar) window.asisRefrescar();
+                fondo.hidden = false; modal.hidden = false;
+            }
+            function cerrar() { fondo.hidden = true; modal.hidden = true; }
+            if (btnAbrir) btnAbrir.addEventListener('click', abrir);
+            if (btnCerrar) btnCerrar.addEventListener('click', cerrar);
+            fondo.addEventListener('click', cerrar);
+            document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape' && !modal.hidden) cerrar(); });
+            // Mismo patrón que caja/index.php: tras marcar, recargar sola --
+            // nunca hace falta que el usuario refresque a mano. Recarga la
+            // misma URL (con sus filtros de ?periodo=/desde=/hasta=/vista_dias=
+            // intactos), así que no se pierden al volver a cargar la página.
+            document.addEventListener('asistenciaMarcada', function () { location.reload(); });
+        })();
+        </script>
+        <?php endif; ?>
 
         <?php if ($exito): ?><div class="panel exito"><p><?= e($exito) ?></p></div><?php endif; ?>
 

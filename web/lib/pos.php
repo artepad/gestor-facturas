@@ -561,18 +561,49 @@ function resumen_caja(PDO $pdo, int $sesionId): array
 }
 
 /**
- * Ventas por departamento del turno, para el corte. Las líneas sin
- * departamento (producto común, monto libre) se agrupan en "Sin departamento".
+ * Ventas por categoría del turno, para el corte ("departamento" es el
+ * nombre de columna/tabla heredado, ver web/CLAUDE.md "Ventas por
+ * categoría" -- es el mismo dato que la Categoría del producto). Las
+ * líneas sin categoría (producto común, monto libre) se agrupan en "Sin
+ * categoría". Excluye artículos devueltos individualmente (devuelto_en):
+ * la suma de esta tabla debe coincidir con las ventas netas del turno,
+ * igual que "Ventas por proveedor" de abajo.
  */
 function departamentos_del_turno(PDO $pdo, int $sesionId): array
 {
     $st = $pdo->prepare(
-        "SELECT COALESCE(NULLIF(i.departamento,''), 'Sin departamento') AS departamento,
+        "SELECT COALESCE(NULLIF(i.departamento,''), 'Sin categoría') AS departamento,
                 COALESCE(SUM(i.total),0) AS monto
            FROM venta_items i
            JOIN ventas v ON v.id = i.venta_id
-          WHERE v.caja_sesion_id = ? AND v.estado = 'completada'
+          WHERE v.caja_sesion_id = ? AND v.estado = 'completada' AND i.devuelto_en IS NULL
           GROUP BY departamento
+          ORDER BY monto DESC"
+    );
+    $st->execute([$sesionId]);
+    return $st->fetchAll();
+}
+
+/**
+ * Ventas por proveedor del turno, para el corte: usa el proveedor
+ * "congelado" en cada línea al momento de la venta (venta_items.proveedor
+ * -- el proveedor principal del producto en ese instante, ver
+ * Compra::fijarProveedorPrincipal()), nunca una consulta en vivo a
+ * producto_proveedor -- así, si después se cambia el proveedor de un
+ * producto, esta tabla de un turno ya cerrado no se altera. Mismos
+ * filtros que departamentos_del_turno() (completada + sin devolver), para
+ * que ambas sumen exactamente el total neto del turno.
+ */
+function proveedores_del_turno(PDO $pdo, int $sesionId): array
+{
+    $st = $pdo->prepare(
+        "SELECT COALESCE(NULLIF(i.proveedor,''), 'Sin proveedor') AS proveedor,
+                COALESCE(SUM(i.cantidad),0) AS cantidad,
+                COALESCE(SUM(i.total),0) AS monto
+           FROM venta_items i
+           JOIN ventas v ON v.id = i.venta_id
+          WHERE v.caja_sesion_id = ? AND v.estado = 'completada' AND i.devuelto_en IS NULL
+          GROUP BY proveedor
           ORDER BY monto DESC"
     );
     $st->execute([$sesionId]);
@@ -650,6 +681,14 @@ function registrar_corte(PDO $pdo, int $negocioId, ?int $correoId, array $d): in
             $ins->execute([$corteId, $dp['departamento'], $dp['monto']]);
         }
 
+        $pdo->prepare("DELETE FROM corte_proveedores WHERE corte_id = ?")->execute([$corteId]);
+        $ins = $pdo->prepare(
+            "INSERT INTO corte_proveedores (corte_id, proveedor, cantidad, monto) VALUES (?, ?, ?, ?)"
+        );
+        foreach (($d['proveedores'] ?? []) as $pv) {
+            $ins->execute([$corteId, $pv['proveedor'], $pv['cantidad'], $pv['monto']]);
+        }
+
         if ($propia) $pdo->commit();
         return (int)$corteId;
     } catch (Throwable $e) {
@@ -718,6 +757,7 @@ function generar_corte_de_sesion(PDO $pdo, array $usuario, array $sesion,
         'diferencia'           => $diferencia,
         'movimientos'          => $movs,
         'departamentos'        => departamentos_del_turno($pdo, (int)$sesion['id']),
+        'proveedores'          => proveedores_del_turno($pdo, (int)$sesion['id']),
     ]);
 
     // Vincula el cajero con el usuario web si aún no lo estaba: permite
@@ -804,7 +844,8 @@ function buscar_producto_pos(PDO $pdo, string $termino, int $limite = 20): array
 
     // El catálogo es compartido por los dos negocios (docs/POS_DISENO.md 7.1), así
     // que la búsqueda ya no se filtra por negocio.
-    $cols = "id, codigo, nombre, precio_venta, precio_costo, departamento, afecto_iva";
+    $cols = "id, codigo, nombre, precio_venta, precio_costo, departamento, afecto_iva, "
+          . sql_proveedor_principal('productos') . " AS proveedor";
 
     // Código exacto: el caso del escáner. Devuelve uno solo y listo.
     $st = $pdo->prepare(
@@ -976,25 +1017,54 @@ function total_con_promociones(PDO $pdo, int $negocioId, array $items): float
  * La caja la guarda junto con su copia local y solo vuelve a descargar el
  * catálogo completo si la firma cambió.
  */
+/**
+ * Cambia si cambió algo que el catálogo del POS le muestra a la vendedora:
+ * los productos en sí, Y también sus proveedores (asignar/quitar uno,
+ * cambiar cuál es el principal, renombrar un proveedor) -- antes solo
+ * miraba `productos`, así que cambiar el proveedor principal de un
+ * producto (que no toca esa tabla) no refrescaba el catálogo ya
+ * descargado en los celulares (ver web/CLAUDE.md "Ventas por proveedor").
+ */
 function firma_catalogo(PDO $pdo): string
 {
     $f = $pdo->query(
-        "SELECT COUNT(*) n, COALESCE(MAX(id),0) mx,
-                COALESCE(MAX(actualizado_en), '0') act
-           FROM productos WHERE activo = 1"
+        "SELECT
+            (SELECT COUNT(*) FROM productos WHERE activo = 1) n,
+            (SELECT COALESCE(MAX(id),0) FROM productos WHERE activo = 1) mx,
+            (SELECT COALESCE(MAX(actualizado_en),'0') FROM productos WHERE activo = 1) act,
+            (SELECT COUNT(*) FROM producto_proveedor) pn,
+            (SELECT COALESCE(MAX(actualizado_en),'0') FROM producto_proveedor) pact,
+            (SELECT COALESCE(MAX(actualizado_en),'0') FROM proveedores) pract"
     )->fetch();
-    return $f['n'] . '-' . $f['mx'] . '-' . $f['act'];
+    return $f['n'] . '-' . $f['mx'] . '-' . $f['act'] . '-' . $f['pn'] . '-' . $f['pact'] . '-' . $f['pract'];
 }
 
 /**
  * Catálogo completo para que la caja lo guarde en el PC y pueda vender sin
  * internet. Solo los campos que necesita la venta (nada de datos de más).
  */
+/** Nombre del proveedor PRINCIPAL de un producto, como subconsulta SQL
+ *  reutilizable: el marcado principal=1 si existe; si no, el primero
+ *  asociado (por fecha de creación) -- mismo criterio de respaldo que
+ *  Compra::fijarProveedorPrincipal() aplica de verdad al guardar. Útil
+ *  para productos que nunca se volvieron a guardar desde que existe esta
+ *  columna. $alias es el alias de la tabla productos en la consulta externa. */
+function sql_proveedor_principal(string $alias = 'p'): string
+{
+    return "(SELECT pr.nombre
+               FROM producto_proveedor pp JOIN proveedores pr ON pr.id = pp.proveedor_id
+              WHERE pp.producto_id = $alias.id
+              ORDER BY pp.principal DESC, pp.creado_en ASC, pp.proveedor_id ASC
+              LIMIT 1)";
+}
+
 function catalogo_para_pos(PDO $pdo): array
 {
+    $provSql = sql_proveedor_principal('p');
     $st = $pdo->query(
-        "SELECT id, codigo, nombre, precio_venta, precio_costo, departamento, afecto_iva
-           FROM productos WHERE activo = 1 ORDER BY id"
+        "SELECT p.id, p.codigo, p.nombre, p.precio_venta, p.precio_costo, p.departamento, p.afecto_iva,
+                $provSql AS proveedor
+           FROM productos p WHERE p.activo = 1 ORDER BY p.id"
     );
     $out = [];
     foreach ($st->fetchAll() as $p) {
@@ -1005,6 +1075,7 @@ function catalogo_para_pos(PDO $pdo): array
             'precio_unitario' => (float)$p['precio_venta'],
             'costo_unitario'  => $p['precio_costo'] !== null ? (float)$p['precio_costo'] : null,
             'departamento'    => $p['departamento'],
+            'proveedor'       => $p['proveedor'],
             'afecto_iva'      => (int)$p['afecto_iva'],
         ];
     }
@@ -1343,7 +1414,7 @@ function venta_por_uuid(PDO $pdo, string $uuid): ?array
 function registrar_venta(PDO $pdo, array $usuario, array $sesion, string $uuid,
                          array $items, array $pagos, ?float $pagoCon = null,
                          string $origen = 'online', string $nota = '',
-                         ?int $clienteId = null): array
+                         ?int $clienteId = null, ?string $fechaOriginal = null): array
 {
     if ($previa = venta_por_uuid($pdo, $uuid)) {
         return ['venta' => $previa, 'duplicada' => true];
@@ -1394,6 +1465,7 @@ function registrar_venta(PDO $pdo, array $usuario, array $sesion, string $uuid,
             'codigo'          => ($it['codigo'] ?? '') !== '' ? substr((string)$it['codigo'], 0, 40) : null,
             'nombre'          => substr($nombre, 0, 255),
             'departamento'    => ($it['departamento'] ?? '') !== '' ? substr((string)$it['departamento'], 0, 150) : null,
+            'proveedor'       => ($it['proveedor'] ?? '') !== '' ? substr((string)$it['proveedor'], 0, 150) : null,
             'cantidad'        => $cant,
             'precio_unitario' => $precio,
             'descuento'       => $desc,
@@ -1447,6 +1519,23 @@ function registrar_venta(PDO $pdo, array $usuario, array $sesion, string $uuid,
     $propia = !$pdo->inTransaction();
     if ($propia) $pdo->beginTransaction();
     try {
+        // Confirma que la caja SIGA abierta justo antes de insertar, con un
+        // candado real sobre la fila (no solo el array $sesion ya leído
+        // antes, que puede estar desactualizado si pasó tiempo -- ej. una
+        // venta offline que recién logra sincronizar horas después). Evita
+        // que una venta quede en una sesión que ya se cerró y cuyo corte ya
+        // se generó. Ver web/CLAUDE.md "Concurrencia entre ventas y cierres
+        // de caja".
+        $stCaja = $pdo->prepare("SELECT estado FROM caja_sesiones WHERE id = ? FOR UPDATE");
+        $stCaja->execute([(int)$sesion['id']]);
+        $estadoCaja = $stCaja->fetchColumn();
+        if ($estadoCaja === false) {
+            throw new RuntimeException('Esa sesión de caja ya no existe.');
+        }
+        if ($estadoCaja !== 'abierta') {
+            throw new RuntimeException('La caja ya fue cerrada; no se puede registrar la venta ahí.');
+        }
+
         // El folio es correlativo por negocio. Con varias cajas a la vez dos
         // podrían calcular el mismo número: el UNIQUE (negocio_id, folio) lo
         // impide y acá se reintenta con el siguiente.
@@ -1455,18 +1544,33 @@ function registrar_venta(PDO $pdo, array $usuario, array $sesion, string $uuid,
             $st = $pdo->prepare("SELECT COALESCE(MAX(folio),0)+1 FROM ventas WHERE negocio_id = ?");
             $st->execute([$negocioId]);
             $folio = (int)$st->fetchColumn();
+            // Venta offline sincronizada tarde (ver PosApiController::index(),
+            // acción 'cobrar'): se respeta la fecha/hora ORIGINAL de la venta
+            // en vez de la del momento de sincronizar, siempre que sea un
+            // valor sano (nunca en el futuro, con un pequeño margen por
+            // desfase de reloj del celular) -- si no, se usa NOW() como
+            // siempre.
+            $fechaSql = 'NOW()';
+            $fechaValor = [];
+            if ($fechaOriginal !== null) {
+                $ts = strtotime($fechaOriginal);
+                if ($ts !== false && $ts <= time() + 60) {
+                    $fechaSql = '?';
+                    $fechaValor = [date('Y-m-d H:i:s', $ts)];
+                }
+            }
             try {
                 $st = $pdo->prepare(
                     "INSERT INTO ventas (uuid, negocio_id, caja_sesion_id, usuario_id, cliente_id,
                                          folio, fecha, subtotal, descuento_total, total, costo_total,
                                          pago_con, vuelto, origen, nota)
-                     VALUES (?,?,?,?,?,?,NOW(),?,?,?,?,?,?,?,?)"
+                     VALUES (?,?,?,?,?,?,$fechaSql,?,?,?,?,?,?,?,?)"
                 );
-                $st->execute([$uuid, $negocioId, (int)$sesion['id'], $usuario['id'] ?? null,
-                              $clienteId, $folio,
+                $st->execute(array_merge([$uuid, $negocioId, (int)$sesion['id'], $usuario['id'] ?? null,
+                              $clienteId, $folio], $fechaValor, [
                               round($subtotal, 2), round($descuentos, 2), $total,
                               ($costoTotal > 0 ? round($costoTotal, 2) : null),
-                              $pagoCon, $vuelto, $origen, ($nota !== '' ? $nota : null)]);
+                              $pagoCon, $vuelto, $origen, ($nota !== '' ? $nota : null)]));
                 $ventaId = (int)$pdo->lastInsertId();
                 break;
             } catch (PDOException $e) {
@@ -1482,15 +1586,15 @@ function registrar_venta(PDO $pdo, array $usuario, array $sesion, string $uuid,
         }
 
         $stI = $pdo->prepare(
-            "INSERT INTO venta_items (venta_id, producto_id, codigo, nombre, departamento,
+            "INSERT INTO venta_items (venta_id, producto_id, codigo, nombre, departamento, proveedor,
                                       cantidad, precio_unitario, descuento, total,
                                       costo_unitario, afecto_iva, promocion_id)
-             VALUES (?,?,?,?,?,?,?,?,?,?,?,?)"
+             VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)"
         );
         foreach ($lineas as $l) {
             $stI->execute([$ventaId, $l['producto_id'], $l['codigo'], $l['nombre'], $l['departamento'],
-                           $l['cantidad'], $l['precio_unitario'], $l['descuento'], $l['total'],
-                           $l['costo_unitario'], $l['afecto_iva'], $l['promocion_id']]);
+                           $l['proveedor'], $l['cantidad'], $l['precio_unitario'], $l['descuento'],
+                           $l['total'], $l['costo_unitario'], $l['afecto_iva'], $l['promocion_id']]);
         }
 
         $stP = $pdo->prepare(

@@ -169,6 +169,31 @@ final class Compra
         }
     }
 
+    /**
+     * Fija cuál de los proveedores YA asociados a un producto es el
+     * "principal" (ver web/CLAUDE.md "Proveedor principal" — el que se usa
+     * para "Ventas por proveedor"). Reglas: si $principalDeseado viene y
+     * sigue asociado al producto, se usa ese; si no (no se eligió ninguno,
+     * o el elegido ya no está — ej. se quitó el chip), se usa el primero
+     * asociado por fecha de creación. Con un solo proveedor, ese mismo
+     * queda principal sin más vuelta. Sin proveedores, no hace nada.
+     * Llamar siempre DESPUÉS de reconciliarProveedoresDeProducto().
+     */
+    public static function fijarProveedorPrincipal(int $productoId, ?int $principalDeseado): void
+    {
+        $filas = Database::todos(
+            'SELECT proveedor_id FROM producto_proveedor WHERE producto_id = ? ORDER BY creado_en ASC, proveedor_id ASC',
+            [$productoId]
+        );
+        if (!$filas) return;
+        $ids = array_map('intval', array_column($filas, 'proveedor_id'));
+        $elegido = ($principalDeseado && in_array($principalDeseado, $ids, true)) ? $principalDeseado : $ids[0];
+        Database::consultar(
+            'UPDATE producto_proveedor SET principal = (proveedor_id = ?) WHERE producto_id = ?',
+            [$elegido, $productoId]
+        );
+    }
+
     public static function registrar(
         array $usuario, int $negocioId, ?int $proveedorId, string $fecha, array $items,
         string $nota = '', ?int $facturaId = null

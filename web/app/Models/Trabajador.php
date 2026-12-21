@@ -108,14 +108,6 @@ final class Trabajador
         );
     }
 
-    public static function jornadaVigente(int $trabajadorId): ?array
-    {
-        return Database::uno(
-            "SELECT * FROM jornadas_contractuales WHERE trabajador_id = ? AND vigente_hasta IS NULL",
-            [$trabajadorId]
-        );
-    }
-
     /**
      * Crea la ficha y su primera jornada contractual en una sola transaccion
      * (si algo de la jornada falla -- ej. datos invalidos -- no queda una
@@ -545,6 +537,38 @@ final class Trabajador
              FROM jornadas_trabajador j JOIN negocios n ON n.id = j.negocio_id
              WHERE j.trabajador_id = ? AND j.estado = 'abierta'",
             [$trabajadorId]
+        );
+    }
+
+    /**
+     * Estado de asistencia de TODAS las cuentas 'vendedor' activas (Home de
+     * administrador, "Personal y asistencia"): aparece cada una, tenga o no
+     * jornada abierta ahora mismo — con jornada abierta trae negocio_nombre
+     * y abierta_en, sin ella vienen NULL (la vista pinta el punto gris).
+     * $negocioIds acota a vendedoras asignadas a esos negocios (filtro de
+     * "Todos" = null, sin acotar); una vendedora sin ninguna ficha de
+     * trabajador (tabla `trabajadores`) también aparece, siempre en gris —
+     * nunca tuvo cómo marcar, no es un caso de error. Ordenada con las
+     * jornadas activas primero.
+     */
+    public static function estadoAsistenciaVendedoras(?array $negocioIds): array
+    {
+        $cond = ''; $params = [];
+        if ($negocioIds !== null) {
+            if (!$negocioIds) return [];
+            $ph = implode(',', array_fill(0, count($negocioIds), '?'));
+            $cond = "AND EXISTS (SELECT 1 FROM usuario_negocio un WHERE un.usuario_id = u.id AND un.negocio_id IN ($ph))";
+            $params = $negocioIds;
+        }
+        return Database::todos(
+            "SELECT u.id usuario_id, u.nombre, u.color, jt.abierta_en, n.nombre AS negocio_nombre
+               FROM usuarios u
+               LEFT JOIN trabajadores t ON t.usuario_id = u.id
+               LEFT JOIN jornadas_trabajador jt ON jt.trabajador_id = t.id AND jt.estado = 'abierta'
+               LEFT JOIN negocios n ON n.id = jt.negocio_id
+              WHERE u.rol = 'vendedor' AND u.activo = 1 $cond
+              ORDER BY (jt.abierta_en IS NULL) ASC, u.nombre",
+            $params
         );
     }
 

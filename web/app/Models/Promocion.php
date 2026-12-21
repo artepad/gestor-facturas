@@ -46,13 +46,6 @@ final class Promocion
         return \total_con_promociones(Database::pdo(), $negocioId, $items);
     }
 
-    /** Texto corto para mostrar la oferta ("4 x $1.000", "20% dcto."...). */
-    public static function texto(array $promo): string
-    {
-        self::cargar();
-        return \texto_promocion($promo);
-    }
-
     public static function porId(int $id): ?array
     {
         return Database::uno(

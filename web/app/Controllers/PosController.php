@@ -7,6 +7,7 @@ use App\Core\Database;
 use App\Core\Session;
 use App\Core\View;
 use App\Models\CajaSesion;
+use App\Models\Configuracion;
 use App\Models\Promocion;
 use App\Models\Reposicion;
 use App\Models\Venta;
@@ -65,10 +66,17 @@ final class PosController extends BaseController
         // vista no necesita la lista de categorías.
         $puedeGasto = \puede($usuario, 'gastos') || \puede($usuario, 'gastos_registrar');
 
+        // Identificador de esta instalación (ver web/CLAUDE.md "Identificador
+        // de instalación"): el navegador lo compara contra el que ya tenía
+        // guardado para detectar si está hablando con una instalación
+        // distinta (otra base de datos restaurada) y, de ser así, renovar su
+        // catálogo local y dejar de confiar en ventas pendientes viejas.
+        $instalacionId = Configuracion::instalacionId();
+
         View::render('pos/index', compact(
             'usuario', 'sesion', 'pinHash', 'temaPos', 'espera', 'ultima', 'resumen',
             'avisoLarga', 'promos', 'csrfToken', 'esExpress', 'contadorReposicion',
-            'puedeGasto'
+            'puedeGasto', 'instalacionId'
         ));
     }
 }

@@ -209,103 +209,14 @@ function parsear_excel_productos(string $ruta): array
     return ['filas' => $filas, 'total' => count($filas), 'omitidos' => $omitidos];
 }
 
-/**
- * Reemplaza por completo el catálogo de un negocio con las filas parseadas.
- * Transacción atómica: registra la carga, borra el catálogo viejo e inserta el
- * nuevo por lotes. Si algo falla, hace rollBack y el catálogo anterior queda
- * intacto. Devuelve el id de la carga creada.
- */
-function reemplazar_catalogo(PDO $pdo, int $negocioId, array $parse, array $meta): int
-{
-    $filas = $parse['filas'] ?? [];
-    if (!$filas) {
-        // Salvaguarda anti-borrado: nunca vaciamos el catálogo con un archivo vacío.
-        throw new RuntimeException('El Excel no contiene productos válidos; no se cambió nada.');
-    }
-
-    $pdo->beginTransaction();
-    try {
-        $st = $pdo->prepare(
-            "INSERT INTO producto_cargas (negocio_id, archivo_nombre, total_productos, total_omitidos, cargado_por)
-             VALUES (?, ?, ?, ?, ?)"
-        );
-        $st->execute([
-            $negocioId,
-            mb_substr((string)($meta['archivo'] ?? ''), 0, 255),
-            $parse['total'] ?? count($filas),
-            $parse['omitidos'] ?? 0,
-            $meta['usuario_id'] ?? null,
-        ]);
-        $cargaId = (int)$pdo->lastInsertId();
-
-        // UPSERT: actualiza lo que ya existe y agrega lo nuevo. NUNCA borra.
-        // Antes esto hacía DELETE + INSERT del catálogo completo; con el
-        // catálogo compartido eso habría vaciado el de los dos negocios, y
-        // además se llevaría el stock por delante (ver docs/POS_DISENO.md 7.1).
-        $antes = (int)$pdo->query("SELECT COUNT(*) FROM productos")->fetchColumn();
-        $usuarioId = $meta['usuario_id'] ?? null;
-
-        // Inserta por lotes de 500 filas (9 columnas por fila) para que sea rápido.
-        // "departamento"/Categoría NO se toca acá a propósito (ver web/CLAUDE.md,
-        // Categorías de producto): el Excel de Eleventa es la misma fuente
-        // suelta que antes traía nombres de proveedor en ese campo, y como ese
-        // texto casi nunca coincide con las categorías ya gobernadas desde la
-        // web, sobrescribirlo en cada carga borraría a mano lo que el dueño ya
-        // asignó con cuidado. Un producto nuevo nace sin categoría; uno que ya
-        // existe nunca la pierde por recargar el Excel.
-        $cols = 9;
-        $porLote = 500;
-        foreach (array_chunk($filas, $porLote) as $lote) {
-            $marca = implode(',', array_fill(0, count($lote), '(' . implode(',', array_fill(0, $cols, '?')) . ')'));
-            $sql = "INSERT INTO productos
-                    (codigo, nombre, precio_costo, precio_venta, precio_mayoreo,
-                     tipo_venta, carga_id, creado_por, actualizado_por)
-                    VALUES $marca
-                    ON DUPLICATE KEY UPDATE
-                      nombre          = VALUES(nombre),
-                      precio_costo    = VALUES(precio_costo),
-                      precio_venta    = VALUES(precio_venta),
-                      precio_mayoreo  = VALUES(precio_mayoreo),
-                      tipo_venta      = VALUES(tipo_venta),
-                      carga_id        = VALUES(carga_id),
-                      actualizado_por = VALUES(actualizado_por)";
-            $valores = [];
-            foreach ($lote as $f) {
-                $valores[] = $f['codigo'];
-                $valores[] = $f['nombre'];
-                $valores[] = $f['precio_costo'];
-                $valores[] = $f['precio_venta'];
-                $valores[] = $f['precio_mayoreo'];
-                $valores[] = $f['tipo_venta'];
-                $valores[] = $cargaId;
-                $valores[] = $usuarioId;    // creado_por (solo si es nuevo)
-                $valores[] = $usuarioId;    // actualizado_por
-            }
-            $pdo->prepare($sql)->execute($valores);
-        }
-
-        // Cuántos entraron nuevos y cuántos se actualizaron (para avisar al usuario).
-        $despues = (int)$pdo->query("SELECT COUNT(*) FROM productos")->fetchColumn();
-        $nuevos = $despues - $antes;
-        $pdo->prepare(
-            "UPDATE producto_cargas SET total_nuevos = ?, total_actualizados = ? WHERE id = ?"
-        )->execute([$nuevos, count($filas) - $nuevos, $cargaId]);
-
-        $pdo->commit();
-        return $cargaId;
-    } catch (Throwable $e) {
-        $pdo->rollBack();
-        throw $e;
-    }
-}
-
 // ============================================================================
 // Importar catálogo CON VISTA PREVIA (2026-12-02, formato propio — ver
 // web/CLAUDE.md). Reemplaza, para el flujo normal de "Cargar / actualizar
-// catálogo", a reemplazar_catalogo() (que queda tal cual, sin usarse desde
-// ahí, por si algo más la necesitara): ahora subir un Excel arma una vista
-// previa (producto_importaciones + producto_importacion_items) que el
-// administrador revisa y confirma, en vez de aplicar los cambios al toque.
+// catálogo", a la antigua reemplazar_catalogo() (quedó sin uso desde este
+// cambio y se eliminó en la auditoría de 2026-12-20 — ver web/CLAUDE.md):
+// ahora subir un Excel arma una vista previa (producto_importaciones +
+// producto_importacion_items) que el administrador revisa y confirma, en
+// vez de aplicar los cambios al toque.
 // Mismo patrón que producto_unificaciones/aplicar_unificacion() más abajo en
 // este archivo (cabecera + items, revisando|aplicada|descartada).
 // ============================================================================

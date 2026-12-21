@@ -295,6 +295,17 @@ CREATE TABLE IF NOT EXISTS corte_departamentos (
   FOREIGN KEY (corte_id) REFERENCES cortes(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+-- "Ventas por proveedor" del corte (ver web/CLAUDE.md) -- mismo patron que
+-- corte_departamentos de arriba, con cantidad ademas de monto.
+CREATE TABLE IF NOT EXISTS corte_proveedores (
+  id        INT AUTO_INCREMENT PRIMARY KEY,
+  corte_id  INT NOT NULL,
+  proveedor VARCHAR(150) NOT NULL,
+  cantidad  DECIMAL(14,3) NOT NULL DEFAULT 0,
+  monto     DECIMAL(14,2) NOT NULL,
+  FOREIGN KEY (corte_id) REFERENCES cortes(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 -- ===== Base de Datos de Productos (catalogo cargado desde el Excel de Eleventa) =====
 
 -- Catalogo de productos por negocio. Lo usa el Gestor de Etiquetas para buscar
@@ -682,6 +693,10 @@ CREATE TABLE IF NOT EXISTS venta_items (
   codigo          VARCHAR(40) NULL,
   nombre          VARCHAR(255) NOT NULL,
   departamento    VARCHAR(150) NULL,
+  -- Nombre del proveedor PRINCIPAL del producto al momento de la venta
+  -- (snapshot, igual criterio que departamento -- ver web/CLAUDE.md "Ventas
+  -- por proveedor"). NULL si el producto no tenia proveedor asignado.
+  proveedor       VARCHAR(150) NULL,
   cantidad        DECIMAL(14,3) NOT NULL,
   precio_unitario DECIMAL(14,2) NOT NULL,
   descuento       DECIMAL(14,2) NOT NULL DEFAULT 0,
@@ -710,6 +725,41 @@ CREATE TABLE IF NOT EXISTS venta_pagos (
   referencia VARCHAR(120) NULL,         -- n. de operacion
   FOREIGN KEY (venta_id) REFERENCES ventas(id) ON DELETE CASCADE,
   INDEX idx_vpago_venta (venta_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Ventas offline sincronizadas con una atribucion que NO se pudo confirmar
+-- tal cual venia del celular (caja original ya cerrada, instalacion
+-- distinta, o sin instalacion_id por ser una venta en cola de antes de este
+-- cambio) -- ver web/CLAUDE.md "Atribucion de ventas offline". Nunca se
+-- pierde el dinero/los datos: el payload completo queda guardado para que
+-- un admin la revise y la registre a mano si corresponde. negocio_id/
+-- usuario_id/caja_sesion_id son los que RECLAMABA el celular (pueden no
+-- existir mas o no coincidir entre si, por eso son NULL-ables con SET NULL).
+CREATE TABLE IF NOT EXISTS ventas_revision (
+  id              INT AUTO_INCREMENT PRIMARY KEY,
+  uuid            CHAR(36) NOT NULL UNIQUE,
+  negocio_id      INT NULL,
+  usuario_id      INT NULL,
+  caja_sesion_id  INT NULL,
+  instalacion_id  CHAR(36) NULL,
+  motivo          VARCHAR(255) NOT NULL,
+  payload         LONGTEXT NOT NULL,
+  creado_en       TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  resuelto_en     DATETIME NULL,
+  resuelto_por    INT NULL,
+  -- Gestión de incidencias (Configuración -> Auditoría -> "Ventas pendientes
+  -- de revisión", 2026-12-20): por ahora solo dos estados -- la
+  -- regularización (convertirla en una venta real) es una etapa posterior,
+  -- a propósito, para no complicar cierres/inventario/fiados ya históricos.
+  estado          VARCHAR(20) NOT NULL DEFAULT 'pendiente',   -- pendiente | descartada
+  motivo_descarte VARCHAR(255) NULL,
+  observaciones   TEXT NULL,
+  FOREIGN KEY (negocio_id)     REFERENCES negocios(id)       ON DELETE SET NULL,
+  FOREIGN KEY (usuario_id)     REFERENCES usuarios(id)       ON DELETE SET NULL,
+  FOREIGN KEY (caja_sesion_id) REFERENCES caja_sesiones(id)  ON DELETE SET NULL,
+  FOREIGN KEY (resuelto_por)   REFERENCES usuarios(id)       ON DELETE SET NULL,
+  INDEX idx_vrevision_pendiente (resuelto_en),
+  INDEX idx_vrevision_estado (estado)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- Tickets aparcados (F6 "Pendiente" de Eleventa): carritos sin cobrar todavia.
@@ -795,6 +845,10 @@ CREATE TABLE IF NOT EXISTS proveedores (
     correo VARCHAR(150) NULL,
     activo TINYINT(1) NOT NULL DEFAULT 1,
     creado_en TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    -- Se actualiza sola con CUALQUIER UPDATE de la fila (nombre, rut, etc.)
+    -- -- la usa firma_catalogo() para detectar que el catálogo del POS debe
+    -- refrescarse si se renombra un proveedor (ver web/CLAUDE.md).
+    actualizado_en TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     FOREIGN KEY (negocio_id) REFERENCES negocios(id) ON DELETE CASCADE,
     INDEX idx_prov_nombre (nombre)
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
@@ -838,7 +892,18 @@ CREATE TABLE IF NOT EXISTS producto_proveedor (
     producto_id      INT NOT NULL,
     proveedor_id     INT NOT NULL,
     codigo_proveedor VARCHAR(40) NULL,
+    -- Proveedor principal del producto (a lo sumo uno por producto_id -- lo
+    -- garantiza el codigo, no una llave unica parcial: ver
+    -- Compra::fijarProveedorPrincipal()). Determina el proveedor que se
+    -- "congela" en venta_items.proveedor al vender -- ver web/CLAUDE.md
+    -- "Proveedor principal".
+    principal        TINYINT(1) NOT NULL DEFAULT 0,
     creado_en        TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    -- Aparte de creado_en (que NUNCA cambia -- es "cuándo se asoció por
+    -- primera vez", lo usa el respaldo de "primer proveedor"): esta sí se
+    -- actualiza con cualquier UPDATE de la fila (ej. marcar principal), para
+    -- que firma_catalogo() detecte el cambio y refresque el catálogo del POS.
+    actualizado_en   TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     PRIMARY KEY (producto_id, proveedor_id),
     FOREIGN KEY (producto_id)  REFERENCES productos(id)   ON DELETE CASCADE,
     FOREIGN KEY (proveedor_id) REFERENCES proveedores(id) ON DELETE CASCADE,
@@ -1055,6 +1120,14 @@ CREATE TABLE IF NOT EXISTS reposicion_evento_visto (
 -- App\Models\Configuracion::obtenerIa()).
 CREATE TABLE IF NOT EXISTS configuracion (
   id                     INT PRIMARY KEY DEFAULT 1,
+  -- Identificador único y estable de ESTA instalación (un UUID, generado
+  -- solo, la primera vez que hace falta -- ver Configuracion::instalacionId()
+  -- en App\Models\Configuracion). Nunca cambia una vez generado, ni con una
+  -- actualización de código ni con una migración: evita que un dispositivo
+  -- que probó contra otra instalación (u otra base de datos restaurada)
+  -- sincronice ventas acá como si fueran de esta. Ver web/CLAUDE.md
+  -- "Identificador de instalación".
+  instalacion_id         CHAR(36) NULL,
   ia_activada            TINYINT(1) NOT NULL DEFAULT 1,
   ia_modelo              VARCHAR(80) NULL,
   ia_api_key_cifrada     TEXT NULL,

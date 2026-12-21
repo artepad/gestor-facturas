@@ -76,6 +76,11 @@ final class Corte
         return Database::todos('SELECT * FROM corte_departamentos WHERE corte_id = ? ORDER BY monto DESC', [$corteId]);
     }
 
+    public static function proveedoresDe(int $corteId): array
+    {
+        return Database::todos('SELECT * FROM corte_proveedores WHERE corte_id = ? ORDER BY monto DESC', [$corteId]);
+    }
+
     /** Correo crudo de un corte histórico que llegó por Eleventa (ver docblock de la clase). */
     public static function correoDe(int $correoId): ?array
     {

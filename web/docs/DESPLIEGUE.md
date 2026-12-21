@@ -263,6 +263,34 @@ del paso b):
 3. Confirmar una vez a mano que el archivo llega al Drive antes de darlo
    por activo.
 
+## 10.5 Respaldo y recuperación segura (checklist completo, 2026-12-20)
+
+Cuatro cosas distintas hay que poder recuperar; hoy solo las dos primeras
+tienen un mecanismo automático. **Ninguna de las 4 debe ir a Git, al ZIP de
+distribución ni a un respaldo público** — solo a una copia privada tuya,
+fuera del hosting (ver más abajo).
+
+| Qué | Dónde vive | Respaldo automático hoy | Cómo respaldarlo bien |
+|---|---|---|---|
+| **Base de datos** | MySQL | Sí — Configuración → Respaldos (manual) y/o el cron 10b (diario) | Ya cubierto arriba |
+| **Facturas en PDF** | `documentos/facturas/` | Sí — `scripts/respaldo_pdfs.php` (cron 10a, retiene 14 copias) | Ya cubierto arriba |
+| **Fotos de Frutas y Verduras** | `uploads/precios_fv/*.webp` | **No, ningún mecanismo lo toca** | Copiar la carpeta completa de vez en cuando (son pocos archivos chicos) a tu copia privada — ej. agregando una línea al mismo `respaldo.sh` del cron: `tar czf "$DEST/precios_fv_$FECHA.tar.gz" -C /home/migue492/app.minimark.cl uploads/precios_fv` |
+| **`config.php` (credenciales de BD + clave de cifrado de la API de IA)** | Solo en el servidor, nunca en Git | **No, ningún mecanismo lo toca** | **El más importante de respaldar**: si se pierde el servidor y solo se recupera el dump de la base de datos, la clave guardada de la IA queda **indescifrable para siempre** (no hay forma de recuperarla sin este archivo). Guarda una copia tuya, en un lugar privado y seguro (ej. un gestor de contraseñas, o un archivo cifrado aparte) — nunca en Git, nunca en el ZIP de distribución, nunca en una carpeta de respaldos que otros puedan leer. |
+
+**Para recuperar el sistema completo ante una pérdida total del servidor**,
+en este orden:
+1. Instalar el código desde Git (es público/privado tuyo, no se pierde).
+2. Subir tu copia privada de `config.php` (editando los datos de BD si el
+   hosting nuevo los cambió) — **sin esto no sigas**, nada funcionará bien.
+3. Importar el dump de base de datos más reciente.
+4. Restaurar `documentos/facturas/` desde el respaldo de PDFs más reciente.
+5. Restaurar `uploads/precios_fv/` desde tu copia (si la tenías).
+6. Verificar con la lista de la sección 11 de abajo.
+
+Si en algún momento se pierde `config.php` sin ninguna copia, el sistema
+sigue funcionando (vuelve a pedir configurar todo de cero), pero la clave de
+IA guardada se pierde — hay que ingresar una nueva desde Configuración → IA.
+
 ## 11. Verificación
 
 Misma lista que la sección "Actualizar el servidor" más arriba, punto 4.

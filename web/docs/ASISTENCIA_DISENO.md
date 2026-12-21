@@ -115,11 +115,18 @@ registro manual rápido de una jornada que no se marcó en su momento
   cualquier otro dispositivo autorizado del mismo negocio si el original fue
   revocado mientras trabajaba (verificado con prueba directa, 2026-12-12).
 - **"Mi asistencia"** (`MiAsistenciaController`, `mi_asistencia.php`, permiso
-  `mi_asistencia` — admin/vendedor/trabajador): solo lectura + marcación,
-  siempre del trabajador de la sesión actual, sin selector. Reusa
-  `AsistenciaCalculo` y el mismo widget de marcación
-  (`app/partials/asistencia_marcar.php`) que el botón "Asistencia" del POS
-  y de Caja.
+  `mi_asistencia` — hoy `admin`/`vendedor`, el rol `trabajador` que existía
+  en esta fecha se retiró el 2026-12-17, ver `docs/CAMBIOS.md`): solo
+  lectura + marcación, siempre del trabajador de la sesión actual, sin
+  selector. Reusa `AsistenciaCalculo` y el mismo widget de marcación
+  (`app/views/partials/asistencia_marcar.php`) que el botón "Asistencia" del POS
+  y de Caja. **Nota (2026-12-17)**: entre el 2026-12-15 y el 2026-12-17 esta
+  pantalla quedó temporalmente sin el widget de marcación (una
+  reorganización de "Mi asistencia" lo sacó, asumiendo que todo el que
+  tenía `mi_asistencia` también tenía acceso al POS — dejó de ser cierto
+  en cuanto existió el rol `trabajador`); se restauró el mismo día que se
+  retiró ese rol, con un botón "Registrar asistencia" que abre el mismo
+  widget en un modal — ver `web/CLAUDE.md` → «Módulo Asistencia».
 - **Botón "Asistencia" en el POS/Caja** (2026-12-12): vive en la barra de
   acciones (`.pos-acciones`/`.caja-acciones`), junto a "Consultar precios"/
   "Solicitar productos" (antes vivía en el menú Opciones). El modal se abre
@@ -380,5 +387,5 @@ visibilidad) no aplican a ninguna pantalla de este módulo** — `pos-temas.css`
 se carga solo desde `pos.php`/`caja.php` (ver su propio comentario de
 cabecera), así que no hay ninguna intersección real que verificar ahí; el
 único punto de contacto real, el widget compartido de marcar
-entrada/salida (`app/partials/asistencia_marcar.php`, embebido también en
+entrada/salida (`app/views/partials/asistencia_marcar.php`, embebido también en
 `pos.php`), no se tocó en esta fase.

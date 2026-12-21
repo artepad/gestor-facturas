@@ -1,7 +1,7 @@
 <?php
 /**
  * Vista de app/Controllers/IngresosController::detalle().
- * Variables disponibles: $usuario, $esAdmin, $corte, $movimientos, $departamentos, $correo.
+ * Variables disponibles: $usuario, $esAdmin, $corte, $movimientos, $departamentos, $proveedores, $correo.
  */
 
 require_once dirname(__DIR__, 3) . '/lib/ui.php';
@@ -11,6 +11,11 @@ $fmtFH = fn($v) => $v ? date('d-m-Y H:i', strtotime($v)) : '—';
 // donde en la práctica siempre llega), no al dashboard de Ingresos que no
 // puede abrir.
 $volverA = $esAdmin ? 'ingresos.php' : 'caja.php';
+// Cantidad sin ceros de más: entera si no trae decimales, 3 decimales si
+// es un producto por kilo (mismo criterio que la tabla del carrito del POS).
+$fmtCant = fn($c) => ((float)$c == (int)$c)
+    ? number_format((float)$c, 0, ',', '.')
+    : number_format((float)$c, 3, ',', '.');
 ?>
 <?php
 $difCab = ($corte['diferencia'] ?? null) !== null ? (float)$corte['diferencia'] : null;
@@ -120,12 +125,34 @@ $difCab = ($corte['diferencia'] ?? null) !== null ? (float)$corte['diferencia'] 
         </div>
         <?php endif; ?>
 
-        <?php if ($departamentos): ?>
+        <?php if ($proveedores): ?>
+        <?php $totalProveedores = array_sum(array_column($proveedores, 'monto')); ?>
         <details class="bloque bloque-sep">
-            <summary>Ventas por departamento (<?= count($departamentos) ?>)</summary>
+            <summary>Ventas por proveedor (<?= count($proveedores) ?>)</summary>
             <div class="tabla-wrap tabla-plana">
                 <table>
-                    <thead><tr><th>Departamento</th><th>Monto</th></tr></thead>
+                    <thead><tr><th>Proveedor</th><th>Cantidad vendida</th><th>Monto total vendido</th><th>% participación</th></tr></thead>
+                    <tbody>
+                    <?php foreach ($proveedores as $pv): ?>
+                        <tr>
+                            <td><?= e($pv['proveedor']) ?></td>
+                            <td><?= e($fmtCant($pv['cantidad'])) ?></td>
+                            <td><?= clp($pv['monto']) ?></td>
+                            <td><?= $totalProveedores > 0 ? number_format((float)$pv['monto'] / $totalProveedores * 100, 1, ',', '.') . '%' : '—' ?></td>
+                        </tr>
+                    <?php endforeach; ?>
+                    </tbody>
+                </table>
+            </div>
+        </details>
+        <?php endif; ?>
+
+        <?php if ($departamentos): ?>
+        <details class="bloque bloque-sep">
+            <summary>Ventas por categoría (<?= count($departamentos) ?>)</summary>
+            <div class="tabla-wrap tabla-plana">
+                <table>
+                    <thead><tr><th>Categoría</th><th>Monto</th></tr></thead>
                     <tbody>
                     <?php foreach ($departamentos as $d): ?>
                         <tr><td><?= e($d['departamento']) ?></td><td><?= clp($d['monto']) ?></td></tr>

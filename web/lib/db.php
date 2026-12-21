@@ -23,11 +23,11 @@ if (!defined('MINIMARK_ERRORES_CONFIGURADOS')) {
 
     // Mismo criterio que arriba: fijar esto UNA vez acá, en vez de depender
     // del date.timezone del php.ini de cada servidor. app/bootstrap.php ya
-    // lo hace para el panel (Fase 19), pero migrar.php y api/facturas.php
-    // cargan este archivo directo sin pasar por ese arranque — con esto
-    // queda cubierto cualquier punto de entrada, siempre en hora de Chile
-    // (con horario de verano/invierno correcto, porque "America/Santiago"
-    // es una zona con nombre: PHP ya sabe la regla y no hay que mantenerla).
+    // lo hace para el panel (Fase 19); esto cubre además cualquier script
+    // que cargue este archivo directo sin pasar por ese arranque, siempre
+    // en hora de Chile (con horario de verano/invierno correcto, porque
+    // "America/Santiago" es una zona con nombre: PHP ya sabe la regla y no
+    // hay que mantenerla).
     date_default_timezone_set('America/Santiago');
 
     // Red de seguridad: si algo igual se cuela sin manejar (ej. una

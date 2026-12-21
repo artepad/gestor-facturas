@@ -40,7 +40,7 @@ $estadoSalida = estado_pendiente_salida($usuario);
 <script>window.AVISO_SALIDA = <?= json_encode($estadoSalida) ?>;</script>
 <script src="assets/aviso_salida.js?v=<?= @filemtime($rutaWeb . '/assets/aviso_salida.js') ?>"></script>
 </head>
-<body class="pos-body" data-tema="<?= h($temaPos) ?>">
+<body class="pos-body" data-tema="<?= h($temaPos) ?>" data-caja="<?= $esExpress ? 'express' : 'normal' ?>">
 
 <!-- Franja verde superior, identidad visual de Minimark (igual que en el dashboard) -->
 <div class="franja"></div>
@@ -88,6 +88,15 @@ $estadoSalida = estado_pendiente_salida($usuario);
                 <?= icono('herramientas') ?> Opciones <?= icono('chevron', 'chevron-opciones') ?>
             </summary>
             <div class="menu-pop">
+                <?php if ($esExpress): ?>
+                    <!-- Caja Express en celular: estos dos accesos ya existen como botones
+                         propios en .pos-acciones (#btnFV/#btnReposicion); acá son solo un
+                         acceso alternativo para cuando esa fila se simplifica a 3 pastillas
+                         (ver web/CLAUDE.md, rediseño POS celular) -- ocultos por CSS salvo en
+                         esa combinación exacta, y su JS solo reenvía el clic al botón real. -->
+                    <button type="button" class="menu-item menu-item-express" id="btnFVOpciones"><?= icono('etiqueta') ?> Consultar precios</button>
+                    <button type="button" class="menu-item menu-item-express" id="btnReposicionOpciones"><?= icono('reposicion') ?> Solicitar productos</button>
+                <?php endif; ?>
                 <?php if ($pinHash !== ''): ?>
                     <button type="button" class="menu-item" id="btnBloquear"><?= icono('candado') ?> Bloquear</button>
                 <?php endif; ?>
@@ -101,17 +110,46 @@ $estadoSalida = estado_pendiente_salida($usuario);
 
 <!-- ===================== Entrada de código + acciones ===================== -->
 <div class="pos-barra">
-    <label class="pos-cod-lbl" for="codigo" id="posCodLbl"><?= icono('codigo-barras') ?> <span id="posCodLblTxt"><?= $temaPos === 'alta_visibilidad' ? 'Código producto:' : 'Código del producto:' ?></span></label>
-    <input type="text" id="codigo" class="pos-cod" autocomplete="off" autofocus
-           placeholder="<?= $temaPos === 'alta_visibilidad' ? 'Escanea o ingresa el código' : 'Escanea o escribe el código y presiona Enter' ?>">
-    <button type="button" class="btn" id="btnAgregar"><?= $temaPos === 'alta_visibilidad' ? 'Enter · Agregar' : 'Enter · Agregar producto' ?></button>
+    <div class="pos-cod-grupo">
+        <label class="pos-cod-lbl" for="codigo" id="posCodLbl"><?= icono('codigo-barras') ?> <span id="posCodLblTxt"><?= $temaPos === 'alta_visibilidad' ? 'Código producto:' : 'Código del producto:' ?></span></label>
+        <input type="text" id="codigo" class="pos-cod" autocomplete="off"
+               placeholder="<?= $esExpress ? 'Escanea o escribe el código' : ($temaPos === 'alta_visibilidad' ? 'Escanea o ingresa el código' : 'Escanea o escribe el código y presiona Enter') ?>">
+    </div>
+    <!-- Botón de escanear con cámara (Caja Express en celular, ver web/CLAUDE.md
+         "Escáner de cámara"): abre el panel #posScanner de abajo. -->
+    <button type="button" class="pos-cod-camara" id="btnEscanearCamara"
+            aria-label="Escanear con la cámara" title="Escanear con la cámara">
+        <?= icono('camara') ?>
+    </button>
+    <button type="button" class="btn" id="btnAgregar">
+        <?= icono('agregar', 'btn-agregar-ic') ?><span class="btn-agregar-tecla">Enter · </span><span id="btnAgregarTxt"><?= $temaPos === 'alta_visibilidad' ? 'Agregar' : 'Agregar producto' ?></span>
+    </button>
+</div>
+
+<!-- Escáner de código de barras por cámara (Caja Express celular vertical,
+     ver web/CLAUDE.md "Escáner de cámara"). Oculto por defecto; al abrirse
+     el <body> gana la clase "scanner-activo" (ver assets/estilo.css), que
+     reorganiza temporalmente la pantalla en ~45% cámara / ~40% tabla del
+     carrito / ~15% pie de cobro y oculta lo que no hace falta mientras se
+     escanea. Al cerrarse se quita la clase y todo vuelve exactamente a
+     como estaba -- no se mueve ni se recrea ningún otro elemento del DOM. -->
+<div class="pos-scanner" id="posScanner" hidden>
+    <div class="pos-scanner-cab">
+        <span id="posScannerEstado">Iniciando cámara…</span>
+        <button type="button" class="pos-scanner-cerrar" id="btnCerrarScanner" aria-label="Cerrar escáner">&times;</button>
+    </div>
+    <div class="pos-scanner-video">
+        <video id="posScannerVideo" playsinline muted></video>
+        <canvas id="posScannerCanvas" hidden></canvas>
+        <div class="pos-scanner-marco" id="posScannerMarco"></div>
+    </div>
 </div>
 
 <div class="pos-acciones">
     <div class="pos-acciones-grupo">
-        <button type="button" class="pos-tecla" data-accion="comun"><b>Ctrl+P</b> Producto común</button>
-        <button type="button" class="pos-tecla" data-accion="buscar"><b>F10</b> Buscar</button>
-        <button type="button" class="pos-tecla" data-accion="borrar"><b>Supr</b> Borrar art.</button>
+        <button type="button" class="pos-tecla" data-accion="comun"><?= icono('caja', 'pos-tecla-ic pos-tecla-ic-azul') ?><b>Ctrl+P</b> <span class="pt-txt-larga">Producto común</span><span class="pt-txt-corta">Prod. común</span></button>
+        <button type="button" class="pos-tecla" data-accion="buscar"><?= icono('lupa', 'pos-tecla-ic pos-tecla-ic-azul') ?><b>F10</b> Buscar</button>
+        <button type="button" class="pos-tecla" data-accion="borrar"><?= icono('basurero', 'pos-tecla-ic pos-tecla-ic-rojo') ?><b>Supr</b> <span class="pt-txt-larga">Borrar art.</span><span class="pt-txt-corta">Borrar</span></button>
         <button type="button" class="pos-tecla" id="btnFV"><?= icono('etiqueta') ?> Consultar precios</button>
         <button type="button" class="pos-tecla" id="btnReposicion">
             <?= icono('reposicion') ?> Solicitar productos <span class="badge-contador" data-contador="general" hidden></span>
@@ -144,8 +182,8 @@ $estadoSalida = estado_pendiente_salida($usuario);
         <thead>
             <tr>
                 <th class="c-cod">Código de barras</th>
-                <th>Descripción del producto</th>
-                <th class="c-num">Precio venta</th>
+                <th><span class="th-txt-larga">Descripción del producto</span><span class="th-txt-corta">Producto</span></th>
+                <th class="c-num"><span class="th-txt-larga">Precio venta</span><span class="th-txt-corta">Precio</span></th>
                 <th class="c-num">Cant.</th>
                 <th class="c-num c-imp">Subtotal</th>
                 <th class="c-x"></th>
@@ -154,8 +192,9 @@ $estadoSalida = estado_pendiente_salida($usuario);
         <tbody id="cuerpoCarrito"></tbody>
     </table>
     <p class="pos-vacio" id="carritoVacio">
-        Escanea un producto para empezar. También puedes buscarlo con <b>F10</b>
-        o usar <b>Ctrl+P</b> para un producto común.
+        <span class="vacio-txt-larga">Escanea un producto para empezar. También puedes buscarlo con <b>F10</b>
+        o usar <b>Ctrl+P</b> para un producto común.</span>
+        <span class="vacio-txt-corta">Escanea o busca un producto para comenzar.</span>
     </p>
 </main>
 
@@ -306,6 +345,27 @@ $estadoSalida = estado_pendiente_salida($usuario);
     <div class="pos-modal-btns pos-modal-btns-centrado">
         <button type="button" class="btn verde" id="btnComunOk">Agregar</button>
         <button type="button" class="btn gris" data-cerrar>Cancelar (Esc)</button>
+    </div>
+</section>
+
+<!-- Modificar cantidad (toque en una fila del carrito, Caja Express celular
+     vertical -- ver abrirModalCantidad() en el JS). Reusa el marco genérico
+     .pos-modal/.pos-modal-fondo/.pos-modal-btns, ya compatible con los 3
+     temas; solo se agregan las clases propias del selector "mc-*". -->
+<section class="pos-modal pos-modal-cantidad" id="modalCantidad" hidden aria-label="Modificar cantidad">
+    <h2>Modificar cantidad</h2>
+    <p class="mc-nombre" id="mcNombre"></p>
+    <p class="mc-precio" id="mcPrecio"></p>
+    <div class="mc-stepper">
+        <button type="button" class="btn mc-paso" id="mcMenos" aria-label="Disminuir cantidad">&minus;</button>
+        <input type="text" id="mcCantidad" class="mc-cantidad" inputmode="decimal" autocomplete="off">
+        <button type="button" class="btn mc-paso" id="mcMas" aria-label="Aumentar cantidad">+</button>
+    </div>
+    <p class="mc-subtotal">Subtotal: <b id="mcSubtotal"></b></p>
+    <div class="pos-modal-err" id="mcErr" hidden></div>
+    <div class="pos-modal-btns pos-modal-btns-centrado">
+        <button type="button" class="btn verde" id="btnCantidadOk">Confirmar</button>
+        <button type="button" class="btn gris" data-cerrar>Cancelar</button>
     </div>
 </section>
 
@@ -612,6 +672,37 @@ var desfaseReloj = 0;
 
 var $ = function (id) { return document.getElementById(id); };
 
+// ---------- Campo de código: foco sin tapar el teclado virtual (Caja Express
+// celular vertical) ----------
+// El campo necesita el foco SIEMPRE (así el lector físico USB/Bluetooth
+// "teclea" ahí sin que la vendedora toque nada), pero el teclado en pantalla
+// no debería aparecer solo porque el campo tiene el foco -- ocupa media
+// pantalla sin que lo haya pedido nadie. inputmode="none" oculta el teclado
+// sin usar readonly/disabled (eso sí rompería al lector físico, que necesita
+// un campo editable de verdad): se activa para cualquier foco "automático"
+// (abrir la caja, cerrar un modal, cerrar el escáner, terminar una venta) y
+// se desactiva solo cuando la vendedora toca el campo con el dedo a
+// propósito, que es cuando sí quiere escribir un código a mano. Fuera de
+// Caja Express celular vertical no se toca nada: el campo se enfoca igual
+// que siempre, sin tocar inputmode.
+function esExpressMovilVertical() {
+    return ES_EXPRESS && window.matchMedia('(max-width:700px) and (orientation:portrait)').matches;
+}
+function focoCodigoSinTeclado() {
+    if (esExpressMovilVertical()) $('codigo').setAttribute('inputmode', 'none');
+    $('codigo').focus();
+}
+function focoCodigoConTeclado() {
+    var c = $('codigo');
+    if (c.getAttribute('inputmode') !== 'none') return;   // ya estaba en modo teclado, nada que hacer
+    c.removeAttribute('inputmode');
+    // Si ya tenía el foco (puesto por focoCodigoSinTeclado), cambiar el
+    // inputmode solo no siempre reabre el teclado -- se repite el foco
+    // dentro del mismo toque para forzarlo.
+    c.blur();
+    c.focus();
+}
+
 // ---------- Formato chileno ----------
 // ---------- Campos de dinero: solo números ----------
 // El servidor ya rechaza montos <= 0, pero conviene que ni siquiera se puedan
@@ -781,6 +872,24 @@ function indexarCatalogo(lista) {
     catalogo.forEach(function (p) { porCodigo[String(p.codigo)] = p; });
 }
 
+/** Detecta si el servidor es de una instalación distinta a la que este
+ *  navegador tenía guardada (ver web/CLAUDE.md "Identificador de
+ *  instalación"): si es así, el catálogo local ya no sirve de verdad (es de
+ *  otra base de datos), así que se vacía y se borra la firma guardada --
+ *  la próxima comprobación baja el catálogo completo de cero. Nunca mezcla
+ *  catálogos de dos instalaciones distintas. */
+function compararInstalacion(idServidor) {
+    if (!idServidor) return Promise.resolve(false);
+    return leerMeta('instalacion_id').then(function (idGuardado) {
+        if (!idGuardado) return guardarMeta('instalacion_id', idServidor).then(function () { return false; });
+        if (idGuardado === idServidor) return false;
+        return guardarCatalogo([])
+            .then(function () { return guardarMeta('firma', null); })
+            .then(function () { return guardarMeta('instalacion_id', idServidor); })
+            .then(function () { indexarCatalogo([]); return true; });
+    }).catch(function () { return false; });
+}
+
 var consultandoCatalogo = false;   // candado: nunca dos consultas en vuelo
 var catalogoUltimaComprobacion = null;  // Date de la última consulta exitosa (hubo o no cambios)
 var catalogoUltimoError = false;        // la última consulta intentada falló de verdad (no por estar offline)
@@ -799,19 +908,24 @@ function sincronizarCatalogo() {
     return leerMeta('firma').then(function (firma) {
         return api('catalogo' + (firma ? '&firma=' + encodeURIComponent(firma) : ''), null, 'GET');
     }).then(function (j) {
-        catalogoUltimoError = false;
-        catalogoUltimaComprobacion = new Date();
-        return guardarMeta('ultima_comprobacion', catalogoUltimaComprobacion.toISOString()).then(function () {
-            if (j.sin_cambios) return false;
-            return guardarCatalogo(j.productos)
-                .then(function () { return guardarMeta('firma', j.firma); })
-                .then(function () { return guardarMeta('fecha', new Date().toISOString()); })
-                .then(function () {
-                    indexarCatalogo(j.productos);
-                    if (j.promos) promos = j.promos;
-                    catalogoFecha = new Date();
-                    return true;
-                });
+        return compararInstalacion(j.instalacion_id).then(function (renovado) {
+            catalogoUltimoError = false;
+            catalogoUltimaComprobacion = new Date();
+            return guardarMeta('ultima_comprobacion', catalogoUltimaComprobacion.toISOString()).then(function () {
+                if (renovado) {
+                    pintarEstado('Se detectó una instalación distinta: se renovó el catálogo.', 'warn');
+                }
+                if (j.sin_cambios) return false;
+                return guardarCatalogo(j.productos)
+                    .then(function () { return guardarMeta('firma', j.firma); })
+                    .then(function () { return guardarMeta('fecha', new Date().toISOString()); })
+                    .then(function () {
+                        indexarCatalogo(j.productos);
+                        if (j.promos) promos = j.promos;
+                        catalogoFecha = new Date();
+                        return true;
+                    });
+            });
         });
     }).catch(function () {
         catalogoUltimoError = true;    // hubo conexión pero el servidor falló (o respuesta inválida)
@@ -894,6 +1008,13 @@ function pintarEstadoCatalogo() {
 
 var NEGOCIO_ID = <?= (int)$sesion['negocio_id'] ?>;
 var SESION_ID = <?= (int)$sesion['id'] ?>;
+// Identificador fijo de ESTA instalación (ver web/CLAUDE.md "Identificador de
+// instalación" / App\Models\Configuracion::instalacionId()): viaja en cada
+// venta para que el servidor nunca confunda una venta offline con la de otra
+// instalación, y acá mismo se compara contra el que ya tenía guardado este
+// navegador para detectar ese caso y renovar el catálogo local -- ver más
+// abajo, justo después de abrirDB().
+var INSTALACION_ID = <?= json_encode($instalacionId) ?>;
 var CLAVE_COLA_AVISOS = 'cola_avisos:' + NEGOCIO_ID + ':' + SESION_ID;
 
 var colaAvisos = [];
@@ -1077,6 +1198,28 @@ function contarPendientes() {
     });
 }
 
+// Cerrar la caja o salir con ventas sin subir daría un corte incompleto: se
+// avisa ANTES de salir de la pantalla de venta -- registrado primero (antes
+// que el resto de los listeners de estos mismos botones: aparcar el carrito,
+// guardar Reposición, cerrar el escáner) y con stopImmediatePropagation()
+// para que de verdad corte la navegación, no solo avisar mientras otro
+// listener igual la deja pasar. (Arreglado 2026-12-20: esto antes apuntaba a
+// la clase "pos-btn-top", que ya no existe en ningún enlace real -- los
+// botones son #btnIrCaja/#btnSalir -- así que nunca se disparaba. Ver
+// web/CLAUDE.md "Ventas pendientes de sincronización".)
+['btnIrCaja', 'btnSalir'].forEach(function (id) {
+    var a = $(id);
+    if (!a) return;
+    a.addEventListener('click', function (e) {
+        if (pendientes > 0) {
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            toast('Tienes ' + pendientes + ' venta(s) sin subir. Espera a que haya internet ' +
+                  'antes de cerrar la caja, o el corte quedará incompleto.', true);
+        }
+    });
+});
+
 /**
  * Vacía la cola. Cada venta se manda con su uuid; si el servidor responde que
  * ya la tenía ("duplicada"), igual se saca de la cola: ya está registrada.
@@ -1087,12 +1230,20 @@ function sincronizarCola() {
     sincronizando = true;
     pintarEstadoSync();
     var subidas = 0;
+    var paraRevision = 0;
     return leerCola().then(function (cola) {
         // De a una y en orden, para que los folios salgan en el orden real.
         return cola.reduce(function (cadena, v) {
             return cadena.then(function () {
-                return api('cobrar', v.payload).then(function () {
-                    subidas++;
+                return api('cobrar', v.payload).then(function (j) {
+                    // El servidor guardó la venta pero no pudo confirmar que
+                    // de verdad era de esta sesión/caja/instalación (ver
+                    // web/CLAUDE.md "Atribución de ventas offline") -- no se
+                    // perdió nada (un administrador la revisa), pero NO es
+                    // una venta subida normal: se avisa aparte, distinto del
+                    // toast de éxito de abajo.
+                    if (j && j.revision) paraRevision++;
+                    else subidas++;
                     return borrarDeCola(v.uuid);
                 }).catch(function (e) {
                     // Un error de datos (no de red) no se puede reintentar
@@ -1113,6 +1264,12 @@ function sincronizarCola() {
                 toast(subidas === 1 ? 'Se subió 1 venta pendiente.'
                                     : 'Se subieron ' + subidas + ' ventas pendientes.');
                 cargarVentas();
+            }
+            if (paraRevision > 0) {
+                toast((paraRevision === 1
+                    ? 'Una venta pendiente no se pudo atribuir automáticamente'
+                    : paraRevision + ' ventas pendientes no se pudieron atribuir automáticamente')
+                    + ' y quedaron guardadas para revisión administrativa.', true);
             }
             return subidas;
         });
@@ -1183,7 +1340,15 @@ function pintarCarrito() {
         var tr = document.createElement('tr');
         if (i === sel) tr.className = 'sel';
         tr.tabIndex = 0;
-        tr.addEventListener('click', function () { sel = i; pintarCarrito(); });
+        // En Caja Express celular vertical, tocar la fila abre además el
+        // modal de "Modificar cantidad" (ver abrirModalCantidad() más abajo)
+        // -- en cualquier otro caso (escritorio, Caja Principal/Secundaria)
+        // el toque solo selecciona la fila, exactamente igual que siempre.
+        tr.addEventListener('click', function () {
+            sel = i;
+            pintarCarrito();
+            if (esExpressMovilVertical()) abrirModalCantidad(i);
+        });
         var ap = promoDeLinea(l);
         [[l.codigo || '—', 'c-cod'], [l.nombre, 'c-desc'], [clp(l.precio_unitario), 'c-num'],
          [(l.cantidad % 1 === 0 ? l.cantidad : l.cantidad.toFixed(3)), 'c-num'],
@@ -1556,13 +1721,102 @@ function cambiarCantidad(delta) {
 
 function vaciar() { carrito = []; sel = -1; pintarCarrito(); }
 
+// ---------- Modificar cantidad por ventana emergente (Caja Express celular
+// vertical): toque en una fila del carrito -- ver pintarCarrito() más arriba.
+// Opera sobre un borrador (`cantidadModalValor`) que NO toca `carrito` hasta
+// Confirmar -- así Cancelar deja la cantidad original intacta sin tener que
+// revertir nada. El cálculo del subtotal en vivo reusa promoDeLinea() tal
+// cual (mismo motor de precios/promociones que ya usa toda la pantalla, sin
+// duplicar nada); Confirmar aplica el valor final y reusa pintarCarrito()
+// para recalcular carrito/total/promos -- la misma función de siempre. ----
+var cantidadModalIdx = -1;      // índice en `carrito` que se está editando (-1 = ninguno)
+var cantidadModalValor = 0;     // cantidad en edición, todavía sin confirmar
+var scanPausado = false;        // true mientras este modal está abierto (ver posScanTick)
+
+// "2.5" o "2,5" -> 2.5 (a diferencia de num(), acá el punto SIEMPRE es
+// decimal -- una cantidad nunca lleva separador de miles). null si no es un
+// número válido o es <= 0 (nunca cantidades negativas ni en cero).
+function numCantidad(txt) {
+    var v = parseFloat(String(txt == null ? '' : txt).trim().replace(',', '.'));
+    return (isNaN(v) || v <= 0) ? null : v;
+}
+
+function cantidadModalPintar() {
+    var l = carrito[cantidadModalIdx];
+    if (!l) return;
+    $('mcCantidad').value = (cantidadModalValor % 1 === 0 ? cantidadModalValor : cantidadModalValor.toFixed(3));
+    var ap = promoDeLinea({ producto_id: l.producto_id, departamento: l.departamento,
+        precio_unitario: l.precio_unitario, cantidad: cantidadModalValor });
+    $('mcSubtotal').textContent = clp(ap.total);
+}
+
+function abrirModalCantidad(i) {
+    var l = carrito[i];
+    if (!l) return;
+    cantidadModalIdx = i;
+    cantidadModalValor = l.cantidad;
+    $('mcNombre').textContent = l.nombre;
+    $('mcPrecio').textContent = clp(l.precio_unitario) + ' c/u';
+    $('mcErr').hidden = true;
+    cantidadModalPintar();
+    // Si la cámara está activa, se pausa el reconocimiento mientras el modal
+    // esté abierto (se reanuda en cerrarModal()) -- evita que se confirme una
+    // lectura y se agregue un producto mientras la vendedora está corrigiendo
+    // la cantidad de otro.
+    if (sc.activo) scanPausado = true;
+    abrirModal('modalCantidad');   // sin "foco": el teclado no se abre solo
+}
+
+function cantidadModalPaso(delta) {
+    var nuevo = Math.round((cantidadModalValor + delta) * 1000) / 1000;
+    if (nuevo <= 0) return;         // nunca negativo ni cero
+    cantidadModalValor = nuevo;
+    cantidadModalPintar();
+}
+$('mcMenos').addEventListener('click', function () { cantidadModalPaso(-1); });
+$('mcMas').addEventListener('click', function () { cantidadModalPaso(1); });
+// Tocar el número lo selecciona completo, listo para reemplazarlo de un tirón.
+$('mcCantidad').addEventListener('focus', function () { $('mcCantidad').select(); });
+$('mcCantidad').addEventListener('input', function () {
+    var v = numCantidad($('mcCantidad').value);
+    if (v !== null) { cantidadModalValor = v; $('mcErr').hidden = true; }
+    var l = carrito[cantidadModalIdx];
+    if (l) {
+        var ap = promoDeLinea({ producto_id: l.producto_id, departamento: l.departamento,
+            precio_unitario: l.precio_unitario, cantidad: (v !== null ? v : cantidadModalValor) });
+        $('mcSubtotal').textContent = clp(ap.total);
+    }
+});
+
+$('btnCantidadOk').addEventListener('click', function () {
+    var l = carrito[cantidadModalIdx];
+    if (!l) return cerrarModal();
+    var v = numCantidad($('mcCantidad').value);
+    if (v === null) {
+        $('mcErr').textContent = 'Ingresa una cantidad válida, mayor a 0.';
+        $('mcErr').hidden = false;
+        return;
+    }
+    l.cantidad = Math.round(v * 1000) / 1000;
+    sel = cantidadModalIdx;
+    pintarCarrito();                // recalcula promos/subtotal/total con la lógica existente
+    mostrarFilaSel();
+    pintarEstado('Cantidad actualizada: ' + l.nombre + ' ×' + l.cantidad + '.', 'ok');
+    cerrarModal();
+});
+
 // ---------- Comunicación con el servidor ----------
-function api(accion, datos, metodo) {
+// `opciones.señal` (AbortSignal, opcional): lo usa el escáner de cámara para
+// cancelar de verdad una búsqueda en curso si se cierra la cámara o se
+// presiona Cobrar antes de que el servidor responda (ver más abajo) -- nadie
+// más lo pasa hoy, así que no cambia nada del comportamiento existente.
+function api(accion, datos, metodo, opciones) {
     // OJO: `accion` puede traer parametros ya codificados (ej. "buscar&q=..."),
     // asi que NO se vuelve a codificar entera: eso convertiria el & y el = en
     // texto y el servidor no reconoceria la accion.
     var url = 'pos_api.php?accion=' + accion;
     var op = { method: metodo || 'POST', headers: { 'Content-Type': 'application/json' } };
+    if (opciones && opciones.señal) op.signal = opciones.señal;
     if (op.method === 'POST') {
         // _token: CSRF (corte 2b). El endpoint viejo lo ignoraba sin problema;
         // el nuevo lo exige en toda escritura (H3 de la auditoria).
@@ -1586,17 +1840,29 @@ function api(accion, datos, metodo) {
 }
 
 // ---------- Escanear / agregar por código ----------
-function agregarPorCodigo() {
+// Devuelve una Promise con el resultado REAL de la operación:
+// { ok:true, producto } si quedó agregado al carrito, o
+// { ok:false, motivo:'vacio'|'no_encontrado'|'ambiguo'|'error' } si no.
+// Nada de los efectos existentes cambió (mismos toast/pintarEstado/
+// agregarLinea/abrirBuscar, mismo orden) -- es la misma función de
+// siempre, solo que ahora además avisa qué pasó. Los dos usos de toda la
+// vida (clic en "Agregar producto" y Enter en el campo) no leen ese
+// resultado, así que no notan ninguna diferencia. `opciones.señal`
+// (opcional) lo usa el escáner de cámara para poder cancelar la consulta
+// al servidor si cierra la cámara o se presiona Cobrar antes de que
+// responda (ver más abajo, "Escáner de código de barras").
+function agregarPorCodigo(opciones) {
     var q = $('codigo').value.trim();
-    if (!q) return;
+    if (!q) return Promise.resolve({ ok: false, motivo: 'vacio' });
     // "3*1200" o "2x1200" = cantidad por precio, sin producto del catálogo.
     var m = q.match(/^(\d+(?:[.,]\d+)?)\s*[*xX]\s*(\d+(?:[.,]\d+)?)$/);
     if (m) {
         var c = parseFloat(m[1].replace(',', '.')), pr = num(m[2]);
         if (c > 0 && pr !== null) {
-            agregarLinea({ nombre: 'Varios', precio_unitario: pr, cantidad: c });
+            var lineaVarios = { nombre: 'Varios', precio_unitario: pr, cantidad: c };
+            agregarLinea(lineaVarios);
             $('codigo').value = '';
-            return;
+            return Promise.resolve({ ok: true, producto: lineaVarios });
         }
     }
     // Primero la copia local: es instantánea y funciona sin internet.
@@ -1604,7 +1870,7 @@ function agregarPorCodigo() {
     if (local.length === 1 && String(local[0].codigo) === q) {
         agregarLinea(local[0]);
         $('codigo').value = '';
-        return;
+        return Promise.resolve({ ok: true, producto: local[0] });
     }
     if (!navigator.onLine) {
         // Sin internet solo existe lo local.
@@ -1612,27 +1878,34 @@ function agregarPorCodigo() {
             toast('No está en la lista guardada. Usa Ctrl+P para cobrarlo a mano.', true);
             pintarEstado('Producto no encontrado.', 'warn');
             $('codigo').select();
+            return Promise.resolve({ ok: false, motivo: 'no_encontrado' });
         } else {
             $('codigo').value = '';
             abrirBuscar(q);
+            return Promise.resolve({ ok: false, motivo: 'ambiguo' });
         }
-        return;
     }
-    api('buscar&q=' + encodeURIComponent(q), null, 'GET').then(function (j) {
+    return api('buscar&q=' + encodeURIComponent(q), null, 'GET', opciones).then(function (j) {
         if (!j.resultados.length) {
             toast('No se encontró "' + q + '". Usa F10 para buscar o Ctrl+P.', true);
             pintarEstado('Producto no encontrado.', 'warn');
             $('codigo').select();
-            return;
+            return { ok: false, motivo: 'no_encontrado' };
         }
         if (j.exacto) {
             agregarLinea(j.resultados[0]);
             $('codigo').value = '';
+            return { ok: true, producto: j.resultados[0] };
         } else {
             $('codigo').value = '';
             abrirBuscar(q);
+            return { ok: false, motivo: 'ambiguo' };
         }
-    }).catch(function (e) { toast(e.message, true); });
+    }).catch(function (e) {
+        if (e && e.name === 'AbortError') return { ok: false, motivo: 'cancelado' };
+        toast(e.message, true);
+        return { ok: false, motivo: 'error', error: e };
+    });
 }
 
 // ---------- Modales ----------
@@ -1657,10 +1930,15 @@ function cerrarModal() {
     // cualquier cambio a medio escribir se mande a guardar ya mismo, en vez
     // de depender únicamente del debounce que ya corre adentro del iframe.
     if (modalActivo === 'modalReposicion') repoFlush();
+    // Modificar cantidad: no toca `carrito` acá -- si se confirmó, ya se
+    // aplicó antes de llamar a cerrarModal() (ver btnCantidadOk más arriba);
+    // si se cancela, el borrador simplemente se descarta. Reanuda el
+    // reconocimiento de la cámara si se había pausado al abrir el modal.
+    if (modalActivo === 'modalCantidad') { cantidadModalIdx = -1; scanPausado = false; }
     $(modalActivo).hidden = true;
     $('modalFondo').hidden = true;
     modalActivo = null;
-    $('codigo').focus();
+    focoCodigoSinTeclado();
 }
 Array.prototype.forEach.call(document.querySelectorAll('[data-cerrar]'), function (b) {
     b.addEventListener('click', cerrarModal);
@@ -1684,8 +1962,12 @@ function aplicarTema(id) {
     document.body.setAttribute('data-tema', id);
     var t = POS_COD_TEXTOS[id === 'alta_visibilidad' ? 'alta_visibilidad' : 'normal'];
     $('posCodLblTxt').textContent = t.lbl;
-    $('codigo').placeholder = t.placeholder;
-    $('btnAgregar').textContent = t.btn;
+    // Caja Express en celular: campo de código y botón "Agregar producto" con
+    // su propio texto corto (ver web/CLAUDE.md) -- $('btnAgregarTxt') guarda
+    // solo la parte de texto, sin tocar el ícono ni el atajo "Enter ·" que
+    // viven en sus propios <span> (ver app/views/pos/index.php).
+    $('codigo').placeholder = ES_EXPRESS ? 'Escanea o escribe el código' : t.placeholder;
+    $('btnAgregarTxt').textContent = id === 'alta_visibilidad' ? 'Agregar' : 'Agregar producto';
 }
 
 function pintarSelectorTemas() {
@@ -1909,6 +2191,11 @@ Array.prototype.forEach.call(document.querySelectorAll('#repoModalTabs .repo-mod
     b.addEventListener('click', function () { repoCambiarPestana(b.dataset.tab); });
 });
 $('btnReposicion').addEventListener('click', abrirReposicion);
+// Caja Express en celular: "Consultar precios"/"Solicitar productos" también
+// quedan accesibles desde el menú Opciones (ver el botón real, oculto en ese
+// modo) -- el menú solo reenvía el clic, sin duplicar ninguna lógica.
+if ($('btnFVOpciones')) $('btnFVOpciones').addEventListener('click', function () { $('btnFV').click(); });
+if ($('btnReposicionOpciones')) $('btnReposicionOpciones').addEventListener('click', function () { $('btnReposicion').click(); });
 $('repoFrame').addEventListener('load', function () {
     // Mismo criterio que abrirModal(foco): el foco va al primer campo útil de
     // la pantalla embebida -- nunca se queda en el código de barras del POS
@@ -2163,8 +2450,18 @@ function cobrar() {
 
     cobrando = true;
     $('btnCobrarOk').disabled = true;
+    // instalacion_id/negocio_id/usuario_id/caja_sesion_id/creado_en: quién,
+    // dónde y cuándo fue la venta DE VERDAD -- se guardan siempre, aunque la
+    // venta suba al toque, para que si queda en cola y sincroniza mucho
+    // después (desde otra sesión, otro dispositivo o inclusive otra
+    // instalación) el servidor nunca la reasigne en silencio a quien esté
+    // sincronizando en ese momento (ver web/CLAUDE.md "Atribución de ventas
+    // offline").
     var payload = { uuid: uuid4(), items: carrito, pagos: pagos,
-                    pago_con: pago, cliente_id: cliente };
+                    pago_con: pago, cliente_id: cliente,
+                    instalacion_id: INSTALACION_ID, negocio_id: NEGOCIO_ID,
+                    usuario_id: USUARIO_ID, caja_sesion_id: SESION_ID,
+                    creado_en: new Date().toISOString() };
 
     // Sin internet: la venta se guarda en la cola y se cobra igual. El cliente
     // se va con su vuelto; la venta sube sola cuando vuelva la conexión.
@@ -2230,7 +2527,10 @@ function cobrar() {
         .then(function () { cobrando = false; $('btnCobrarOk').disabled = false; });
 }
 $('btnCobrarOk').addEventListener('click', cobrar);
-$('btnCobrar').addEventListener('click', abrirCobrar);
+// Si el escáner de cámara estuviera activo, se cierra ANTES de abrir el
+// modal de Cobrar (ver "Escáner de código de barras" más abajo) -- nunca
+// deben competir por la pantalla.
+$('btnCobrar').addEventListener('click', function () { cerrarScanner(); abrirCobrar(); });
 $('pagoCon').addEventListener('keydown', function (e) {
     if (e.key === 'Enter') { e.preventDefault(); cobrar(); }
 });
@@ -2982,8 +3282,15 @@ document.addEventListener('keydown', function (e) {
 document.addEventListener('click', function (e) {
     if (modalActivo) return;
     if (e.target.closest('button, a, input, .pos-tabla, summary, .menu-pop')) return;
-    $('codigo').focus();
+    focoCodigoSinTeclado();
 });
+
+// La vendedora tocó el campo de código a propósito (con el dedo): ahí sí se
+// quiere el teclado en pantalla para escribir un código a mano. Fuera de
+// Caja Express celular vertical, focoCodigoConTeclado() no hace nada (ver
+// su propio comentario) porque el campo nunca estuvo en inputmode="none".
+$('codigo').addEventListener('touchstart', focoCodigoConTeclado, { passive: true });
+$('codigo').addEventListener('mousedown', focoCodigoConTeclado);
 
 // Menú "Opciones" (Bloquear/Caja/Salir): se cierra solo al hacer clic afuera,
 // mismo patrón ya usado en productos.php (un <details> no lo hace por su cuenta).
@@ -3000,17 +3307,6 @@ window.addEventListener('beforeunload', function (e) {
     if (carrito.length || espera.length || pendientes > 0) { e.preventDefault(); e.returnValue = ''; }
 });
 
-// Cerrar la caja con ventas sin subir daría un corte incompleto: se avisa
-// antes de salir de la pantalla de venta.
-Array.prototype.forEach.call(document.querySelectorAll('a.pos-btn-top'), function (a) {
-    a.addEventListener('click', function (e) {
-        if (pendientes > 0) {
-            e.preventDefault();
-            toast('Tienes ' + pendientes + ' venta(s) sin subir. Espera a que haya internet ' +
-                  'antes de cerrar la caja, o el corte quedará incompleto.', true);
-        }
-    });
-});
 
 // ================= Cerrojo de la caja =================
 // Valida el PIN en el propio equipo (SHA-256 de "pin:usuario_id"), igual que
@@ -3044,7 +3340,7 @@ function desbloquear() {
     huellaPin(pin).then(function (h) {
         if (h === PIN_HASH) {
             $('cerrojo').hidden = true;
-            $('codigo').focus();
+            focoCodigoSinTeclado();
         } else {
             $('cerrojoErr').textContent = 'PIN incorrecto.';
             $('cerrojoErr').hidden = false;
@@ -3157,6 +3453,291 @@ setInterval(function () { if (pendientes > 0) sincronizarCola(); }, 45000);
 setInterval(reintentarTemaPendiente, 45000);
 
 pintarCarrito();   // pinta también las pestañas y el título del ticket
+
+// ================= Escáner de código de barras por cámara =================
+// Caja Express en celular vertical únicamente (#btnEscanearCamara es
+// invisible/inalcanzable en cualquier otro caso -- ver assets/estilo.css).
+// Híbrido BarcodeDetector nativo / ZXing de respaldo, mismo patrón ya
+// probado en app/views/catalogo/index.php ("Consultar Catálogo"), pero acá
+// la cámara queda ABIERTA para escanear varios productos seguidos (ahí se
+// cierra apenas lee uno). Etapa 2: solo detecta y muestra el código en
+// pantalla -- todavía no toca el carrito (eso es la Etapa 3).
+var posScannerPanel = $('posScanner'), posScannerVideo = $('posScannerVideo'),
+    posScannerMarco = $('posScannerMarco'), posScannerEstado = $('posScannerEstado'),
+    posScannerCanvas = $('posScannerCanvas');
+var FORMATOS_BARRAS = ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'itf'];
+var sc = { stream: null, reader: null, raf: null, detector: null, activo: false, ctx: null };
+
+function posScanSetEstado(t) { posScannerEstado.textContent = t; }
+
+function posScanRecorteDisponible() {
+    return posScannerVideo.videoWidth > 0 && posScannerVideo.videoHeight > 0;
+}
+/** Recorta el frame a la zona del recuadro guía (mismo 78% x 32% centrado
+ *  que dibuja .pos-scanner-marco en estilo.css -- si se ajusta uno, ajustar
+ *  el otro) -- más preciso que pasarle el video completo al detector. */
+function posScanDibujarRecorte() {
+    var vw = posScannerVideo.videoWidth, vh = posScannerVideo.videoHeight;
+    var cw = Math.round(vw * 0.78), ch = Math.round(vh * 0.32);
+    var cx = Math.round((vw - cw) / 2), cy = Math.round((vh - ch) / 2);
+    posScannerCanvas.width = cw; posScannerCanvas.height = ch;
+    if (!sc.ctx) sc.ctx = posScannerCanvas.getContext('2d');
+    sc.ctx.drawImage(posScannerVideo, cx, cy, cw, ch, 0, 0, cw, ch);
+}
+
+function posScanElegirBackend() {
+    if (!('BarcodeDetector' in window)) return Promise.resolve(false);
+    return BarcodeDetector.getSupportedFormats().then(function (soportados) {
+        var utiles = FORMATOS_BARRAS.filter(function (f) { return soportados.indexOf(f) >= 0; });
+        if (!utiles.length) return false;   // el navegador no soporta ninguno de los que usamos
+        sc.detector = new BarcodeDetector({ formats: utiles });
+        return true;
+    }).catch(function () { return false; });
+}
+
+function posScanLoopNativo() {
+    if (!sc.activo) return;
+    if (posScanRecorteDisponible()) {
+        posScanDibujarRecorte();
+        sc.detector.detect(posScannerCanvas).then(function (codigos) {
+            if (codigos && codigos.length) posScanOnLectura(codigos[0].rawValue);
+            else posScanOnSinLectura();
+        }).catch(function () { posScanOnSinLectura(); });
+    }
+    sc.raf = requestAnimationFrame(posScanLoopNativo);
+}
+
+function posScanIniciarNativo() {
+    return navigator.mediaDevices.getUserMedia({
+        video: { facingMode: 'environment', focusMode: 'continuous' }
+    }).then(function (stream) {
+        sc.stream = stream;
+        posScannerVideo.srcObject = stream;
+        return Promise.resolve(posScannerVideo.play());
+    }).then(function () {
+        sc.activo = true;
+        posScanSetEstado('Apunta al código de barras');
+        posScanLoopNativo();
+    });
+}
+
+function posScanCargarZxing() {
+    if (window.ZXing) return Promise.resolve();
+    return new Promise(function (resolve, reject) {
+        var s = document.createElement('script');
+        s.src = 'assets/zxing.min.js';
+        s.onload = resolve;
+        s.onerror = function () { reject(new Error('No se pudo cargar el lector.')); };
+        document.head.appendChild(s);
+    });
+}
+
+function posScanIniciarZxing() {
+    return posScanCargarZxing().then(function () {
+        sc.reader = new ZXing.BrowserMultiFormatReader();
+        return sc.reader.listVideoInputDevices();
+    }).then(function (devs) {
+        var trasera = devs.filter(function (d) { return /back|rear|environ|tras/i.test(d.label); })[0]
+                    || devs[devs.length - 1];
+        // "return" es importante: así, si getUserMedia falla acá adentro (ej.
+        // permiso denegado), el rechazo llega al .catch() de abrirScanner()
+        // en vez de quedar como una promesa sin capturar.
+        return sc.reader.decodeFromVideoDevice(trasera ? trasera.deviceId : undefined, posScannerVideo, function (resultado) {
+            if (!sc.activo) return;
+            if (resultado) posScanOnLectura(resultado.getText());
+            else posScanOnSinLectura();   // ZXing llama el callback en cada intento, acierte o no
+        }).then(function () {
+            sc.activo = true;
+            posScanSetEstado('Apunta al código de barras');
+        });
+    });
+}
+
+function posScanIniciarCamara() {
+    if (!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)) {
+        return Promise.reject(new Error('Este navegador no permite usar la cámara.'));
+    }
+    return posScanElegirBackend().then(function (usarNativo) {
+        return usarNativo ? posScanIniciarNativo() : posScanIniciarZxing();
+    });
+}
+
+// --- Anti-duplicados: confirmar con 2 lecturas iguales seguidas, bloquear
+//     el código ya agregado mientras siga realmente presente (combinando
+//     "no coincide" + un mínimo de tiempo real sin verlo, no un timer ciego
+//     -- ver el plan), e integrar con el carrito real (agregarPorCodigo). ---
+var UMBRAL_AUSENCIA_MS = 850;   // 700-1000ms acordado; ajustable según pruebas reales
+var CONFIRMAR_LECTURAS = 2;     // 2 lecturas consecutivas iguales para confirmar
+var dup = {
+    candidato: null, candidatoCuenta: 0,
+    bloqueado: null, bloqueadoUltimaVista: 0,
+    procesando: false
+};
+var scanController = null;   // AbortController de la sesión de cámara actual
+var scanAudio = null;        // AudioContext de la sesión de cámara actual (ver abrirScanner)
+
+/** Un solo punto de entrada para cada intento de lectura, haya código o no
+ *  (lo llaman tanto posScanOnLectura como posScanOnSinLectura) -- así el
+ *  colchón de ausencia de "bloqueado" se calcula siempre igual, venga la
+ *  lectura del detector nativo o de ZXing. */
+function posScanTick(codigo) {
+    // El modal "Modificar cantidad" pausa el reconocimiento mientras está
+    // abierto (ver abrirModalCantidad()/cerrarModal()) -- sin este corte, una
+    // lectura confirmada ahí abajo podría agregar un producto mientras la
+    // vendedora está corrigiendo la cantidad de otro.
+    if (scanPausado) { dup.candidato = null; dup.candidatoCuenta = 0; return; }
+    if (dup.bloqueado) {
+        if (codigo === dup.bloqueado) {
+            dup.bloqueadoUltimaVista = Date.now();   // sigue ahí: refresca el colchón
+        } else if (Date.now() - dup.bloqueadoUltimaVista >= UMBRAL_AUSENCIA_MS) {
+            dup.bloqueado = null;                    // de verdad dejó de verse: libera
+        }
+    }
+    if (!codigo || dup.procesando || codigo === dup.bloqueado) {
+        dup.candidato = null; dup.candidatoCuenta = 0;
+        return;
+    }
+    if (codigo === dup.candidato) dup.candidatoCuenta++;
+    else { dup.candidato = codigo; dup.candidatoCuenta = 1; }
+    if (dup.candidatoCuenta >= CONFIRMAR_LECTURAS) posScanConfirmar(codigo);
+}
+function posScanOnLectura(codigo) { posScanTick(String(codigo || '').trim() || null); }
+function posScanOnSinLectura() { posScanTick(null); }
+
+/** Confirmado (2 lecturas iguales): agrega de verdad al carrito reutilizando
+ *  agregarPorCodigo() tal cual -- ninguna lógica de carrito/precios/promos
+ *  se duplica acá. El éxito (sonido/vibración/recuadro verde, Etapa 4) solo
+ *  se dispara si `res.ok` es real, nunca antes. */
+function posScanConfirmar(codigo) {
+    dup.procesando = true;
+    dup.candidato = null; dup.candidatoCuenta = 0;
+    $('codigo').value = codigo;
+    agregarPorCodigo({ señal: scanController ? scanController.signal : undefined }).then(function (res) {
+        dup.procesando = false;
+        if (res.motivo === 'cancelado') return;   // la cámara ya se cerró / se iba a cobrar: no hacer nada más
+        dup.bloqueado = codigo;
+        dup.bloqueadoUltimaVista = Date.now();
+        if (res.ok) posScanConfirmarExito(res.producto);
+        else if (res.motivo === 'no_encontrado' || res.motivo === 'ambiguo') posScanConfirmarNoEncontrado(codigo);
+        // 'error': ya se mostró su propio toast desde agregarPorCodigo(); acá no se repite nada más.
+    });
+}
+
+/** Beep corto con Web Audio (sin pedir permiso de micrófono) -- mismo
+ *  recurso que ya usa el escáner de Catálogo, con distinta frecuencia/
+ *  duración según el resultado para que se distingan de oído. Reusa el
+ *  AudioContext creado en abrirScanner() (dentro del clic real del
+ *  vendedor): uno nuevo creado fuera de ese gesto puede quedar
+ *  "suspendido" por el navegador y no sonar -- eso era lo que fallaba. */
+function posScanBeep(frecuencia, duracionMs) {
+    try {
+        if (!scanAudio) return;
+        if (scanAudio.state === 'suspended') scanAudio.resume();
+        var o = scanAudio.createOscillator(), g = scanAudio.createGain();
+        o.frequency.value = frecuencia; o.connect(g); g.connect(scanAudio.destination); g.gain.value = 0.08;
+        o.start(); setTimeout(function () { try { o.stop(); } catch (e) {} }, duracionMs);
+    } catch (e) {}
+}
+
+function posScanConfirmarExito(producto) {
+    if (navigator.vibrate) navigator.vibrate(80);
+    posScanBeep(880, 120);   // tono agudo corto: éxito (sin cambios)
+    posScannerMarco.classList.remove('pos-scanner-error');
+    posScannerMarco.classList.add('pos-scanner-ok');
+    posScanSetEstado('Agregado: ' + producto.nombre + (producto.precio_unitario != null ? ' · ' + clp(producto.precio_unitario) : ''));
+    setTimeout(function () {
+        posScannerMarco.classList.remove('pos-scanner-ok');
+        if (sc.activo) posScanSetEstado('Apunta al código de barras');
+    }, 900);
+}
+function posScanConfirmarNoEncontrado(codigo) {
+    // Dos pitidos cortos y graves (distintos del tono agudo de éxito) para
+    // que se note incluso sin mirar la pantalla. No se repite en bucle: el
+    // mismo bloqueo anti-duplicados (dup.bloqueado) que ya existía impide
+    // volver a confirmar este código mientras siga frente a la cámara.
+    posScanBeep(330, 90);
+    setTimeout(function () { posScanBeep(330, 90); }, 150);
+    posScannerMarco.classList.remove('pos-scanner-ok');
+    posScannerMarco.classList.add('pos-scanner-error');
+    posScanSetEstado('Producto no encontrado · ' + codigo);
+    setTimeout(function () {
+        posScannerMarco.classList.remove('pos-scanner-error');
+        if (sc.activo) posScanSetEstado('Apunta al código de barras');
+    }, 1200);
+}
+
+/** Traduce los errores típicos de getUserMedia a un mensaje claro en
+ *  español -- el navegador los entrega en inglés (DOMException.message). */
+function posScanMensajeError(e) {
+    var nombre = e && e.name;
+    if (nombre === 'NotAllowedError') return 'Permiso de cámara denegado. Habilita el acceso a la cámara desde tu navegador.';
+    if (nombre === 'NotFoundError') return 'No se encontró ninguna cámara en este dispositivo.';
+    if (nombre === 'NotReadableError') return 'La cámara está siendo usada por otra aplicación.';
+    if (nombre === 'OverconstrainedError') return 'No se pudo configurar la cámara trasera de este dispositivo.';
+    if (nombre === 'SecurityError') return 'El acceso a la cámara requiere una conexión segura (HTTPS).';
+    return (e && e.message) ? e.message : 'Error desconocido.';
+}
+
+function abrirScanner() {
+    scanController = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+    dup.candidato = null; dup.candidatoCuenta = 0; dup.bloqueado = null; dup.procesando = false;
+    // Contexto de audio creado AQUÍ (dentro del clic real del vendedor) y
+    // reutilizado para todos los pitidos de esta sesión de cámara: creado
+    // fuera de un gesto de usuario, el navegador puede dejarlo "suspendido"
+    // y el pitido no suena -- es lo que reportó el dueño con "no encontrado".
+    try { scanAudio = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { scanAudio = null; }
+    document.body.classList.add('scanner-activo');
+    posScannerPanel.hidden = false;
+    posScanSetEstado('Iniciando cámara…');
+    posScanIniciarCamara().catch(function (e) {
+        posScanSetEstado('No se pudo abrir la cámara. ' + posScanMensajeError(e));
+    });
+}
+
+function cerrarScanner() {
+    if (!sc.activo && posScannerPanel.hidden) return;
+    sc.activo = false;
+    if (sc.raf) { cancelAnimationFrame(sc.raf); sc.raf = null; }
+    if (sc.reader) { try { sc.reader.reset(); } catch (e) {} sc.reader = null; }
+    if (sc.stream) { sc.stream.getTracks().forEach(function (t) { t.stop(); }); sc.stream = null; }
+    sc.detector = null;
+    // Cancela de verdad cualquier búsqueda al servidor que hubiera quedado
+    // pendiente (ver agregarPorCodigo()/api() más arriba) -- así es imposible
+    // que algo se agregue al carrito después de cerrar la cámara o de
+    // presionar Cobrar.
+    if (scanController) { scanController.abort(); scanController = null; }
+    if (scanAudio) { try { scanAudio.close(); } catch (e) {} scanAudio = null; }
+    dup.candidato = null; dup.candidatoCuenta = 0; dup.bloqueado = null; dup.procesando = false;
+    // El escáner usa este mismo campo para reutilizar agregarPorCodigo() --
+    // si quedó un código a medio procesar (cancelado o con error), se limpia
+    // acá para no dejarlo pegado al siguiente tecleo manual o lectura física.
+    $('codigo').value = '';
+    posScannerPanel.hidden = true;
+    document.body.classList.remove('scanner-activo');
+    posScannerMarco.classList.remove('pos-scanner-ok', 'pos-scanner-error');
+    // El campo de código estaba oculto (dentro de .pos-barra, display:none
+    // mientras "scanner-activo") y por lo tanto sin foco -- se lo devolvemos
+    // ahora que ya es visible de nuevo, sin abrir el teclado.
+    focoCodigoSinTeclado();
+}
+
+$('btnEscanearCamara').addEventListener('click', abrirScanner);
+$('btnCerrarScanner').addEventListener('click', cerrarScanner);
+$('btnIrCaja').addEventListener('click', cerrarScanner);
+$('btnSalir').addEventListener('click', cerrarScanner);
+document.addEventListener('visibilitychange', function () { if (document.hidden) cerrarScanner(); });
+window.addEventListener('pagehide', cerrarScanner);
+var posScanMQLandscape = window.matchMedia('(orientation: landscape)');
+(posScanMQLandscape.addEventListener ? posScanMQLandscape.addEventListener.bind(posScanMQLandscape)
+    : posScanMQLandscape.addListener.bind(posScanMQLandscape))('change', function (e) {
+    if (e.matches) cerrarScanner();
+});
+
+// Foco inicial del campo de código (reemplaza el atributo "autofocus" que
+// tenía el <input>, retirado para que este mismo camino -- con inputmode
+// dinámico en Caja Express celular vertical -- decida si corresponde abrir
+// el teclado o no; fuera de ese caso se enfoca igual que antes).
+focoCodigoSinTeclado();
 })();
 </script>
 <?php $jsRepoV = @filemtime(dirname(__DIR__, 3) . '/assets/reposicion_notificaciones.js') ?: time(); ?>

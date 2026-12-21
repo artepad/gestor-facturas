@@ -15,7 +15,7 @@ require_once dirname(__DIR__, 3) . '/lib/ui.php';
 ?>
 <?php cabecera_dashboard($usuario, 'productos', 'Categorías de producto'); ?>
     <div class="contenido">
-        <div class="cab-modulo modulo-turquesa">
+        <div class="cab-modulo modulo-verde">
             <div class="cab-modulo-tit">
                 <span class="modulo-badge"><?= icono('categorias') ?></span>
                 <h2>Categorías de producto</h2>

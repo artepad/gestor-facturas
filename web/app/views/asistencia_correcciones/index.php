@@ -13,7 +13,7 @@ $estadoLabel = ['pendiente' => 'Pendiente', 'aprobada' => 'Aprobada', 'rechazada
 <?php cabecera_dashboard($usuario, 'asistencia_correcciones', 'Correcciones de asistencia'); ?>
 
     <div class="contenido">
-        <div class="cab-modulo modulo-morado">
+        <div class="cab-modulo modulo-celeste">
             <div class="cab-modulo-tit">
                 <span class="modulo-badge"><?= icono('lapiz') ?></span>
                 <h2>Correcciones de asistencia</h2>

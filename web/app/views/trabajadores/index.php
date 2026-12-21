@@ -9,12 +9,12 @@ require_once dirname(__DIR__, 3) . '/lib/ui.php';
 <?php cabecera_dashboard($usuario, 'trabajadores', 'Trabajadores'); ?>
 
     <div class="contenido">
-        <div class="cab-modulo modulo-morado">
+        <div class="cab-modulo modulo-celeste">
             <div class="cab-modulo-tit">
                 <span class="modulo-badge"><?= icono('reloj') ?></span>
                 <h2>Trabajadores</h2>
             </div>
-            <a class="btn-pastilla btn-pastilla-morado" href="trabajador_form.php">
+            <a class="btn-pastilla btn-pastilla-celeste" href="trabajador_form.php">
                 <?= icono('usuarios') ?> Nuevo trabajador
             </a>
         </div>

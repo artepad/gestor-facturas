@@ -88,11 +88,31 @@ final class Venta
 
     public static function registrar(
         array $usuario, array $sesion, string $uuid, array $items, array $pagos,
-        ?float $pagoCon, string $origen, string $nota, ?int $clienteId
+        ?float $pagoCon, string $origen, string $nota, ?int $clienteId,
+        ?string $fechaOriginal = null
     ): array {
         self::cargar();
         return \registrar_venta(Database::pdo(), $usuario, $sesion, $uuid, $items, $pagos,
-            $pagoCon, $origen, $nota, $clienteId);
+            $pagoCon, $origen, $nota, $clienteId, $fechaOriginal);
+    }
+
+    /**
+     * Guarda completa (nunca se pierde el dato) una venta offline cuya
+     * atribución no se pudo confirmar tal cual venía del celular -- ver
+     * PosApiController::index() acción 'cobrar' y web/CLAUDE.md "Atribución
+     * de ventas offline". Idempotente por uuid, igual criterio que las
+     * ventas normales: si ya está, no se duplica.
+     */
+    public static function registrarParaRevision(array $d): void
+    {
+        Database::consultar(
+            "INSERT INTO ventas_revision
+               (uuid, negocio_id, usuario_id, caja_sesion_id, instalacion_id, motivo, payload)
+             VALUES (?,?,?,?,?,?,?)
+             ON DUPLICATE KEY UPDATE uuid = uuid",
+            [$d['uuid'], $d['negocio_id'], $d['usuario_id'], $d['caja_sesion_id'],
+             $d['instalacion_id'], $d['motivo'], $d['payload']]
+        );
     }
 
     public static function anular(array $usuario, int $ventaId, string $motivo): array

@@ -13,9 +13,14 @@ require_once dirname(__DIR__, 3) . '/lib/ui.php';
 ?>
 <?php cabecera_dashboard($usuario, 'productos', 'Unificar catálogos'); ?>
     <div class="contenido">
-        <div class="cab-acciones">
-            <h2>Unificar catálogos</h2>
-            <a class="btn gris" href="productos.php">Volver</a>
+        <div class="cab-modulo modulo-verde">
+            <div class="cab-modulo-tit">
+                <span class="modulo-badge"><?= icono('comparar') ?></span>
+                <h2>Unificar catálogos</h2>
+            </div>
+            <div class="cab-modulo-der">
+                <a class="btn gris" href="productos.php">Volver</a>
+            </div>
         </div>
 
         <?php if ($error): ?>

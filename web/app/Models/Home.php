@@ -73,6 +73,32 @@ final class Home
     }
 
     /**
+     * Mapa negocio_id => ['n' => cantidad de ventas completadas, 'total' =>
+     * monto total] en el período — para la cantidad de tickets y el ticket
+     * promedio de "Estado por negocio" (Home de administrador). A
+     * diferencia de ventasPorNegocio()/ventasPorDia() (que leen `cortes`,
+     * el total del TURNO), esto lee `ventas` directo: un turno es una sola
+     * fila en `cortes` pero puede tener muchos tickets, que es justo lo que
+     * hace falta contar acá. Usa el índice ya existente
+     * idx_venta_negocio_fecha — sin costo nuevo de consulta.
+     */
+    public static function ventasConteoPorNegocio(array $ids, string $desde, string $hasta): array
+    {
+        if (!$ids) return [];
+        $ph = implode(',', array_fill(0, count($ids), '?'));
+        $mapa = [];
+        foreach (Database::todos(
+            "SELECT negocio_id, COUNT(*) n, COALESCE(SUM(total),0) total FROM ventas
+              WHERE negocio_id IN ($ph) AND estado = 'completada' AND DATE(fecha) BETWEEN ? AND ?
+             GROUP BY negocio_id",
+            [...$ids, $desde, $hasta]
+        ) as $r) {
+            $mapa[(int)$r['negocio_id']] = ['n' => (int)$r['n'], 'total' => (float)$r['total']];
+        }
+        return $mapa;
+    }
+
+    /**
      * Total vendido PERSONALMENTE por un vendedor (ventas.usuario_id = el
      * cajero que la hizo, no el negocio) en un rango de fechas — Home del
      * vendedor (Fase 1 de "Home vendedores", ver web/CLAUDE.md). A

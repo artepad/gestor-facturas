@@ -42,9 +42,14 @@ $resumenCambios = function (array $it): string {
 ?>
 <?php cabecera_dashboard($usuario, 'productos', 'Importar catálogo'); ?>
     <div class="contenido">
-        <div class="cab-acciones">
-            <h2>Importar catálogo</h2>
-            <a class="btn gris" href="herramienta_productos.php">Volver</a>
+        <div class="cab-modulo modulo-verde">
+            <div class="cab-modulo-tit">
+                <span class="modulo-badge"><?= icono('subir') ?></span>
+                <h2>Importar catálogo</h2>
+            </div>
+            <div class="cab-modulo-der">
+                <a class="btn gris" href="herramienta_productos.php">Volver</a>
+            </div>
         </div>
 
         <?php if ($error): ?>

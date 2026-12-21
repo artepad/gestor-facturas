@@ -3,9 +3,13 @@ declare(strict_types=1);
 
 namespace App\Controllers;
 
+use App\Core\Request;
 use App\Core\View;
+use App\Models\AsistenciaCorreccion;
 use App\Models\Gasto;
 use App\Models\Home;
+use App\Models\Reposicion;
+use App\Models\Trabajador;
 use App\Models\Usuario;
 
 /**
@@ -42,6 +46,14 @@ final class HomeController extends BaseController
             return;
         }
 
+        // Saludo dinámico según la hora (2026-12-17, rediseño del Home de
+        // admin): mismo criterio que ya usa homeVendedor() más abajo — se
+        // copian las 2 líneas en vez de extraerlas a un método compartido,
+        // es tan chico que no vale la pena el riesgo de tocar algo que usan
+        // los dos lados.
+        $hora = (int)date('G');
+        $saludoHora = $hora < 12 ? 'Buenos días' : ($hora < 19 ? 'Buenas tardes' : 'Buenas noches');
+
         $verFacturas = \puede($usuario, 'facturas');
         $verFiados   = \puede($usuario, 'fiados');
         $verIngresos = \puede($usuario, 'ingresos');
@@ -51,46 +63,90 @@ final class HomeController extends BaseController
         $ids = array_map(fn($n) => (int)$n['id'], $negocios);
         $nNegocios = count($negocios);
 
-        // Rango del mes en curso y del mes anterior (para comparativa)
-        $inicioMes = date('Y-m-01');
-        $hoy = date('Y-m-d');
-        $inicioMesAnt = date('Y-m-01', strtotime('first day of last month'));
-        $finMesAnt = date('Y-m-t', strtotime('last day of last month'));
-        $meses = ['', 'enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio',
-                  'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
-        $mesNombre = $meses[(int)date('n')] . ' ' . date('Y');
+        // --- Filtro general simplificado (2026-12-17, tercera revisión): se
+        // sacó el selector de negocio y los botones Hoy/Semana/Mes/Año —
+        // queda SOLO un selector de año (el actual por defecto, para que
+        // quien no lo toque vea el año en curso a la fecha de hoy, mismo
+        // criterio "a la fecha" que ya usaba "este mes" antes de este
+        // cambio). Siempre sobre TODOS los negocios visibles — el filtro
+        // por negocio se eliminó, no se reemplaza por nada. ---
+        $anioActual = (int)date('Y');
+        $aniosDisponibles = range($anioActual - 1, $anioActual + 1);
+        $anio = (int)Request::get('anio', (string)$anioActual);
+        if (!in_array($anio, $aniosDisponibles, true)) $anio = $anioActual;
 
-        // --- Métricas por negocio (este mes) ---
+        [$desde, $hasta, $desdeAnt, $hastaAnt] = $this->rangoAnio($anio);
+
+        // --- Métricas por negocio (del período filtrado) ---
         $ventasNeg = []; $comprasNeg = []; $gastosNeg = [];
-        if ($ids && $verIngresos) $ventasNeg = Home::ventasPorNegocio($ids, $inicioMes, $hoy);
-        if ($ids && $verFacturas) $comprasNeg = Home::comprasPorNegocio($ids, $inicioMes, $hoy);
-        $nGastosMes = 0;
+        if ($ids && $verIngresos) $ventasNeg = Home::ventasPorNegocio($ids, $desde, $hasta);
+        if ($ids && $verFacturas) $comprasNeg = Home::comprasPorNegocio($ids, $desde, $hasta);
+        $nGastosPeriodo = 0;
         if ($ids && $verGastos) {
-            $gastosNeg = Gasto::porNegocio($ids, $inicioMes, $hoy);
-            [, $nGastosMes] = Gasto::totalYCantidad($ids, $inicioMes, $hoy);
+            $gastosNeg = Gasto::porNegocio($ids, $desde, $hasta);
+            [, $nGastosPeriodo] = Gasto::totalYCantidad($ids, $desde, $hasta);
         }
 
         // Totales (KPIs) derivados de los mapas por negocio
-        $ventasMes = array_sum($ventasNeg);
-        $comprasMes = array_sum(array_column($comprasNeg, 'm'));
-        $nFacturasMes = array_sum(array_column($comprasNeg, 'n'));
-        $gastosMes = array_sum($gastosNeg);
+        $ventasTotal = array_sum($ventasNeg);
+        $comprasTotal = array_sum(array_column($comprasNeg, 'm'));
+        $nFacturasPeriodo = array_sum(array_column($comprasNeg, 'n'));
+        $gastosTotal = array_sum($gastosNeg);
+        $balanceTotal = $ventasTotal - $comprasTotal - $gastosTotal;
 
-        // Ventas del mes anterior (para la comparativa de la tarjeta destacada)
-        $ventasMesAnt = ($ids && $verIngresos) ? Home::ventasTotal($ids, $inicioMesAnt, $finMesAnt) : 0.0;
-        $varVentas = $ventasMesAnt > 0 ? (($ventasMes - $ventasMesAnt) / $ventasMesAnt * 100) : null;
+        // Ventas del período anterior equivalente (para la comparativa de la tarjeta destacada)
+        $ventasAnt = ($ids && $verIngresos) ? Home::ventasTotal($ids, $desdeAnt, $hastaAnt) : 0.0;
+        $varVentas = $ventasAnt > 0 ? (($ventasTotal - $ventasAnt) / $ventasAnt * 100) : null;
 
-        // Ventas por día del mes (gráfico)
-        $porDia = ($ids && $verIngresos) ? Home::ventasPorDia($ids, $inicioMes, $hoy) : [];
+        // --- Cantidad de tickets y ticket promedio por negocio (Estado por negocio) ---
+        $conteoNeg = ($ids && $verIngresos) ? Home::ventasConteoPorNegocio($ids, $desde, $hasta) : [];
 
-        // --- Requiere atención (desglosado por negocio) ---
+        // --- Gráfico de evolución de ventas (líneas, actual vs. anterior):
+        // mismo widget (assets/grafico_ventas.js) y misma forma de datos que
+        // ya usa homeVendedor(), pero con series propias (serieNegocioDiaria/
+        // Anual más abajo) acotadas a $ids en vez de a un usuario_id — nunca
+        // se tocan serieGraficoDiaria()/serieGraficoAnual() de abajo, que
+        // siguen siendo exclusivas del Home de vendedor. Solo 3 períodos
+        // (igual que vendedor): "Hoy" no entra acá, una curva de un día no
+        // dice nada — "Hoy" sí afecta a las tarjetas y al resumen financiero. ---
+        $ahora = time();
+        $hoy = date('Y-m-d', $ahora);
+        $inicioSemana = date('Y-m-d', strtotime('monday this week', $ahora));
+        $inicioMesG = date('Y-m-01', $ahora);
+        $inicioAnioG = date('Y-01-01', $ahora);
+        $inicioSemanaAnt = date('Y-m-d', strtotime($inicioSemana . ' -7 days'));
+        $hastaSemanaAntCompleta = date('Y-m-d', strtotime($inicioSemanaAnt . ' +6 days'));
+        $tsMesAnt = strtotime('first day of last month', $ahora);
+        $inicioMesAntG = date('Y-m-01', $tsMesAnt);
+        $hastaMesAntCompleto = date('Y-m-t', $tsMesAnt);
+        $anioAntG = (int)date('Y', $ahora) - 1;
+
+        $graficoVentas = $ids ? [
+            'semana' => $this->serieNegocioDiaria($ids, $inicioSemana, $hoy, $inicioSemanaAnt, $hastaSemanaAntCompleta, true),
+            'mes'    => $this->serieNegocioDiaria($ids, $inicioMesG, $hoy, $inicioMesAntG, $hastaMesAntCompleto, false),
+            'anio'   => $this->serieNegocioAnual($ids, (int)date('Y', $ahora), $anioAntG, (int)date('n', $ahora)),
+        ] : ['semana' => null, 'mes' => null, 'anio' => null];
+
+        // --- Resumen financiero (barras): ventas/compras/gastos del período filtrado ---
+        $resumenBarras = ['ventas' => $ventasTotal, 'compras' => $comprasTotal, 'gastos' => $gastosTotal, 'balance' => $balanceTotal];
+
+        // --- Requiere atención: centralizada (2026-12-17) — a las 3 fuentes
+        // de siempre se suman 2 más, reusando contadores que YA existían
+        // para otra pantalla (nunca se inventa una consulta de conteo
+        // nueva): Reposición (Reposicion::contadorAccion(), el mismo que
+        // alimenta el badge del POS) y Correcciones de asistencia
+        // (AsistenciaCorreccion::listar(), la misma cola que ve el admin en
+        // asistencia_correcciones.php). Todo sobre todos los negocios
+        // visibles (ya no hay filtro de negocio). ---
         $nombreNeg = [];
         foreach ($negocios as $n) $nombreNeg[(int)$n['id']] = $n['nombre'];
-        $multiNeg = $nNegocios > 1;
+        $multiNeg = count($ids) > 1;
 
         $facturasRevisarNeg = ($ids && $verFacturas) ? Home::facturasPorRevisarPorNegocio($ids) : [];
         $correosError = ($ids && $verIngresos) ? Home::correosErrorCount($ids) : 0;
         $fiadosNeg = ($ids && $verFiados) ? Home::fiadosConDeudaPorNegocio($ids) : [];
+        $repoPendientes = $ids ? (Reposicion::contadorAccion($ids)['general'] ?? 0) : 0;
+        $correccionesPendientes = count(AsistenciaCorreccion::listar(null, 'pendiente'));
 
         $alertas = [];
         foreach ($facturasRevisarNeg as $nid => $cnt) {
@@ -112,17 +168,35 @@ final class HomeController extends BaseController
                 'desc'   => ($multiNeg ? $nombreNeg[$nid] . ' · ' : '') . 'Por cobrar: ' . (\clp($d['monto']) ?: '$0'),
                 'link'   => 'fiados.php'];
         }
+        if ($repoPendientes > 0) $alertas[] = [
+            'modulo' => 'reposicion', 'color' => 'modulo-celeste',
+            'titulo' => "$repoPendientes solicitud(es) de reposición pendiente(s)",
+            'desc'   => 'Por preparar, enviar o confirmar recepción.',
+            'link'   => 'reposicion.php'];
+        if ($correccionesPendientes > 0) $alertas[] = [
+            'modulo' => 'mi_asistencia', 'color' => 'modulo-celeste',
+            'titulo' => "$correccionesPendientes corrección(es) de asistencia pendiente(s)",
+            'desc'   => 'Esperando que las apruebes o rechaces.',
+            'link'   => 'asistencia_correcciones.php'];
 
-        // --- KPIs (cada uno con el color de su valor) ---
+        // --- Personal y asistencia: todas las vendedoras activas, con o
+        // sin jornada abierta ahora mismo (la vista pinta el punto verde/
+        // gris según corresponda) — no depende del año elegido, es siempre
+        // "ahora mismo". ---
+        $personal = Trabajador::estadoAsistenciaVendedoras(null);
+
+        // --- KPIs (tarjetas con fondo degradado, 2026-12-17 tercera
+        // revisión: vuelven a reusar tal cual el componente `.act-*` que
+        // ya usa "Mi actividad" del Home de vendedor — mismo diseño de
+        // siempre, mismos colores pedidos: Ventas verde, Gastos rojo,
+        // Compras naranjo, Balance celeste (rojo si da negativo). ---
         $kpis = [];
-        if ($verIngresos) $kpis[] = ['Ventas del mes', \clp($ventasMes) ?: '$0', 'color' => 'valor-azul', 'borde' => 't-azul', 'destacado' => true, 'comp' => $varVentas, 'link' => 'ingresos.php'];
-        if ($verGastos)   $kpis[] = ['Gastos del mes', \clp($gastosMes) ?: '$0', 'color' => 'valor-rojo', 'borde' => 't-rojo', 'sub' => $nGastosMes . ' gasto(s)', 'link' => 'gastos.php'];
-        if ($verFacturas) $kpis[] = ['Compras del mes', \clp($comprasMes) ?: '$0', 'color' => 'valor-naranjo', 'borde' => 't-naranjo', 'sub' => $nFacturasMes . ' factura(s)', 'link' => 'panel_facturas.php'];
+        if ($verIngresos) $kpis[] = ['titulo' => 'Ventas', 'valor' => \clp($ventasTotal) ?: '$0', 'clase' => 'act-verde', 'icono' => 'ventas', 'comp' => $varVentas, 'compLabel' => 'el año anterior', 'link' => 'ingresos.php'];
+        if ($verGastos)   $kpis[] = ['titulo' => 'Gastos', 'valor' => \clp($gastosTotal) ?: '$0', 'clase' => 'act-rojo', 'icono' => 'gastos', 'sub' => $nGastosPeriodo . ' gasto(s)', 'link' => 'gastos.php'];
+        if ($verFacturas) $kpis[] = ['titulo' => 'Compras', 'valor' => \clp($comprasTotal) ?: '$0', 'clase' => 'act-naranjo', 'icono' => 'facturas', 'sub' => $nFacturasPeriodo . ' factura(s)', 'link' => 'panel_facturas.php'];
         if ($verIngresos && $verGastos) {
-            $balanceMes = $ventasMes - $comprasMes - $gastosMes;
-            $kpis[] = ['Balance del mes', \clp($balanceMes) ?: '$0',
-                       'color' => $balanceMes >= 0 ? 'valor-verde' : 'valor-rojo',
-                       'borde' => $balanceMes >= 0 ? 't-verde' : 't-rojo',
+            $kpis[] = ['titulo' => 'Balance', 'valor' => \clp($balanceTotal) ?: '$0',
+                       'clase' => $balanceTotal >= 0 ? 'act-celeste' : 'act-rojo', 'icono' => 'ingresos',
                        'sub'   => 'ventas − compras − gastos'];
         }
 
@@ -138,11 +212,109 @@ final class HomeController extends BaseController
         }
 
         View::render('home/index', compact(
-            'usuario', 'verFacturas', 'verFiados', 'verIngresos', 'verGastos',
-            'negocios', 'nNegocios', 'mesNombre', 'meses',
-            'ventasNeg', 'comprasNeg', 'gastosNeg', 'porDia',
+            'usuario', 'saludoHora', 'verFacturas', 'verFiados', 'verIngresos', 'verGastos',
+            'negocios', 'nNegocios', 'anio', 'aniosDisponibles',
+            'ventasNeg', 'comprasNeg', 'gastosNeg', 'conteoNeg',
+            'graficoVentas', 'resumenBarras', 'personal',
             'kpis', 'herramientas', 'alertas', 'multiNeg'
         ));
+    }
+
+    /**
+     * Rango de fechas del año elegido en el selector del Home de
+     * administrador (2026-12-17, tercera revisión — reemplaza al anterior
+     * selector de Hoy/Semana/Mes/Año + negocio), más el rango EQUIVALENTE
+     * del año anterior para la comparativa de la tarjeta de Ventas: si es
+     * el año en curso, "a la fecha de hoy" contra el mismo tramo del año
+     * anterior (nunca un año parcial contra uno completo); si es un año ya
+     * cerrado (o uno futuro, todavía sin datos), el año completo contra el
+     * año completo anterior.
+     * @return array{0:string,1:string,2:string,3:string} [desde, hasta, desdeAnt, hastaAnt]
+     */
+    private function rangoAnio(int $anio): array
+    {
+        $anioActual = (int)date('Y');
+        $desde = "$anio-01-01";
+        $anioAnt = $anio - 1;
+        if ($anio === $anioActual) {
+            $hasta = date('Y-m-d');
+            $desdeAnt = "$anioAnt-01-01";
+            $hastaAnt = date('Y-m-d', strtotime($hasta . ' -1 year'));
+        } else {
+            $hasta = "$anio-12-31";
+            $desdeAnt = "$anioAnt-01-01";
+            $hastaAnt = "$anioAnt-12-31";
+        }
+        return [$desde, $hasta, $desdeAnt, $hastaAnt];
+    }
+
+    /**
+     * Serie diaria actual vs. anterior para "Evolución de ventas" del Home
+     * de ADMINISTRADOR — acotada a los negocios filtrados ($ids), no a un
+     * vendedor. Duplicado intencional de serieGraficoDiaria() de más abajo
+     * (que es exclusiva del Home de vendedor, lee Home::misVentasPorDia()):
+     * mismo criterio ya documentado en esa — un ajuste futuro a cualquiera
+     * de las dos nunca arrastra un cambio de comportamiento a la otra.
+     */
+    private function serieNegocioDiaria(array $ids, string $desde, string $hasta, string $desdeAnt, string $hastaAnt, bool $etiquetaSemana): array
+    {
+        $mapaPorDia = static function (array $ids, string $desde, string $hasta): array {
+            $mapa = [];
+            if ($ids) foreach (Home::ventasPorDia($ids, $desde, $hasta) as $f) $mapa[$f['d']] = (float)$f['v'];
+            return $mapa;
+        };
+        $mapAct = $mapaPorDia($ids, $desde, $hasta);
+        $mapAnt = $mapaPorDia($ids, $desdeAnt, $hastaAnt);
+
+        $nAct = (int)round((strtotime($hasta) - strtotime($desde)) / 86400) + 1;
+        $nAnt = (int)round((strtotime($hastaAnt) - strtotime($desdeAnt)) / 86400) + 1;
+        $n = max($nAct, $nAnt);
+        $hoy = date('Y-m-d');
+        $diasSemana = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
+
+        $etiquetas = []; $actual = []; $anterior = []; $fechasActual = []; $fechasAnterior = [];
+        for ($i = 0; $i < $n; $i++) {
+            $etiquetas[] = $etiquetaSemana ? $diasSemana[$i % 7] : (string)($i + 1);
+            if ($i < $nAct) {
+                $f = date('Y-m-d', strtotime("$desde +$i days"));
+                $actual[] = $f <= $hoy ? ($mapAct[$f] ?? 0.0) : null;
+                $fechasActual[] = \fecha_dmy($f);
+            } else { $actual[] = null; $fechasActual[] = null; }
+            if ($i < $nAnt) {
+                $f = date('Y-m-d', strtotime("$desdeAnt +$i days"));
+                $anterior[] = $mapAnt[$f] ?? 0.0;
+                $fechasAnterior[] = \fecha_dmy($f);
+            } else { $anterior[] = null; $fechasAnterior[] = null; }
+        }
+        return compact('etiquetas', 'actual', 'anterior', 'fechasActual', 'fechasAnterior');
+    }
+
+    /** Igual que serieNegocioDiaria() pero por mes (año actual vs. año anterior) — ver esa misma nota de duplicado intencional. */
+    private function serieNegocioAnual(array $ids, int $anioAct, int $anioAnt, int $mesHoy): array
+    {
+        $mapaPorMes = static function (array $ids, string $desde, string $hasta): array {
+            $mapa = [];
+            if ($ids) foreach (Home::ventasPorDia($ids, $desde, $hasta) as $f) {
+                $mes = substr($f['d'], 0, 7);
+                $mapa[$mes] = ($mapa[$mes] ?? 0.0) + (float)$f['v'];
+            }
+            return $mapa;
+        };
+        $mapAct = $mapaPorMes($ids, "$anioAct-01-01", "$anioAct-12-31");
+        $mapAnt = $mapaPorMes($ids, "$anioAnt-01-01", "$anioAnt-12-31");
+        $mesesCorto = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
+
+        $etiquetas = []; $actual = []; $anterior = []; $fechasActual = []; $fechasAnterior = [];
+        for ($m = 1; $m <= 12; $m++) {
+            $etiquetas[] = $mesesCorto[$m - 1];
+            $claveAct = sprintf('%04d-%02d', $anioAct, $m);
+            $claveAnt = sprintf('%04d-%02d', $anioAnt, $m);
+            $actual[] = $m <= $mesHoy ? ($mapAct[$claveAct] ?? 0.0) : null;
+            $anterior[] = $mapAnt[$claveAnt] ?? 0.0;
+            $fechasActual[] = $m <= $mesHoy ? ($mesesCorto[$m - 1] . ' ' . $anioAct) : null;
+            $fechasAnterior[] = $mesesCorto[$m - 1] . ' ' . $anioAnt;
+        }
+        return compact('etiquetas', 'actual', 'anterior', 'fechasActual', 'fechasAnterior');
     }
 
     /**

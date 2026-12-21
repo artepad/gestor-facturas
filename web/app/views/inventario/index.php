@@ -38,7 +38,7 @@ foreach ($negocios as $n) { if ((int)$n['id'] === $negocioId) { $negocioActual =
 <?php cabecera_dashboard($usuario, 'inventario', 'Inventario'); ?>
 
     <div class="contenido">
-        <div class="cab-modulo modulo-turquesa">
+        <div class="cab-modulo modulo-verde">
             <div class="cab-modulo-tit">
                 <span class="modulo-badge"><?= icono('inventario') ?></span>
                 <h2>Inventario</h2>

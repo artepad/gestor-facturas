@@ -23,6 +23,44 @@ final class Configuracion
     }
 
     /**
+     * Identificador único y estable de ESTA instalación (ver web/CLAUDE.md
+     * "Identificador de instalación"). Se genera una sola vez (la primera
+     * vez que algo lo pide — típicamente al servir el catálogo del POS, o
+     * antes vía migrar.php) y queda fijo para siempre: no una actualización
+     * de código ni una migración lo cambian. Sirve para que el navegador de
+     * un celular detecte si está hablando con una instalación distinta a
+     * la que tenía guardada (otra base de datos restaurada, otro negocio) y
+     * para que el servidor rechace sincronizar ventas que digan venir de
+     * otra instalación en vez de reasignarlas en silencio.
+     */
+    public static function instalacionId(): string
+    {
+        $actual = Database::valor('SELECT instalacion_id FROM configuracion WHERE id = 1');
+        if (is_string($actual) && $actual !== '') return $actual;
+
+        $nuevo = self::generarUuid();
+        // INSERT ... ON DUPLICATE: cubre tanto "la fila id=1 todavía no
+        // existe" (instalación recién migrada) como "ya existe pero la
+        // columna está en NULL" (se acaba de agregar la columna). El
+        // COALESCE evita pisar un valor que otro proceso haya generado
+        // justo antes (nunca se sobrescribe uno ya puesto).
+        Database::consultar(
+            'INSERT INTO configuracion (id, instalacion_id) VALUES (1, ?)
+             ON DUPLICATE KEY UPDATE instalacion_id = COALESCE(instalacion_id, VALUES(instalacion_id))',
+            [$nuevo]
+        );
+        return (string)Database::valor('SELECT instalacion_id FROM configuracion WHERE id = 1');
+    }
+
+    private static function generarUuid(): string
+    {
+        $datos = random_bytes(16);
+        $datos[6] = chr((ord($datos[6]) & 0x0f) | 0x40);
+        $datos[8] = chr((ord($datos[8]) & 0x3f) | 0x80);
+        return vsprintf('%s%s-%s-%s-%s-%s%s%s', str_split(bin2hex($datos), 4));
+    }
+
+    /**
      * Configuración de IA lista para usar: si hay una clave propia guardada
      * (cifrada en la BD) se descifra y se usa esa + su modelo; si no, se
      * cae a config.php['anthropic'] tal cual (compatibilidad hacia atrás,

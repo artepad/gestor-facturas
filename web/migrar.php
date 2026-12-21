@@ -9,12 +9,44 @@
  * ya está todo migrado.
  */
 
-require __DIR__ . '/lib/auth.php';
+require __DIR__ . '/app/bootstrap.php';   // autoload App\Core\* (Session) + lib/auth.php (transitivo)
 
 $usuario = exigir_login();
 if (($usuario['rol'] ?? '') !== 'admin') {
     http_response_code(403);
     exit('Solo un administrador puede ejecutar migraciones.');
+}
+
+// Pantalla de confirmación en GET (no ejecuta nada todavía); la migración
+// real solo corre por POST con token CSRF válido -- antes cualquiera con la
+// sesión de un admin ya abierta (ej. un enlace viejo guardado, un clic por
+// error) disparaba los cambios con solo visitar la URL.
+if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
+    ?>
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><title>Migrar base de datos — Minimark</title></head>
+<body style="font-family:system-ui,sans-serif;max-width:640px;margin:48px auto;line-height:1.5;color:#2c3e50">
+    <h1>Migrar base de datos</h1>
+    <p>Aplica las actualizaciones pendientes de la base de datos (columnas y
+       tablas nuevas que necesita la versión actual del sistema). Es
+       idempotente: si ya está todo al día, no hace nada. Se recomienda
+       hacer un respaldo de la base de datos antes de continuar
+       (Configuración → Respaldos).</p>
+    <p>Usuario: <strong><?= e($usuario['nombre'] ?? $usuario['email'] ?? '') ?></strong></p>
+    <form method="post">
+        <?= campo_csrf() ?>
+        <button type="submit" style="padding:10px 20px;font-size:15px;cursor:pointer">
+            Confirmar y ejecutar migración
+        </button>
+    </form>
+</body></html>
+    <?php
+    exit;
+}
+
+if (!\App\Core\Session::csrfValido($_POST['_token'] ?? null)) {
+    http_response_code(403);
+    exit('Token de seguridad inválido o vencido. Vuelve a la pantalla anterior e inténtalo de nuevo.');
 }
 
 header('Content-Type: text/plain; charset=utf-8');
@@ -1649,5 +1681,75 @@ echo "  ~ tabla dispositivos_autorizados lista\n";
 // sin meta asignada (oculta la seccion en su Home); se "desactiva" volviendo
 // a NULL -- un solo campo basta, sin columna aparte de activo/inactivo.
 agregar_columna($pdo, 'usuarios', 'meta_mensual', "DECIMAL(14,2) NULL");
+
+// Proveedor principal + "Ventas por proveedor" (2026-12-20): ver
+// web/CLAUDE.md. producto_proveedor.principal marca cual proveedor de un
+// producto se usa para reportes (a lo sumo uno, lo garantiza el codigo, no
+// una llave unica). venta_items.proveedor es la foto congelada del nombre
+// de ese proveedor al momento de la venta, mismo criterio que departamento.
+agregar_columna($pdo, 'producto_proveedor', 'principal', "TINYINT(1) NOT NULL DEFAULT 0");
+agregar_columna($pdo, 'venta_items', 'proveedor', "VARCHAR(150) NULL AFTER departamento");
+
+$pdo->exec("CREATE TABLE IF NOT EXISTS corte_proveedores (
+    id        INT AUTO_INCREMENT PRIMARY KEY,
+    corte_id  INT NOT NULL,
+    proveedor VARCHAR(150) NOT NULL,
+    cantidad  DECIMAL(14,3) NOT NULL DEFAULT 0,
+    monto     DECIMAL(14,2) NOT NULL,
+    FOREIGN KEY (corte_id) REFERENCES cortes(id) ON DELETE CASCADE
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+echo "  ~ tabla corte_proveedores lista\n";
+
+// Revisión de seguridad previa a producción (2026-12-20) -- ver web/CLAUDE.md:
+// identificador de instalación (evita que un celular que probó contra otra
+// instalación/base de datos sincronice ventas acá), firma del catálogo
+// sensible a cambios de proveedor (no solo de productos), y la tabla de
+// ventas offline con atribución dudosa (caja original cerrada, instalación
+// distinta, o sin identificador por ser de antes de este cambio).
+agregar_columna($pdo, 'configuracion', 'instalacion_id', "CHAR(36) NULL");
+agregar_columna($pdo, 'proveedores', 'actualizado_en',
+    "TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP");
+agregar_columna($pdo, 'producto_proveedor', 'actualizado_en',
+    "TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP");
+
+$pdo->exec("CREATE TABLE IF NOT EXISTS ventas_revision (
+    id              INT AUTO_INCREMENT PRIMARY KEY,
+    uuid            CHAR(36) NOT NULL UNIQUE,
+    negocio_id      INT NULL,
+    usuario_id      INT NULL,
+    caja_sesion_id  INT NULL,
+    instalacion_id  CHAR(36) NULL,
+    motivo          VARCHAR(255) NOT NULL,
+    payload         LONGTEXT NOT NULL,
+    creado_en       TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    resuelto_en     DATETIME NULL,
+    resuelto_por    INT NULL,
+    FOREIGN KEY (negocio_id)     REFERENCES negocios(id)      ON DELETE SET NULL,
+    FOREIGN KEY (usuario_id)     REFERENCES usuarios(id)      ON DELETE SET NULL,
+    FOREIGN KEY (caja_sesion_id) REFERENCES caja_sesiones(id) ON DELETE SET NULL,
+    FOREIGN KEY (resuelto_por)   REFERENCES usuarios(id)      ON DELETE SET NULL,
+    INDEX idx_vrevision_pendiente (resuelto_en)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+echo "  ~ tabla ventas_revision lista\n";
+
+// Se genera una sola vez, aquí mismo, para que quede lista de inmediato tras
+// migrar (si no, se generaría sola en el primer acceso al POS -- ver
+// App\Models\Configuracion::instalacionId() -- pero no hay que esperar).
+// La clase se resuelve sola vía el autoload de app/bootstrap.php (ya cargado arriba).
+$idInstalacion = \App\Models\Configuracion::instalacionId();
+echo "  ~ identificador de instalación: $idInstalacion\n";
+
+// Gestión de incidencias de "Ventas pendientes de revisión" (2026-12-20):
+// ver web/CLAUDE.md. Reutiliza por completo la tabla ventas_revision ya
+// creada arriba -- solo le agrega estado/motivo de descarte/observaciones.
+agregar_columna($pdo, 'ventas_revision', 'estado', "VARCHAR(20) NOT NULL DEFAULT 'pendiente'");
+agregar_columna($pdo, 'ventas_revision', 'motivo_descarte', "VARCHAR(255) NULL");
+agregar_columna($pdo, 'ventas_revision', 'observaciones', "TEXT NULL");
+if (!tiene_indice($pdo, 'ventas_revision', 'idx_vrevision_estado')) {
+    $pdo->exec("ALTER TABLE ventas_revision ADD INDEX idx_vrevision_estado (estado)");
+    echo "  + ventas_revision.idx_vrevision_estado agregado\n";
+} else {
+    echo "  - ventas_revision.idx_vrevision_estado ya existe\n";
+}
 
 echo "\nListo. Migraciones aplicadas.\n";

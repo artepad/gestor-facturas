@@ -15,11 +15,12 @@
  */
 
 // Subir esta versión invalida la caché anterior y fuerza la actualización.
-const VERSION = 'pos-v2';
+const VERSION = 'pos-v3';
 const ESTATICOS = [
     'assets/estilo.css',
     'assets/pos-temas.css',
     'assets/pos-icono.svg',
+    'assets/zxing.min.js',
     'manifest.webmanifest',
 ];
 

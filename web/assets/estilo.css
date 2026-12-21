@@ -165,12 +165,23 @@ body.repo-embebido { display: block; height: auto; overflow: visible; }
   padding: 6px 8px; overflow: hidden; }
 .avatar { width: 34px; height: 34px; border-radius: 50%; flex-shrink: 0;
   background: var(--azul); color: #fff; display: flex; align-items: center;
-  justify-content: center; font-weight: 700; }
+  justify-content: center; font-weight: 700; position: relative; }
 .usuario-mini .txt { display: flex; flex-direction: column; line-height: 1.25;
-  overflow: hidden; }
+  overflow: hidden; min-width: 0; }
+/* Indicador de asistencia (2026-12-17, solo vendedora -- ver $menuVendedor
+   en lib/ui.php): .punto-venta ya define tamaño/color, acá solo se ubica.
+   Fila propia para nombre+punto así un nombre largo trunca con elipsis
+   (gracias a min-width:0 en los dos) sin empujar ni tapar el punto. */
+.u-nombre-fila { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.u-nombre-fila .u-nombre { min-width: 0; }
 .u-nombre { color: #fff; font-size: 13px; font-weight: 600;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .u-rol { color: #8a939e; font-size: 11px; }
+/* Copia del mismo punto sobre el avatar, visible solo con el menú plegado
+   en escritorio (cuando .txt — nombre y el punto de al lado — se oculta). */
+.avatar .avatar-punto { display: none; position: absolute; right: -2px; bottom: -2px;
+  border: 2px solid var(--header); }
+.app.colapsado .avatar .avatar-punto { display: inline-block; }
 .app.colapsado .usuario-mini .txt { display: none; }
 .app.colapsado .usuario-mini { justify-content: center; }
 .nav-item.salir { color: #f3b0b0; }
@@ -266,6 +277,7 @@ body.repo-embebido { display: block; height: auto; overflow: visible; }
 .modulo-naranjo { --modulo-color: #e67e22; }
 .modulo-morado  { --modulo-color: #8e44ad; }
 .modulo-turquesa{ --modulo-color: #0d9488; }   /* Ventas / POS */
+.modulo-celeste { --modulo-color: #3498db; }   /* Asistencia (2026-12-17, antes morado) */
 .badge-inactivo { font-size: 11px; background: #eee; color: #888;
   padding: 2px 8px; border-radius: 10px; }
 .badge-negocio { display: inline-flex; align-items: center; gap: 7px;
@@ -311,6 +323,15 @@ body.repo-embebido { display: block; height: auto; overflow: visible; }
 .producto-chip { font-size: 12px; color: var(--texto-sec); background: var(--fondo);
   border-radius: 6px; padding: 2px 8px; white-space: nowrap; }
 .producto-chip.chip-propio { background: #e8f0fe; color: var(--azul); }
+
+/* Pestañas de Auditoría (Registro de actividad / Ventas pendientes de
+   revisión, 2026-12-20): navegación simple por enlaces (?tab=...), sin JS --
+   cada pestaña es una recarga de página normal. */
+.aud-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--borde); margin: 14px 0 18px; }
+.aud-tab { padding: 10px 14px; font-size: 14px; font-weight: 600; color: var(--texto-sec);
+  text-decoration: none; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.aud-tab.activa { color: var(--texto); border-bottom-color: var(--rojo); }
+.aud-tab .badge-contador { vertical-align: 1px; }
 
 /* Panel de Filtros: plegable (colapsado por defecto, ver panel.php) */
 .panel-filtros-cab {
@@ -443,6 +464,15 @@ tr:hover td { background: #eef5ff; }
   font-size: 15px; line-height: 1; padding: 2px 4px; border-radius: 50%; }
 .chip-proveedor-quitar:hover { background: rgba(0,0,0,.12); }
 
+/* Estrella de "proveedor principal" (ver #listaChipsProveedor en
+   app/views/productos/formulario.php): amarilla rellena en el principal,
+   vacía/gris en los demás -- uno solo por producto. */
+.chip-proveedor-estrella-btn { border: none; background: none; cursor: pointer; color: inherit;
+  display: inline-flex; padding: 1px; line-height: 0; }
+.chip-proveedor-estrella { width: 14px; height: 14px; stroke: #94a3b8; }
+.chip-proveedor-estrella.activa { fill: #f4b400; stroke: #f4b400; }
+.chip-proveedor-principal { background: #fdf3d7; }
+
 /* Buscador de proveedores en Nuevo/Editar producto: mismo patrón que
    .combo-producto (Compras), con su propia clase para no acoplar Productos
    a estilos pensados para Compras. */
@@ -466,7 +496,7 @@ tr:hover td { background: #eef5ff; }
 /* Proveedores: mismo .campo de siempre, con la etiqueta en el color del
    módulo para darle un poco más de peso visual (a pedido del dueño), sin
    caja ni fondo de color — la estética general del formulario no cambia. */
-.campo-proveedores > label { color: #0d9488; font-size: 13px; }
+.campo-proveedores > label { color: var(--verde-ok); font-size: 13px; }
 
 /* Chip de "Vendidos" (ver app/views/productos/listado.php): mismo lenguaje
    de pastilla que .chip-usuario, pero con el color de acento de la tabla
@@ -489,7 +519,7 @@ tr:hover td { background: #eef5ff; }
 .col-venta { text-align: center; }
 
 /* Widget de marcación de asistencia (Fase 6), compartido entre el botón
-   "Asistencia" del POS/Caja y "Mi asistencia" (app/partials/asistencia_marcar.php).
+   "Asistencia" del POS/Caja y "Mi asistencia" (app/views/partials/asistencia_marcar.php).
    Base: alineado a la izquierda (uso dentro de un .panel normal, ej.
    mi_asistencia.php). Dentro de un .modal-confirmar (el pop-up de Caja/POS)
    se recentra más abajo -- ver esa sección: todo pop-up del sitio debe
@@ -968,6 +998,10 @@ tr:hover td { background: #eef5ff; }
 .menu-pop .menu-item .ic { width: 16px; height: 16px; color: var(--texto-sec); flex-shrink: 0; }
 .menu-pop .menu-item:hover { background: #f0f1f4; }
 .menu-pop .menu-sep { height: 1px; background: var(--borde); margin: 5px 6px; flex-shrink: 0; }
+/* Accesos que solo aparecen en el menú Opciones del POS en Caja Express en
+   celular vertical (ver app/views/pos/index.php y el @media al final de la
+   sección POS en este archivo) -- ocultos en cualquier otro caso. */
+.menu-item-express { display: none; }
 .menu-pop form { margin: 0; }
 /* ===== Panel de análisis por negocio (negocio_panel.php) ===== */
 /* Período: chips rápidos + desplegable de fechas */
@@ -1126,14 +1160,14 @@ tr:hover td { background: #eef5ff; }
 .tabla-fiados td:first-child { font-weight: 600; } /* Cliente */
 .tabla-fiados td.monto-col { font-weight: 700; } /* Saldo: ya trae su color de .saldo-deuda/.saldo-ok */
 
-.tabla-productos thead tr { border-bottom: 3px solid #0d9488; } /* turquesa, el color del módulo Productos */
+.tabla-productos thead tr { border-bottom: 3px solid var(--verde-ok); } /* verde, el color del módulo Productos (antes turquesa) */
 .tabla-productos td:nth-child(2) { font-weight: 600; } /* Producto */
 .tabla-productos thead th a { color: inherit; text-decoration: none; }
 .tabla-productos thead th a:hover { text-decoration: underline; }
 /* Precio de venta: el dato más importante para el dueño, con más protagonismo
    que un número de tabla cualquiera (negrita + color + un poco más grande),
    mismo criterio que .tabla-cortes td.col-ventas en Ingresos. */
-.tabla-productos td.col-precio { font-weight: 700; font-size: 14.5px; color: #0d9488; }
+.tabla-productos td.col-precio { font-weight: 700; font-size: 14.5px; color: var(--verde-ok); }
 /* El nombre del producto es el dato que más importa identificar completo:
    le damos un ancho mínimo propio y dejamos que el resto de las columnas
    (con contenido corto y de ancho fijo) se acomoden alrededor. Si aun así no
@@ -1239,7 +1273,6 @@ tr:hover td { background: #eef5ff; }
 @media (max-width: 768px) { .contacto-grid { grid-template-columns: 1fr; } }
 
 /* ===== Fiados: saldo del cliente / deudas ===== */
-.saldo-card { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
 .saldo-label { font-size: 21px; font-weight: 700; color: var(--texto); }
 .saldo-monto { font-size: 30px; font-weight: 700; }
 .saldo-deuda { color: var(--rojo); }
@@ -1419,6 +1452,56 @@ details.bloque > p, details.bloque > pre { padding: 0 18px 14px; }
 .act-amarillo .act-card-ic { color: #5c4400; background: rgba(0,0,0,.08); }
 @media (max-width: 480px) {
   .act-valor { font-size: 24px; }
+}
+
+/* Home de administrador (2026-12-17, tercera revisión): vuelve a reusar
+   las clases .act-card/.actividad-grid tal cual para las tarjetas
+   principales (la segunda revisión las había separado en clases .kpi-*
+   propias para poder darles fondo plano en vez de degradado; el dueño
+   pidió volver al degradado "de siempre" — reusarlas de nuevo no afecta
+   al Home de vendedor porque ninguna de las clases .act- se modifica,
+   solo se consumen igual que ya hacía "Mi actividad"). Única pieza que
+   faltaba: Gastos no tenía variante roja (el vendedor nunca usa rojo). */
+.act-rojo { background: linear-gradient(135deg, #f87171, #b91c1c); color: #fff; }
+.act-rojo .act-card-ic { color: #fff; }
+/* Quita el subrayado quien use .act-card como <a> (el Home de admin la usa
+   como link en algunas tarjetas) — inocuo para el vendedor, que siempre
+   usa <div>, nunca <a>, para estas tarjetas. */
+a.act-card { text-decoration: none; }
+
+/* Selector de año, discreto arriba a la derecha del saludo (tercera
+   revisión: reemplaza al bloque de filtros de negocio/período de la ronda
+   anterior, que se eliminó por completo). */
+.saludo-cab-anio { display: flex; align-items: flex-start; justify-content: space-between;
+  flex-wrap: wrap; gap: 10px; }
+.selector-anio { display: flex; align-items: center; gap: 8px; margin: 0; }
+.selector-anio label { font-size: 12.5px; font-weight: 600; color: var(--texto-sec); }
+.selector-anio select { height: 34px; padding: 0 10px; border-radius: 6px; }
+
+/* Resumen financiero: barras horizontales simples, sin SVG — mismo
+   criterio minimalista que el resto ("evitar nuevas librerías"). Más
+   gruesas que la primera versión, y una fila sin barra (solo label+monto)
+   cuando el valor es $0, para no mostrar una barra vacía sin sentido. */
+.resumen-barras { display: flex; flex-direction: column; gap: 16px; margin-top: 8px; }
+.resumen-barra-fila { display: grid; grid-template-columns: 72px 1fr auto; align-items: center; gap: 12px; }
+.resumen-barra-label { font-size: 13px; font-weight: 700; color: var(--texto-sec); }
+.resumen-barra-pista { background: var(--fondo); border-radius: 8px; height: 20px; overflow: hidden; }
+.resumen-barra-relleno { height: 100%; border-radius: 8px; transition: width .3s ease; }
+.resumen-barra-relleno.barra-verde   { background: var(--verde-ok); }
+.resumen-barra-relleno.barra-naranjo { background: #e67e22; }
+.resumen-barra-relleno.barra-rojo    { background: var(--rojo); }
+.resumen-barra-relleno.barra-celeste { background: #0ea5e9; }
+.resumen-barra-valor { font-size: 14px; font-weight: 700; white-space: nowrap; min-width: 80px; text-align: right; }
+.resumen-barra-vacia { color: var(--texto-tenue); font-weight: 600; font-size: 13px; grid-column: span 2; }
+
+/* Personal y asistencia: lista compacta, un renglón por vendedora. */
+.personal-lista { display: flex; flex-direction: column; gap: 10px; }
+.personal-item { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.personal-detalle { font-size: 12.5px; color: var(--texto-sec); }
+
+@media (max-width: 768px) {
+  .resumen-barra-fila { grid-template-columns: 58px 1fr auto; }
+  .resumen-barra-valor { min-width: 0; }
 }
 
 /* Home del vendedor: el cursor de texto (I-beam) que el navegador muestra
@@ -1825,12 +1908,29 @@ th.col-num { text-align: right; }
 /* --- Campo de codigo (el lector escribe aca) --- */
 .pos-barra { display: flex; align-items: center; gap: 10px;
   padding: 10px 14px; background: #fff; border-bottom: 1px solid var(--borde); }
+/* Envuelve la etiqueta + el input: fuera de Caja Express en celular vertical
+   se comporta exactamente igual que antes (los dos eran hijos directos de
+   .pos-barra con este mismo gap) -- ver el bloque @media al final de esta
+   sección para la variante con el ícono superpuesto dentro del campo. */
+.pos-cod-grupo { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; }
 .pos-cod-lbl { display: inline-flex; align-items: center; gap: 7px;
   font-size: 13px; color: var(--texto-sec); white-space: nowrap; }
 .pos-cod-lbl .ic { width: 18px; height: 18px; }
 .pos-cod { flex: 1; font-size: 19px; padding: 10px 12px; border: 2px solid var(--azul);
   border-radius: 8px; min-width: 0; }
 .pos-cod:focus { outline: none; box-shadow: 0 0 0 3px rgba(21,101,192,.18); }
+/* Botón de escanear con cámara: solo existe visualmente en Caja Express en
+   celular vertical (ver @media al final de esta sección) -- en cualquier
+   otro caso queda oculto, sin ocupar espacio. */
+.pos-cod-camara { display: none; }
+/* Variantes cortas de textos (tabla, carrito vacío, botón Agregar): ocultas
+   por defecto, se muestran solo en Caja Express en celular vertical. */
+.th-txt-corta, .vacio-txt-corta, .btn-agregar-ic { display: none; }
+/* Íconos de color + texto corto de los atajos rápidos (Prod. común/Buscar/
+   Borrar): mismo criterio -- ocultos salvo en Caja Express celular vertical. */
+.pt-txt-corta, .pos-tecla-ic { display: none; }
+.pos-tecla-ic-azul { color: var(--azul); }
+.pos-tecla-ic-rojo { color: var(--rojo); }
 
 /* --- Barra de atajos --- */
 .pos-acciones { display: flex; justify-content: space-between; gap: 10px;
@@ -2269,6 +2369,202 @@ th.col-num { text-align: right; }
   .pos-total-caja { min-width: 0; padding: 6px 12px; }
 }
 
+/* =====================================================================
+   Caja Express en celular, orientación vertical (2026-12-19)
+   Todo lo de este bloque es EXCLUSIVO de esa combinación: el selector
+   body[data-caja="express"].pos-body (ver $esExpress en PosController/pos/index.php)
+   nunca coincide en Caja Principal/Secundaria, y el "orientation: portrait"
+   nunca coincide en horizontal ni en tablet/escritorio (que de todas formas
+   casi siempre superan los 700px). Nada de acá toca .pos-top/.pos-barra/etc.
+   fuera de este @media -- las reglas base de arriba siguen rigiendo igual
+   que antes para cualquier otro caso.
+   ===================================================================== */
+@media (max-width: 700px) and (orientation: portrait) {
+  /* 100dvh en vez de 100vh: en el navegador del celular evita que la barra
+     de direcciones tape el pie de la pantalla al aparecer/ocultarse. */
+  body[data-caja="express"].pos-body { height: 100dvh; }
+
+  /* --- Encabezado: solo "Minimark" + Opciones, como pide la maqueta --- */
+  body[data-caja="express"].pos-body .pos-top { padding: 7px 12px; }
+  body[data-caja="express"].pos-body .pos-marca,
+  body[data-caja="express"].pos-body .pos-cajero { display: none; }
+
+  /* --- Campo de código: ícono adentro, sin etiqueta de texto --- */
+  body[data-caja="express"].pos-body .pos-cod-grupo { position: relative; }
+  body[data-caja="express"].pos-body .pos-cod-lbl { position: absolute; left: 12px; top: 50%;
+    transform: translateY(-50%); z-index: 1; pointer-events: none; gap: 0; }
+  body[data-caja="express"].pos-body #posCodLblTxt { display: none; }
+  body[data-caja="express"].pos-body .pos-cod { width: 100%; padding-left: 38px; }
+
+  /* --- Botón de escanear con cámara (ver #btnEscanearCamara, solo visual
+         por ahora -- sin handler de JS, preparado para más adelante) --- */
+  body[data-caja="express"].pos-body .pos-cod-camara { display: inline-flex; align-items: center;
+    justify-content: center; width: 44px; height: 44px; flex: none; border: 0;
+    border-radius: 9px; background: var(--azul); color: #fff; cursor: pointer; }
+  body[data-caja="express"].pos-body .pos-cod-camara .ic { width: 22px; height: 22px; }
+  body[data-caja="express"].pos-body .pos-cod-camara:hover { background: var(--azul-osc); }
+
+  /* --- Botón Agregar producto: ícono + texto, sin la palabra "Enter" --- */
+  body[data-caja="express"].pos-body #btnAgregar { display: flex; align-items: center;
+    justify-content: center; gap: 8px; }
+  body[data-caja="express"].pos-body #btnAgregar .btn-agregar-ic { display: inline-flex; width: 18px; height: 18px; flex: none; }
+  body[data-caja="express"].pos-body .btn-agregar-tecla { display: none; }
+
+  /* --- Botonera de atajos: solo 3 pastillas en una fila, sin el atajo de
+         teclado a la vista (sigue funcionando igual al hacer clic) --- */
+  body[data-caja="express"].pos-body .pos-acciones { padding: 6px 10px; overflow-x: visible; }
+  body[data-caja="express"].pos-body .pos-acciones-grupo { flex: 1; display: grid;
+    grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  body[data-caja="express"].pos-body .pos-tecla { justify-content: center; background: #fff;
+    border: 1px solid #d7dde3; padding: 8px 4px; font-size: 11.5px; white-space: nowrap;
+    overflow: hidden; text-overflow: ellipsis; }
+  body[data-caja="express"].pos-body .pos-tecla b { display: none; }
+  /* "Consultar precios"/"Solicitar productos" ya no entran en la fila: quedan
+     en el menú Opciones (ver .menu-item-express en app/views/pos/index.php). */
+  body[data-caja="express"].pos-body #btnFV, body[data-caja="express"].pos-body #btnReposicion { display: none; }
+  body[data-caja="express"].pos-body .menu-item-express { display: flex; }
+  /* Íconos de color (caja/lupa azules, papelera roja) + texto corto
+     ("Prod. común"/"Borrar") -- ver los <span class="pt-txt-larga/corta">
+     en el HTML; "Buscar" no cambia de texto, no necesita los dos <span>. */
+  body[data-caja="express"].pos-body .pos-tecla-ic { display: inline-flex; width: 16px; height: 16px; flex: none; }
+  body[data-caja="express"].pos-body .pt-txt-larga { display: none; }
+  body[data-caja="express"].pos-body .pt-txt-corta { display: inline; }
+
+  /* --- Pestañas de ticket: igual funcionalidad, un poco más compactas --- */
+  body[data-caja="express"].pos-body .pos-tabs { padding: 5px 10px 0; }
+  body[data-caja="express"].pos-body .pos-tab { padding: 6px 10px; }
+
+  /* --- Tabla del carrito: columnas Producto/Precio/Cant./Subtotal --- */
+  body[data-caja="express"].pos-body .pos-tabla { table-layout: fixed; }
+  /* !important: el tema Alta visibilidad agranda el encabezado de Subtotal
+     con un selector de dos clases (.c-num.c-imp) más específico que este --
+     acá el encabezado compacto manda siempre, sea cual sea el tema activo. */
+  body[data-caja="express"].pos-body .pos-tabla thead th { padding: 7px 6px !important;
+    font-size: 11.5px !important; }
+  body[data-caja="express"].pos-body .th-txt-larga { display: none; }
+  body[data-caja="express"].pos-body .th-txt-corta { display: inline; }
+  body[data-caja="express"].pos-body .pos-tabla th:nth-child(2),
+  body[data-caja="express"].pos-body .pos-tabla td:nth-child(2) { width: 40%; white-space: normal;
+    overflow-wrap: break-word; }
+  body[data-caja="express"].pos-body .pos-tabla th:nth-child(3),
+  body[data-caja="express"].pos-body .pos-tabla td:nth-child(3) { width: 20%; }
+  body[data-caja="express"].pos-body .pos-tabla th:nth-child(4),
+  body[data-caja="express"].pos-body .pos-tabla td:nth-child(4) { width: 15%; }
+  body[data-caja="express"].pos-body .pos-tabla th:nth-child(5),
+  body[data-caja="express"].pos-body .pos-tabla td:nth-child(5) { width: 25%; }
+  body[data-caja="express"].pos-body #carritoVacio .vacio-txt-larga { display: none; }
+  body[data-caja="express"].pos-body #carritoVacio .vacio-txt-corta { display: block; }
+
+  /* --- Pie: carrito | Cobrar | Total, ~26/34/40% (orientativo), sin
+         desbordar -- el carrito y el total ganan protagonismo, Cobrar se
+         angosta y queda centrado entre los otros dos por simetría. --- */
+  body[data-caja="express"].pos-body .pos-pie-fila1 { padding: 8px 10px;
+    padding-bottom: calc(8px + env(safe-area-inset-bottom)); gap: 8px; flex-wrap: nowrap; }
+  body[data-caja="express"].pos-body .pos-cuenta { flex: 0 1 24%; gap: 6px; min-width: 0;
+    justify-content: center; }
+  body[data-caja="express"].pos-body .pos-cuenta-ic { width: 34px; height: 34px; }
+  body[data-caja="express"].pos-body .pos-cuenta-ic .ic { width: 18px; height: 18px; }
+  body[data-caja="express"].pos-body .pos-cuenta-n { font-size: 24px; }
+  body[data-caja="express"].pos-body .pos-cuenta-txt { display: none; }
+  /* Botón principal de la pantalla: de 32% a 35% de ancho y ~5% más alto
+     (padding 15px en vez de 14px) para darle más protagonismo, sin tocar
+     color/tipografía/bordes. El dueño pidió ~45%, pero más que 35% hacía
+     que un monto de 7 cifras ($1.250.000) se cortara a 320px de ancho —
+     se midió con scrollWidth/clientWidth en el navegador para encontrar
+     el máximo seguro sin tocar el tamaño del carrito ni el del total.
+     Queda centrado por simetría entre carrito (24%) y total (41%, antes
+     44% -- sigue sin cortarse, mismo tamaño de letra de siempre). */
+  body[data-caja="express"].pos-body .pos-cobrar { flex: 0 1 35%; justify-content: center;
+    min-width: 0; padding: 15px 4px; font-size: 17.5px; }
+  body[data-caja="express"].pos-body .pos-cobrar .pc-tecla { display: none; }
+  body[data-caja="express"].pos-body .pos-total-caja { flex: 1 1 41%; min-width: 0;
+    padding: 6px 8px; box-sizing: border-box; }
+  body[data-caja="express"].pos-body .pos-total { font-size: clamp(16px, 5.8vw, 24px); white-space: nowrap;
+    overflow: hidden; text-overflow: ellipsis; display: block; }
+
+  /* --- Barra de estado: una sola fila siempre (el tema Alta visibilidad la
+         parte en dos a este ancho, ver pos-temas.css -- acá se fuerza una
+         sola fila sea cual sea el tema). Izquierda: punto + mensaje dinámico
+         de siempre. Derecha: solo el punto de conexión, sin la palabra
+         "Conectado". El aviso de catálogo queda oculto salvo que haya un
+         problema real (error o mucho tiempo sin poder verificar) -- la
+         lógica de actualización/sincronización sigue intacta, solo cambia
+         cuándo se muestra en este modo. --- */
+  body[data-caja="express"].pos-body .pos-estado { flex-wrap: nowrap; padding: 5px 10px;
+    padding-bottom: calc(5px + env(safe-area-inset-bottom)); }
+  body[data-caja="express"].pos-body .pos-estado-msg { flex: 1 1 auto; min-width: 0; }
+  body[data-caja="express"].pos-body .pos-estado-der { margin-left: auto; gap: 10px; }
+  body[data-caja="express"].pos-body .pos-estado-catalogo { display: none; }
+  body[data-caja="express"].pos-body .pos-estado-catalogo.pec-error,
+  body[data-caja="express"].pos-body .pos-estado-catalogo.pec-stale { display: flex; }
+  body[data-caja="express"].pos-body #posSyncTxt { display: none; }
+
+  /* --- Escáner de código de barras por cámara (ver #posScanner en
+         app/views/pos/index.php y el bloque de JS correspondiente) ---
+     Mientras está activo (clase "scanner-activo" en el <body>, agregada
+     por el JS al abrir la cámara): se ocultan el encabezado, la barra de
+     código, los atajos rápidos, la franja de avisos y las pestañas de
+     ticket -- no hacen falta durante el escaneo. El pie de cobro
+     (contador/Cobrar/Total) y la barra de estado NO se tocan: conservan
+     su alto natural (de siempre), así nunca quedan apretados ni se
+     tapa el botón Cobrar. Cámara y tabla se reparten TODO lo que sobra
+     de ese alto natural en proporción 40:45 (flex-grow, sin usar dvh
+     fijo) -- así el reparto se recalcula solo según el espacio
+     realmente visible del navegador en cada celular, sin depender de
+     cuánto ocupe la barra inferior o de la barra de direcciones del
+     navegador. La tabla ya hace scroll propio y muestra siempre el
+     último producto agregado/sumado (mostrarFilaSel(), reutilizada tal
+     cual del flujo manual -- ver agregarLinea() en el JS). */
+  body[data-caja="express"].pos-body.scanner-activo .pos-top,
+  body[data-caja="express"].pos-body.scanner-activo .pos-barra,
+  body[data-caja="express"].pos-body.scanner-activo .pos-acciones,
+  body[data-caja="express"].pos-body.scanner-activo .pos-aviso-top,
+  body[data-caja="express"].pos-body.scanner-activo .pos-tabs { display: none; }
+  body[data-caja="express"].pos-body.scanner-activo .pos-main { flex: 45 1 0; min-height: 0; }
+
+  /* El panel en sí: oculto por el atributo "hidden" salvo que el JS lo
+     muestre al abrir la cámara (junto con "scanner-activo" en el body) --
+     [hidden] se repite acá a propósito, mismo motivo que ya documenta
+     Catálogo ("el atributo hidden gana a display"): sin esto, la regla de
+     abajo (que sí necesita display:flex para acomodar video+marco en
+     columna) dejaría el panel visible aunque tuviera "hidden". */
+  body[data-caja="express"].pos-body #posScanner[hidden] { display: none; }
+  body[data-caja="express"].pos-body #posScanner { flex: 40 1 0; min-height: 0; display: flex;
+    flex-direction: column; background: #000; }
+  body[data-caja="express"].pos-body .pos-scanner-cab { display: flex; align-items: center;
+    justify-content: space-between; gap: 10px; padding: 8px 12px; color: #fff; font-size: 13px; }
+  body[data-caja="express"].pos-body .pos-scanner-cerrar { background: none; border: 0;
+    color: #fff; font-size: 26px; line-height: 1; cursor: pointer; padding: 2px 8px; }
+  body[data-caja="express"].pos-body .pos-scanner-video { flex: 1; position: relative;
+    overflow: hidden; min-height: 0; }
+  body[data-caja="express"].pos-body .pos-scanner-video video { width: 100%; height: 100%;
+    object-fit: cover; display: block; }
+  /* Recuadro guía: oscurece el exterior con un box-shadow enorme (truco de
+     una sola regla, sin overlay adicional) -- el color del borde cambia
+     brevemente a verde/rojo según el resultado de la lectura (ver JS). */
+  body[data-caja="express"].pos-body .pos-scanner-marco { position: absolute; top: 50%; left: 50%;
+    transform: translate(-50%, -50%); width: 78%; max-width: 320px; height: 32%;
+    border: 3px solid #fff; border-radius: 10px; box-shadow: 0 0 0 9999px rgba(0,0,0,.45);
+    pointer-events: none; transition: border-color .15s; }
+  body[data-caja="express"].pos-body .pos-scanner-marco.pos-scanner-ok { border-color: var(--verde-ok); }
+  body[data-caja="express"].pos-body .pos-scanner-marco.pos-scanner-error { border-color: var(--rojo); }
+
+  /* --- Modal "Modificar cantidad" (ver #modalCantidad en
+         app/views/pos/index.php, se abre al tocar una fila del carrito) ---
+     Reusa el marco genérico .pos-modal/.pos-modal-fondo/.pos-modal-btns/
+     .btn.verde/.btn.gris -- ya compatible con los 3 temas (pos-temas.css) --
+     acá solo se agregan las clases propias del selector de cantidad. */
+  body[data-caja="express"].pos-body .pos-modal-cantidad { width: min(300px, 90vw); text-align: center; }
+  body[data-caja="express"].pos-body .mc-nombre { font-weight: 600; margin: 2px 0 0; }
+  body[data-caja="express"].pos-body .mc-precio { color: var(--texto-tenue); margin: 2px 0 16px; font-size: 14px; }
+  body[data-caja="express"].pos-body .mc-stepper { display: flex; align-items: stretch; gap: 10px; margin: 0 0 16px; }
+  body[data-caja="express"].pos-body .mc-paso { flex: 0 0 58px; font-size: 28px; font-weight: 700; padding: 0; }
+  body[data-caja="express"].pos-body .mc-cantidad { flex: 1; min-width: 0; text-align: center;
+    font-size: 26px; font-weight: 700; padding: 8px 4px; }
+  body[data-caja="express"].pos-body .mc-subtotal { font-size: 16px; margin: 0; }
+  body[data-caja="express"].pos-body .mc-subtotal b { font-size: 19px; }
+}
+
 /* Los selects de los modales igualan a los inputs */
 .pos-modal select { width: 100%; font-size: 17px; padding: 10px 12px;
   border: 1px solid var(--borde); border-radius: 8px; background: #fff; }
@@ -2338,7 +2634,7 @@ th.col-num { text-align: right; }
 .fila-inactiva td { opacity: .55; }
 
 /* ===== Historial de cambios del catalogo ===== */
-.tabla-historial thead tr { border-bottom: 3px solid #0d9488; } /* turquesa, mismo módulo que Productos */
+.tabla-historial thead tr { border-bottom: 3px solid var(--verde-ok); } /* verde, mismo módulo que Productos (antes turquesa) */
 .tabla-historial td { vertical-align: top; }
 /* Fecha en dos lineas: dia arriba, hora abajo en gris */
 .hist-fecha { white-space: nowrap; line-height: 1.2; }
@@ -2617,7 +2913,7 @@ th.col-num { text-align: right; }
   background: none; border: none; border-bottom: 3px solid transparent;
   padding: 9px 14px; cursor: pointer; }
 .repo-modal-tab:hover { color: var(--texto); }
-.repo-modal-tab.activo { color: var(--pos-turquesa, #0d9488); border-bottom-color: var(--pos-turquesa, #0d9488); }
+.repo-modal-tab.activo { color: var(--pos-turquesa, var(--verde-ok)); border-bottom-color: var(--pos-turquesa, var(--verde-ok)); }
 .repo-modal-cuerpo { flex: 1; min-height: 0; border: 1px solid var(--borde); border-radius: 10px; overflow: hidden; }
 .repo-modal-cuerpo iframe { width: 100%; height: 100%; border: none; display: block; background: #fff; }
 .pos-modal-reposicion .pos-modal-btns { flex: none; margin-top: 12px; justify-content: flex-end; }
@@ -2869,6 +3165,8 @@ a.stat-card:hover { box-shadow: 0 4px 14px rgba(0,0,0,.09); transform: translate
 .btn-pastilla-azul:hover { background: #0e4a95; }
 .btn-pastilla-turquesa { background: #0d9488; box-shadow: 0 2px 6px rgba(13,148,136,.35); }
 .btn-pastilla-turquesa:hover { background: #0b7d72; }
+.btn-pastilla-celeste { background: #3498db; box-shadow: 0 2px 6px rgba(52,152,219,.35); }   /* Asistencia */
+.btn-pastilla-celeste:hover { background: #2980b9; }
 .btn-pastilla-verde { background: var(--verde-ok); box-shadow: 0 2px 6px rgba(39,174,96,.35); }
 .btn-pastilla-verde:hover { background: #1f9950; }
 /* Variante neutra: mismo color que .btn.gris, para una acción secundaria
@@ -2901,6 +3199,7 @@ a.stat-card:hover { box-shadow: 0 4px 14px rgba(0,0,0,.09); transform: translate
 .tabla-gastos td.monto-col { font-weight: 700; color: var(--texto); }
 
 /* Directorio de Proveedores: nombre en negrita, mismo criterio que Facturas/Gastos */
+.tabla-proveedores thead tr { border-bottom: 3px solid var(--verde-ok); } /* verde, el color del módulo Productos */
 .tabla-proveedores td:nth-child(1) { font-weight: 600; }
 .tabla-proveedores td:nth-child(1) .texto-tenue { font-weight: 400; }
 
@@ -3064,10 +3363,10 @@ a.stat-card:hover { box-shadow: 0 4px 14px rgba(0,0,0,.09); transform: translate
   font-size: 14px; font-weight: 600; color: var(--texto-sec); text-decoration: none;
   border-bottom: 3px solid transparent; margin-bottom: -2px; }
 .repo-tab:hover { color: var(--texto); }
-.repo-tab.activo { color: var(--pos-turquesa, #0d9488); border-bottom-color: var(--pos-turquesa, #0d9488); }
+.repo-tab.activo { color: var(--pos-turquesa, var(--verde-ok)); border-bottom-color: var(--pos-turquesa, var(--verde-ok)); }
 .repo-tab-contador { background: var(--pos-surface-2, #eceef1); color: var(--texto-sec); font-size: 11.5px;
   font-weight: 700; padding: 1px 8px; border-radius: 999px; }
-.repo-tab.activo .repo-tab-contador { background: var(--pos-turquesa, #0d9488); color: #fff; }
+.repo-tab.activo .repo-tab-contador { background: var(--pos-turquesa, var(--verde-ok)); color: #fff; }
 
 /* Badges de estado de una solicitud — un color por estado, reusado en el
    listado y en el detalle. Base visual igual a .badge-carga (pastilla),
@@ -3102,7 +3401,7 @@ a.stat-card:hover { box-shadow: 0 4px 14px rgba(0,0,0,.09); transform: translate
 .repo-toast-cuerpo { flex: 1; min-width: 0; }
 .repo-toast-cuerpo strong { display: block; font-size: 13px; color: var(--pos-texto, var(--texto)); }
 .repo-toast-cuerpo .texto-tenue { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.repo-toast-ver { border: none; background: var(--pos-turquesa, #0d9488); color: #fff; font-size: 12px;
+.repo-toast-ver { border: none; background: var(--pos-turquesa, var(--verde-ok)); color: #fff; font-size: 12px;
   font-weight: 600; padding: 6px 10px; border-radius: 6px; cursor: pointer; white-space: nowrap; }
 .repo-toast-cerrar { border: none; background: transparent; color: var(--pos-texto-tenue, var(--texto-tenue));
   font-size: 18px; line-height: 1; cursor: pointer; padding: 0 2px; }
@@ -3194,7 +3493,7 @@ a.stat-card:hover { box-shadow: 0 4px 14px rgba(0,0,0,.09); transform: translate
 .repo-progreso { margin: 4px 0 16px; }
 .repo-progreso-txt { display: block; font-size: 13px; color: var(--texto-sec); font-weight: 600; margin-bottom: 6px; }
 .repo-progreso-barra { background: var(--pos-surface-2, #f0f1f4); border-radius: 6px; height: 10px; overflow: hidden; }
-.repo-progreso-relleno { display: block; height: 100%; background: var(--pos-turquesa, #0d9488); border-radius: 6px; transition: width .25s ease; }
+.repo-progreso-relleno { display: block; height: 100%; background: var(--pos-turquesa, var(--verde-ok)); border-radius: 6px; transition: width .25s ease; }
 
 /* Casillero "revisado" de la checklist de preparación. */
 .repo-check-col { width: 40px; text-align: center; }

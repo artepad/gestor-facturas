@@ -222,6 +222,25 @@ body[data-tema="oscuro"] .pos-tecla b { background: var(--pos-azul-bg); color: v
 body[data-tema="oscuro"] .pos-tecla:hover { background: var(--pos-surface-3); border-color: var(--pos-azul); }
 body[data-tema="oscuro"] .pos-tecla-rojo b { background: var(--pos-rojo-bg); color: var(--pos-rojo); }
 body[data-tema="oscuro"] .pos-tecla-rojo:hover { background: var(--pos-surface-3); border-color: var(--pos-rojo); }
+/* Caja Express celular (2026-12-19): la regla de estilo.css pensada para
+   Clásico/Alta visibilidad (body[data-caja="express"].pos-body .pos-tecla)
+   fija fondo blanco con la MISMA especificidad que el oscuro de arriba
+   (0,3,1 cada una) y, al cargarse después, ganaba el empate -- dejaba el
+   texto casi invisible sobre fondo blanco. Se corrige acá, en el origen del
+   conflicto, con un selector más específico (data-tema + data-caja juntos)
+   en vez de tocar esa regla, que sigue sirviendo a los otros dos temas tal
+   cual. Los íconos usan los mismos tonos "claros" que ya usa el resto del
+   tema oscuro (--pos-azul/--pos-rojo), no los --azul/--rojo del tema claro. */
+@media (max-width: 700px) and (orientation: portrait) {
+  body[data-tema="oscuro"][data-caja="express"].pos-body .pos-tecla {
+    background: var(--pos-surface-2); border-color: var(--pos-borde); color: var(--pos-texto);
+  }
+  body[data-tema="oscuro"][data-caja="express"].pos-body .pos-tecla:hover {
+    background: var(--pos-surface-3); border-color: var(--pos-azul);
+  }
+  body[data-tema="oscuro"][data-caja="express"].pos-body .pos-tecla-ic-azul { color: var(--pos-azul); }
+  body[data-tema="oscuro"][data-caja="express"].pos-body .pos-tecla-ic-rojo { color: var(--pos-rojo); }
+}
 
 /* ---------- Pestañas de tickets ---------- */
 body[data-tema="oscuro"] .pos-tabs { background: var(--pos-bg); }

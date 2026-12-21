@@ -33,12 +33,6 @@ final class Producto
         return \parsear_excel_productos($ruta);
     }
 
-    public static function reemplazarCatalogo(int $negocioId, array $parse, array $meta): int
-    {
-        self::cargarLibProductos();
-        return \reemplazar_catalogo(Database::pdo(), $negocioId, $parse, $meta);
-    }
-
     public static function vaciarCatalogo(): int
     {
         self::cargarLibProductos();
@@ -133,18 +127,6 @@ final class Producto
         return \historial_importaciones(Database::pdo(), $limite);
     }
 
-    /** Últimas N cargas de Excel (historial global: el catálogo es compartido). */
-    public static function historialCargas(int $limite = 8): array
-    {
-        return Database::todos(
-            "SELECT c.*, u.nombre AS usuario_nombre, n.nombre AS negocio_nombre
-               FROM producto_cargas c
-               LEFT JOIN usuarios u ON u.id = c.cargado_por
-               LEFT JOIN negocios n ON n.id = c.negocio_id
-              ORDER BY c.cargado_en DESC, c.id DESC LIMIT $limite"
-        );
-    }
-
     // ---- Unificar catálogos de dos negocios (envoltorio de lib/productos.php) ----
 
     public static function comparar(array $filasA, array $filasB): array
@@ -215,18 +197,6 @@ final class Producto
 
     // ---- CRUD de un producto puntual (sin equivalente previo en lib/productos.php) ----
 
-    /** Busca productos por código o nombre para el panel "Buscar y editar" (con el nombre de quién editó). */
-    public static function buscarParaEditar(string $q, int $limite = 40): array
-    {
-        return Database::todos(
-            "SELECT p.*, u.nombre AS editor
-               FROM productos p LEFT JOIN usuarios u ON u.id = p.actualizado_por
-              WHERE p.codigo LIKE ? OR p.nombre LIKE ?
-              ORDER BY (p.codigo = ?) DESC, p.nombre LIMIT $limite",
-            [$q . '%', '%' . $q . '%', $q]
-        );
-    }
-
     /** Autocompletar de productos para asignarlos a un proveedor (necesita el id, a diferencia de buscar_productos()). */
     public static function buscarParaAsignar(string $q, int $limite = 15): array
     {
@@ -253,15 +223,30 @@ final class Producto
         );
     }
 
-    /** Proveedores asignados a este producto (solo lectura, se gestiona desde Compras → Proveedores). */
+    /**
+     * Proveedores asignados a este producto, con cuál es el principal (ver
+     * web/CLAUDE.md "Proveedor principal"). Si ninguno está marcado
+     * principal todavía (producto no resguardado desde que existe esta
+     * columna) se marca acá, solo para mostrar, el primero asociado por
+     * fecha de creación — el mismo criterio que aplica de verdad
+     * Compra::fijarProveedorPrincipal() al guardar.
+     */
     public static function proveedoresDe(int $productoId): array
     {
-        return Database::todos(
-            "SELECT pr.id, pr.nombre, pp.codigo_proveedor
+        $filas = Database::todos(
+            "SELECT pr.id, pr.nombre, pp.codigo_proveedor, pp.principal, pp.creado_en
                FROM producto_proveedor pp JOIN proveedores pr ON pr.id = pp.proveedor_id
               WHERE pp.producto_id = ? ORDER BY pr.nombre",
             [$productoId]
         );
+        if ($filas && !array_filter($filas, fn($f) => (int)$f['principal'] === 1)) {
+            $idxMin = 0;
+            foreach ($filas as $i => $f) {
+                if ($f['creado_en'] < $filas[$idxMin]['creado_en']) $idxMin = $i;
+            }
+            $filas[$idxMin]['principal'] = 1;
+        }
+        return $filas;
     }
 
     /** Departamentos ya usados en el catálogo (para sugerir en el formulario). */
@@ -311,7 +296,10 @@ final class Producto
     /** Resumen de ventas por producto (unidades + última venta), opcionalmente de un solo negocio. */
     private static function ventasSubquery(int $negocioId): array
     {
-        $cond = "ve.estado = 'completada'";
+        // devuelto_en IS NULL: no contar unidades de artículos devueltos
+        // sueltos (mismo criterio que "Ventas por categoría"/"por proveedor"
+        // en Ingresos, ver web/CLAUDE.md).
+        $cond = "ve.estado = 'completada' AND vi.devuelto_en IS NULL";
         $args = [];
         if ($negocioId > 0) {
             $cond .= " AND ve.negocio_id = ?";

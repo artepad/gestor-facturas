@@ -11,6 +11,7 @@ use App\Models\Auditoria;
 use App\Models\Configuracion;
 use App\Models\DispositivoAutorizado;
 use App\Models\Respaldo;
+use App\Models\VentaRevision;
 use PDO;
 
 /**
@@ -272,10 +273,88 @@ final class ConfiguracionController extends BaseController
         }
     }
 
+    /**
+     * Dos pestañas (2026-12-20): "Registro de actividad" (Fase 5 original,
+     * sin cambios de lógica) y "Ventas pendientes de revisión" (gestiona
+     * `ventas_revision` -- ver web/CLAUDE.md "Atribución de ventas offline").
+     * Misma URL de siempre (`configuracion_auditoria.php`), la pestaña activa
+     * es `?tab=pendientes` (cualquier otro valor, o ausente, es "actividad").
+     * Ambas exigen el permiso 'configuracion' (solo admin) de siempre.
+     */
     public function auditoria(array $parametros = []): void
     {
         $usuario = $this->exigirPermiso('configuracion');
         require_once dirname(__DIR__, 2) . '/lib/ui.php';
+        require_once dirname(__DIR__, 2) . '/lib/auditoria.php';
+
+        $tab = Request::get('tab') === 'pendientes' ? 'pendientes' : 'actividad';
+        $pendientesCount = VentaRevision::contarPendientes();
+
+        if ($tab === 'pendientes') {
+            if (Request::metodo() === 'POST') {
+                $this->verificarCsrf('configuracion_auditoria.php?tab=pendientes');
+                if (Request::post('accion') === 'descartar') {
+                    $id = Request::entero('id');
+                    $motivoSel = trim((string)Request::post('motivo_descarte'));
+                    $otro = trim((string)Request::post('motivo_otro'));
+                    $observaciones = trim((string)Request::post('observaciones'));
+                    $motivoFinal = ($motivoSel === 'Otro' && $otro !== '') ? ('Otro: ' . $otro) : $motivoSel;
+
+                    if ($motivoFinal === '') {
+                        \redirigir('configuracion_auditoria.php?tab=pendientes&descartar=' . $id
+                            . '&error=' . urlencode('Indica el motivo del descarte.'));
+                    }
+                    $fila = VentaRevision::porId($id);
+                    $ok = $fila && VentaRevision::descartar($id, (int)$usuario['id'], $motivoFinal, $observaciones);
+                    if ($ok) {
+                        // Nunca modifica ventas/caja/inventario/fiados -- solo
+                        // deja un rastro en Auditoría, igual que cualquier otra
+                        // acción sensible del sistema.
+                        \registrar_auditoria(Database::pdo(), $usuario, 'ventas', 'descartar_venta_revision',
+                            null, 'Descartó la venta pendiente de revisión #' . $id
+                            . ' (uuid ' . ($fila['uuid'] ?? '') . '): ' . $motivoFinal,
+                            null, 'venta_revision', $id, $fila['negocio_id'] ?? null);
+                        \redirigir('configuracion_auditoria.php?tab=pendientes&msg=descartada');
+                    }
+                    \redirigir('configuracion_auditoria.php?tab=pendientes&msg=error');
+                }
+                \redirigir('configuracion_auditoria.php?tab=pendientes');
+            }
+
+            $desde = preg_match('/^\d{4}-\d{2}-\d{2}$/', $_GET['desde'] ?? '') ? $_GET['desde'] : '';
+            $hasta = preg_match('/^\d{4}-\d{2}-\d{2}$/', $_GET['hasta'] ?? '') ? $_GET['hasta'] : '';
+            if ($desde && $hasta && $desde > $hasta) { [$desde, $hasta] = [$hasta, $desde]; }
+            $estadoVr = Request::get('estado_vr');
+
+            $filtrosVr = [
+                'negocio' => Request::entero('negocio_vr'),
+                'estado'  => in_array($estadoVr, ['pendiente', 'descartada'], true) ? $estadoVr : '',
+                'desde'   => $desde,
+                'hasta'   => $hasta,
+            ];
+            $paginaVr = max(1, Request::entero('p', 1));
+            $porPagVr = 20;
+            $totalVr = VentaRevision::contarListado($filtrosVr);
+            $paginasVr = max(1, (int)ceil($totalVr / $porPagVr));
+            $paginaVr = min($paginaVr, $paginasVr);
+            $filasVr = VentaRevision::listado($filtrosVr, $paginaVr, $porPagVr);
+            $negociosVr = VentaRevision::negociosUsados();
+
+            // "Ver detalle"/"Descartar" abren su modal ya pre-cargado si se
+            // llega con ?ver=ID o ?descartar=ID (mismo patrón sin JS que ya
+            // usa proveedores/ficha.php con ?editar_rep=ID).
+            $verId = Request::entero('ver');
+            $detalleVr = $verId ? VentaRevision::porId($verId) : null;
+            $descartarId = Request::entero('descartar');
+            $descartarVr = $descartarId ? VentaRevision::porId($descartarId) : null;
+            $errorDescarte = Request::get('error');
+
+            View::render('configuracion/auditoria', compact(
+                'usuario', 'tab', 'pendientesCount', 'filtrosVr', 'paginaVr', 'porPagVr',
+                'totalVr', 'paginasVr', 'filasVr', 'negociosVr', 'detalleVr', 'descartarVr', 'errorDescarte'
+            ));
+            return;
+        }
 
         $desde = preg_match('/^\d{4}-\d{2}-\d{2}$/', $_GET['desde'] ?? '') ? $_GET['desde'] : '';
         $hasta = preg_match('/^\d{4}-\d{2}-\d{2}$/', $_GET['hasta'] ?? '') ? $_GET['hasta'] : '';
@@ -303,7 +382,8 @@ final class ConfiguracionController extends BaseController
         $negocios = Auditoria::negociosUsados();
 
         View::render('configuracion/auditoria', compact(
-            'usuario', 'filtros', 'pagina', 'porPag', 'total', 'paginas', 'filas', 'modulos', 'autores', 'negocios'
+            'usuario', 'filtros', 'pagina', 'porPag', 'total', 'paginas', 'filas', 'modulos', 'autores', 'negocios',
+            'tab', 'pendientesCount'
         ));
     }
 

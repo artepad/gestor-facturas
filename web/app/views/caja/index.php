@@ -70,7 +70,7 @@ require_once dirname(__DIR__, 3) . '/lib/ui.php';
                     cerrarla todavía (nunca se cierra sola).
                 </p>
             <?php endif; ?>
-            <?php require __DIR__ . '/../../partials/asistencia_marcar.php'; ?>
+            <?php require __DIR__ . '/../partials/asistencia_marcar.php'; ?>
             <div class="modal-confirmar-btns">
                 <?php if ($debeDecidirJornada): ?>
                     <button type="button" class="btn gris" id="btnContinuarTrabajando">Continuar trabajando</button>

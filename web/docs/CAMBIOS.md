@@ -80,3 +80,231 @@ nueva cuando se cierre algo importante es más barato que reconstruirlo después
   pasa de **degradar en silencio** un rol desconocido a `vendedor`, a
   **rechazarlo** con un error claro — cambio de seguridad pedido junto con
   la eliminación del rol, no específico de `trabajador`.
+- **2026-12-17 (mismo día, tercera ronda)** — `mi_asistencia.php` gana un
+  botón **"Registrar asistencia"** que marca entrada/salida reutilizando
+  tal cual el mismo widget/modal que ya usa `caja.php` (cero Modelo/
+  Controlador/esquema tocado) — decisión del dueño de recuperar esa
+  funcionalidad ahí, sin tocar cómo funciona hoy dentro de Caja/POS. De
+  paso se recoloreó el módulo Asistencia de morado a **celeste** (7
+  archivos + 2 clases CSS nuevas, `.modulo-celeste`/`.btn-pastilla-celeste`
+  — sin tocar las clases moradas compartidas con Fiados/Usuarios).
+  Verificado con `curl` concurrente que dos marcaciones casi simultáneas
+  nunca duplican una jornada (protección ya existente a nivel de BD/
+  Modelo, no una pieza nueva), y en el navegador que los filtros de la URL
+  sobreviven a la recarga automática tras marcar. Detalle completo en
+  `web/CLAUDE.md` → «Módulo Asistencia» → "Marcar asistencia también desde
+  'Mi asistencia'".
+- **2026-12-17 (mismo día, cuarta ronda)** — Menú lateral de vendedora:
+  "Herramientas" pasa al final (después de "Asistencia") y aparece un
+  indicador verde/gris junto al nombre, al pie del menú, con el estado
+  real de la jornada laboral — solo para la cuenta vendedora, el menú de
+  administrador no cambió. Reusa el mismo componente visual del punto y
+  las mismas dos consultas que ya usaba `caja.php` para este dato; se
+  actualiza solo con la recarga automática que ya dispara marcar desde el
+  POS o desde "Mi asistencia" — sin agregar ningún sondeo periódico nuevo.
+  Compatible con el menú plegado (punto sobre el avatar) y con móvil.
+  Detalle en `web/CLAUDE.md` → «Módulo Asistencia» → "Menú lateral de
+  vendedora: reordenado + indicador de asistencia".
+- **2026-12-17 (mismo día, quinta ronda)** — Unificación visual del módulo
+  Productos: `proveedores/index.php` (el directorio) ganó el encabezado
+  estándar que le faltaba (ícono + línea de color — antes usaba un patrón
+  viejo sin ninguno de los dos), igual que otras 4 pantallas del Catálogo
+  con el mismo problema (`productos/panel.php`, `unificar.php`,
+  `importar_revision.php`, `unificar_revision.php`). Además, **todo el
+  módulo (Catálogo, Proveedores, Inventario, Solicitar) pasó de turquesa a
+  verde** — el mismo verde que ya identifica a Ventas/Caja —, cambiando
+  solo las vistas de esos 4 apartados, nunca la clase de color compartida
+  (Compras/Promociones/Migración de Departamentos/Etiquetas la siguen
+  usando, sin cambios). Cero cambios de permisos, rutas o base de datos.
+  Detalle completo en `web/CLAUDE.md` → «Unificación visual del módulo
+  Productos + recoloreo a verde».
+- **2026-12-17 (mismo día, sexta ronda)** — Menú Administración: "Asistencia"
+  se movió justo encima de "Configuración" (orden final: Negocios,
+  Usuarios, Avisos, Asistencia, Configuración). Cambio de orden puro en
+  `lib/ui.php`, sin tocar íconos/submenús/permisos; solo afecta al menú de
+  `admin` — el de vendedor no se tocó. Detalle en `web/CLAUDE.md` →
+  «Menú Administración: "Asistencia" reordenado».
+- **2026-12-17 (mismo día, séptima ronda)** — Rediseño del Home de
+  administrador al mismo nivel visual que el Home de vendedor: saludo
+  dinámico, filtros de negocio/período, 4 tarjetas con fondo degradado
+  (Balance cambia de color si el balance es negativo), 2 gráficos
+  (evolución de ventas y resumen financiero, reusando `grafico_ventas.js`
+  tal cual — cero librerías nuevas), "Estado por negocio" con tickets/
+  ticket promedio/mini-gráfica, una sección nueva "Personal y asistencia"
+  (todas las vendedoras activas, con jornada abierta o no) y "Requiere
+  atención" con 2 fuentes más (reusando contadores que ya existían).
+  `homeVendedor()` **no se tocó en absoluto** — confirmado en el navegador
+  que el Home de vendedor sigue exactamente igual. Cero cambios de esquema.
+  Detalle completo en `web/CLAUDE.md` → «Rediseño del Home de administrador».
+- **2026-12-17 (mismo día, octava ronda)** — Segunda revisión visual del
+  Home de administrador: las 4 tarjetas KPI pasan de degradado a fondo
+  plano claro con texto oscuro y sin subrayado (clases `.kpi-*` **propias**,
+  separadas de `.act-*` para no tocar el Home de vendedor); filtros
+  generales agrupados en una sola barra compacta con un control segmentado
+  nuevo para Hoy/Semana/Mes/Año; Resumen financiero suma Balance (4
+  indicadores) y oculta la barra cuando el valor es $0; la mini-gráfica de
+  tendencia de cada negocio se reemplaza por un único gráfico de barras
+  agrupadas que compara Ventas/Compras/Gastos/Balance de todos los
+  negocios (`Home::ventasPorDiaYNegocio()`, que quedó sin uso, se eliminó).
+  Personal y asistencia/Requiere atención/Herramientas sin cambios. Home
+  de vendedor confirmado otra vez sin ningún cambio. Detalle completo en
+  `web/CLAUDE.md` → «Home de administrador — segunda revisión visual».
+- **2026-12-17 (mismo día, novena ronda)** — Tercera revisión (simplificación)
+  del Home de administrador: se eliminó el filtro de negocio y los botones
+  Hoy/Semana/Mes/Año, reemplazados por un único selector de año (actual ±1)
+  discreto arriba a la derecha; las tarjetas principales volvieron al
+  diseño con degradado de siempre (`.act-card`, el mismo que usa "Mi
+  actividad" del vendedor, con `.act-rojo` re-agregado para Gastos); se
+  eliminó por completo "Comparativa entre negocios" (función, markup y
+  CSS). De paso se corrigió un bug real encontrado en el camino: un
+  comentario CSS con un `*/` literal en medio del texto rompía el parseo
+  de la regla `.act-rojo` que seguía (Gastos/Balance se veían sin color).
+  Evolución de ventas/Resumen financiero/Estado por negocio/Personal y
+  asistencia/Requiere atención/Herramientas sin cambios. Home de vendedor
+  confirmado otra vez sin ningún cambio. Detalle completo en
+  `web/CLAUDE.md` → «Home de administrador — tercera revisión, simplificación».
+- **2026-12-19** — Rediseño de `pos.php` para Caja Express en celular,
+  orientación vertical: encabezado reducido a "Minimark" + Opciones, campo
+  de código con ícono interno y un botón de escanear con cámara (solo
+  visual, sin funcionalidad todavía), botón "Agregar producto" con ícono
+  "+" sin la palabra "Enter", atajos rápidos reducidos a 3 pastillas sin
+  prefijo de tecla (el resto queda accesible desde "Opciones"), tabla del
+  carrito con encabezados cortos y columnas Producto/Precio/Cant./Subtotal,
+  pie de página sin desbordes incluso con montos de 7+ cifras. Todo
+  acotado a `body[data-caja="express"]` + `@media (orientation: portrait)`,
+  así que Caja Principal/Secundaria, escritorio/tablet y celular en
+  horizontal quedan exactamente iguales que antes. Se corrigió en el camino
+  un conflicto de especificidad CSS con el tema Alta visibilidad. Detalle
+  completo en `web/CLAUDE.md` → «Rediseño de `pos.php` para Caja Express en
+  celular, orientación vertical».
+- **2026-12-19** — Ajustes visuales de Caja Express en celular, segunda
+  ronda: íconos de color en los 3 atajos rápidos (caja/lupa azules,
+  papelera roja) con textos acortados ("Prod. común"/"Borrar"), pie de
+  cobro reequilibrado (~24/32/40% carrito/Cobrar/Total, medido con
+  `scrollWidth`/`clientWidth` para que un monto de 7 cifras no se corte a
+  320px) y barra de estado inferior a una sola fila ("Listo para vender" a
+  la izquierda, solo el punto de conexión a la derecha, el aviso de
+  catálogo oculto salvo error real de sincronización). Mismo alcance exacto
+  que la ronda anterior, sin tocar Caja Principal/Secundaria ni escritorio/
+  tablet/horizontal. Detalle completo en `web/CLAUDE.md` → «Ajustes
+  visuales de Caja Express en celular, segunda ronda».
+- **2026-12-19** — Botón "Cobrar" de Caja Express en celular más grande
+  (32%→35% de ancho, +5% de alto), manteniendo la garantía de que un monto
+  de 7 cifras no se corte a 320px de ancho (medido en el navegador, no se
+  llegó al 45% pedido por esa razón). Detalle en `web/CLAUDE.md` → «Tercer
+  ajuste — botón Cobrar más grande».
+- **2026-12-19** — Primera versión funcional completa (Etapas 1-6) del
+  escáner de código de barras por cámara en Caja Express celular:
+  reutiliza el escáner híbrido BarcodeDetector/ZXing que ya existía en
+  "Consultar Catálogo", con anti-duplicados propio (2 lecturas para
+  confirmar, bloqueo por tiempo real de ausencia ≥850ms), integración
+  real con el carrito vía `agregarPorCodigo()` (adaptada mínimamente para
+  devolver el resultado real y poder cancelarse), sonido/vibración de
+  confirmación y `zxing.min.js` cacheado por el Service Worker. Probado
+  por el dueño con celular real contra `app.minimark.cl` (ventas de
+  prueba reales, reconocimiento funcionando). Detalle en `web/CLAUDE.md`
+  → «Escáner de código de barras por cámara en Caja Express celular».
+- **2026-12-19** — Dos ajustes al escáner tras la primera prueba con
+  celular real: reparto de pantalla cámara/tabla pasó de un alto fijo en
+  `dvh` (que casi tapaba la tabla de productos) a proporción 40:45 por
+  `flex-grow` sobre el espacio realmente disponible, sin tocar el pie de
+  cobro; y el pitido de "producto no encontrado" (que no se escuchaba)
+  pasó a reusar un único `AudioContext` creado dentro del clic de abrir
+  cámara (antes se creaba uno nuevo fuera de ese gesto y el navegador lo
+  dejaba "suspendido"), con dos pitidos cortos en vez de uno largo.
+  Detalle en `web/CLAUDE.md` → «Escáner de código de barras por cámara en
+  Caja Express celular».
+- **2026-12-19** — El campo de código de Caja Express celular ya no abre
+  el teclado virtual solo por tener el foco automático (`inputmode="none"`
+  dinámico en vez de `autofocus` nativo, sin usar `readonly`/`disabled`
+  para no romper el lector físico): se oculta en todo foco "automático"
+  (abrir la caja, cerrar un modal, terminar una venta, cerrar el escáner
+  de cámara) y se muestra solo cuando la vendedora toca el campo con el
+  dedo. Sin cambios en escritorio ni en Caja Principal/Secundaria. Detalle
+  en `web/CLAUDE.md` → «Teclado virtual no deseado al abrir Caja Express».
+- **2026-12-19** — Tocar una fila del carrito en Caja Express celular
+  vertical abre una ventana emergente para modificar la cantidad (botones
+  −/+, número editable a mano para cantidades decimales, subtotal en vivo,
+  Confirmar/Cancelar) sin afectar el carrito hasta confirmar. Pausa el
+  reconocimiento de la cámara mientras está abierta. Escritorio y Caja
+  Principal/Secundaria no cambiaron (tocar una fila solo la selecciona,
+  igual que siempre). Detalle en `web/CLAUDE.md` → «Modificar cantidad por
+  ventana emergente, Caja Express celular vertical».
+- **2026-12-19** — Corregidos los botones "Prod. común"/"Buscar"/"Borrar"
+  de Caja Express celular en tema oscuro: tenían fondo blanco y texto casi
+  invisible porque una regla de `estilo.css` (pensada para Clásico/Alta
+  visibilidad) le ganaba en especificidad a la de oscuro. Nueva regla en
+  `pos-temas.css` con más especificidad (junta `data-tema="oscuro"` +
+  `data-caja="express"`), sin tocar la regla original: fondo gris oscuro,
+  texto blanco, íconos azul/rojo claros del propio tema oscuro. Clásico y
+  Alta visibilidad sin cambios. Detalle en `web/CLAUDE.md` → «Botones de
+  acciones rápidas ilegibles en tema oscuro, Caja Express celular».
+- **2026-12-20** — Proveedor principal por producto (estrella en Nuevo/
+  Editar producto) y dos tablas nuevas/renombradas en el detalle de un
+  corte: "Ventas por categoría" (antes "por departamento", y ya no cuenta
+  artículos devueltos) y "Ventas por proveedor" (nueva), ambas con el
+  mismo criterio de historial congelado al momento de la venta. Migración
+  idempotente: `producto_proveedor.principal`, `venta_items.proveedor` y
+  la tabla `corte_proveedores` (56 tablas en total). Detalle en
+  `web/CLAUDE.md` → «Ventas por categoría y por proveedor».
+- **2026-12-20** — Auditoría de código muerto previa al ZIP definitivo (sin
+  tocar base de datos ni diseño visual): 9 funciones/métodos sin ninguna
+  referencia confirmada tras revisar dependencias directas/indirectas
+  (`.saldo-card`, `Producto::buscarParaEditar()`/`historialCargas()`,
+  `AsistenciaCierre::algunoCerrado()`/`porId()`/`detalle()`,
+  `Promocion::texto()`, `Reposicion::estadoYVersion()`/`filasPorIds()`,
+  `Trabajador::jornadaVigente()`, y el par `reemplazar_catalogo()`/
+  `Producto::reemplazarCatalogo()` — ya documentados como "sin uso desde
+  2026-12-02, por si algo lo necesitaba"; nadie lo necesitó). ~175 líneas
+  menos, 0 referencias rotas (`php -l` + `scripts/smoke.php` 76/76).
+  Respaldo completo previo en `_respaldos_web/` (fuera de `web/`).
+- **2026-12-20** — Unificadas las dos carpetas de parciales (inconsistencia
+  conocida desde la auditoría de 2026-12-17): `app/partials/asistencia_marcar.php`
+  se movió a `app/views/partials/` (donde ya estaba `contador_caja.php`),
+  con sus 2 `require` y 4 menciones en comentarios/documentación
+  actualizados. `scripts/smoke.php` 76/76 (incluye `caja.php` y
+  `mi_asistencia.php`, las dos pantallas que lo incluyen).
+- **2026-12-20** — Revisión de seguridad/rendimiento previa a producción
+  (Etapa 4): identificador único de instalación (`configuracion.instalacion_id`)
+  para que un dispositivo que probó contra otra base de datos nunca mezcle
+  ni reasigne en silencio una venta offline a esta instalación; atribución
+  de ventas pendientes validada en el servidor (negocio/usuario/caja/fecha
+  originales, nunca los de quien sincroniza) con una tabla nueva
+  `ventas_revision` para los casos dudosos (nunca se pierde el dato);
+  `registrar_venta()` ahora bloquea con `FOR UPDATE` la caja antes de
+  insertar (antes solo lo hacía el cierre); `firma_catalogo()` ahora
+  también detecta cambios de proveedor; `migrar.php` exige confirmación +
+  POST + CSRF (antes un simple GET con sesión de admin lo ejecutaba). De
+  paso, un bug real encontrado y corregido: el aviso de "ventas sin subir"
+  antes de ir a Caja/Salir llevaba años sin dispararse nunca (apuntaba a
+  una clase que ningún botón real tiene). Documentado en
+  `docs/DESPLIEGUE.md` el checklist de respaldo de las 4 cosas que hace
+  falta poder recuperar (BD, facturas en PDF, fotos de precios FV y
+  `config.php` — las dos últimas todavía sin mecanismo automático). 57
+  tablas en total. Detalle en `web/CLAUDE.md` → «Revisión de seguridad/
+  rendimiento previa a producción (Etapa 4, 2026-12-20)».
+- **2026-12-20** — Gestión de "Ventas pendientes de revisión" dentro de
+  Auditoría (nueva pestaña, solo admin): listar/filtrar las incidencias de
+  `ventas_revision`, ver el detalle original (nunca recalculado) y
+  descartarlas con motivo obligatorio + auditoría — todavía sin
+  regularización automática (queda para una etapa posterior, a propósito).
+  Contador rojo en el menú junto a "Configuración", sin sondeos periódicos.
+  Columnas nuevas `estado`/`motivo_descarte`/`observaciones` en
+  `ventas_revision` (migración idempotente). De paso, corregido el mensaje
+  de confirmación de `migrar.php` (ya no dice que nunca altera datos; ahora
+  recomienda respaldar antes). Cierra, por ahora, el desarrollo de
+  funcionalidades nuevas — lo que sigue es preparar el sistema para su
+  instalación definitiva en producción. Detalle en `web/CLAUDE.md` →
+  «Gestión de ventas pendientes de revisión (2026-12-20)».
+- **2026-12-21** — Instalador web (`instalar.php`), asistente de 5 pasos
+  estilo WordPress para distribuir el sistema como ZIP reutilizable:
+  requisitos, base de datos (con botón de prueba), negocio(s)/sucursales,
+  administrador único y finalización (genera `config.php`, siembra
+  `instalacion_id`, bloquea el instalador de forma permanente). Protegido
+  con clave privada de instalación (fuera del directorio público, con
+  límite de intentos) y diseñado para reconocer y reanudar sin duplicar una
+  instalación propia interrumpida, sin depender solo de transacciones ni de
+  `IF NOT EXISTS` (incluye el arreglo de los `ALTER TABLE ... ADD CONSTRAINT`
+  no idempotentes de `lib/esquema.sql`). Probado contra bases de datos
+  descartables, sin tocar `minimark_local` ni producción. Detalle en
+  `web/CLAUDE.md` → «Instalador web (`instalar.php`, 2026-12-21)».

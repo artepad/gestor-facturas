@@ -7,6 +7,7 @@ use App\Core\Request;
 use App\Core\Session;
 use App\Models\Aviso;
 use App\Models\CajaSesion;
+use App\Models\Configuracion;
 use App\Models\Gasto;
 use App\Models\Promocion;
 use App\Models\Usuario;
@@ -66,12 +67,14 @@ final class PosApiController
             if ($accion === 'catalogo') {
                 $firma = Venta::firmaCatalogo();
                 if (($_GET['firma'] ?? '') === $firma) {
-                    \responder_json(['ok' => true, 'sin_cambios' => true, 'firma' => $firma]);
+                    \responder_json(['ok' => true, 'sin_cambios' => true, 'firma' => $firma,
+                                      'instalacion_id' => Configuracion::instalacionId()]);
                 }
                 \responder_json([
                     'ok' => true,
                     'sin_cambios' => false,
                     'firma' => $firma,
+                    'instalacion_id' => Configuracion::instalacionId(),
                     'productos' => Venta::catalogoParaPos(),
                     'promos' => Promocion::vigentes($negocioId),
                 ]);
@@ -91,6 +94,7 @@ final class PosApiController
                     'precio_unitario' => (float)$p['precio_venta'],
                     'costo_unitario'  => $p['precio_costo'] !== null ? (float)$p['precio_costo'] : null,
                     'departamento'    => $p['departamento'],
+                    'proveedor'       => $p['proveedor'],
                     'afecto_iva'      => (int)$p['afecto_iva'],
                 ], $filas);
                 \responder_json([
@@ -280,7 +284,87 @@ final class PosApiController
                 $clienteId = isset($datos['cliente_id']) && $datos['cliente_id']
                            ? (int)$datos['cliente_id'] : null;
 
-                $r = Venta::registrar($usuario, $sesion, $uuid, $items, $pagos, $pagoCon, 'online', '', $clienteId);
+                // ---------- Atribución de ventas offline (ver web/CLAUDE.md
+                // "Atribución de ventas offline"): una venta encolada sin
+                // conexión puede llegar a sincronizar mucho después, desde
+                // OTRO dispositivo/sesión (ej. una vendedora vendió sin
+                // señal, cerró sesión, y otra persona abrió su propia caja en
+                // el mismo celular antes de que esa venta lograra subir). El
+                // navegador manda quién/dónde fue la venta REALMENTE
+                // (instalacion_id/usuario_id/caja_sesion_id/creado_en, además
+                // del uuid de siempre) -- nunca se reasigna en silencio a
+                // quien esté sincronizando ahora. Campos opcionales: un
+                // navegador viejo que no los mande sigue funcionando igual
+                // que antes (camino normal, sesión actual). ----------
+                $instalacionIdServidor = Configuracion::instalacionId();
+                $instalacionIdPayload  = trim((string)($datos['instalacion_id'] ?? ''));
+                $usuarioIdPayload      = (int)($datos['usuario_id'] ?? 0);
+                $cajaSesionIdPayload   = (int)($datos['caja_sesion_id'] ?? 0);
+                $creadoEnPayload       = trim((string)($datos['creado_en'] ?? '')) ?: null;
+
+                $pareceSesionActual =
+                    ($instalacionIdPayload === '' || $instalacionIdPayload === $instalacionIdServidor)
+                    && ($usuarioIdPayload === 0 || $usuarioIdPayload === (int)$usuario['id'])
+                    && ($cajaSesionIdPayload === 0 || $cajaSesionIdPayload === (int)$sesion['id']);
+
+                $sesionReg = $sesion;
+                $usuarioReg = $usuario;
+                $origenReg = 'online';
+                $motivoRevision = null;
+
+                if (!$pareceSesionActual) {
+                    $origenReg = 'offline';
+                    if ($instalacionIdPayload !== '' && $instalacionIdPayload !== $instalacionIdServidor) {
+                        $motivoRevision = 'Instalación distinta a esta (el dispositivo tenía datos de otra base de datos/instalación).';
+                    } elseif ($instalacionIdPayload === '') {
+                        $motivoRevision = 'Venta sin identificador de instalación (quedó en cola antes de este control).';
+                    } elseif (!$cajaSesionIdPayload) {
+                        $motivoRevision = 'Faltan los datos de la caja/usuario original de la venta.';
+                    } else {
+                        $sesionOriginal = CajaSesion::porId($cajaSesionIdPayload);
+                        if (!$sesionOriginal) {
+                            $motivoRevision = 'La sesión de caja original ya no existe.';
+                        } elseif (($sesionOriginal['estado'] ?? '') !== 'abierta') {
+                            $motivoRevision = 'La caja original ya está cerrada; su corte ya pudo haberse generado.';
+                        } else {
+                            $usuarioOriginal = $usuarioIdPayload ? Usuario::porId($usuarioIdPayload) : null;
+                            if (!$usuarioOriginal) {
+                                $motivoRevision = 'El usuario original de la venta ya no existe.';
+                            } elseif ((int)$sesionOriginal['usuario_apertura'] !== $usuarioIdPayload) {
+                                $motivoRevision = 'La caja original no pertenece a ese usuario.';
+                            } elseif (!\puede_ver_negocio($usuarioOriginal, (int)$sesionOriginal['negocio_id'])) {
+                                $motivoRevision = 'El usuario original ya no tiene acceso a ese negocio.';
+                            } else {
+                                // Todo coherente y la caja original SIGUE abierta:
+                                // se registra con la identidad ORIGINAL (nunca con
+                                // la de quien está sincronizando ahora).
+                                $sesionReg = $sesionOriginal;
+                                $usuarioReg = $usuarioOriginal;
+                                $motivoRevision = null;
+                            }
+                        }
+                    }
+                }
+
+                if ($motivoRevision !== null) {
+                    // Nunca se pierde ni se reasigna en silencio: queda guardada
+                    // completa para que un administrador la revise (Auditoría).
+                    Venta::registrarParaRevision([
+                        'uuid' => $uuid, 'negocio_id' => $negocioId,
+                        'usuario_id' => $usuarioIdPayload ?: null,
+                        'caja_sesion_id' => $cajaSesionIdPayload ?: null,
+                        'instalacion_id' => $instalacionIdPayload ?: null,
+                        'motivo' => $motivoRevision,
+                        'payload' => json_encode($datos, JSON_UNESCAPED_UNICODE),
+                    ]);
+                    \registrar_auditoria(\App\Core\Database::pdo(), $usuario, 'ventas', 'venta_pendiente_revision',
+                        null, 'Venta ' . $uuid . ' quedó pendiente de revisión: ' . $motivoRevision,
+                        null, 'venta_revision', null, $negocioId);
+                    \responder_json(['ok' => true, 'revision' => true, 'motivo' => $motivoRevision]);
+                }
+
+                $r = Venta::registrar($usuarioReg, $sesionReg, $uuid, $items, $pagos, $pagoCon, $origenReg,
+                    '', $clienteId, $creadoEnPayload);
                 $v = $r['venta'];
                 if (!$r['duplicada']) {
                     $desc = [];

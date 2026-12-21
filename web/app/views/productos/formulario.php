@@ -26,7 +26,7 @@ function clase_campo(array $errores, string $campo): string
 
     <div class="contenido">
         <div class="form-pagina form-pagina-ancha">
-            <div class="cab-modulo modulo-turquesa">
+            <div class="cab-modulo modulo-verde">
                 <div class="cab-modulo-tit">
                     <span class="modulo-badge"><?= icono('codigo-barras') ?></span>
                     <h2><?= h($titulo) ?></h2>
@@ -75,16 +75,29 @@ function clase_campo(array $errores, string $campo): string
                     </div>
                 </div>
 
+                <?php
+                $principalInicial = 0;
+                foreach ($proveedoresProducto as $pv) {
+                    if (!empty($pv['principal'])) { $principalInicial = (int)$pv['id']; break; }
+                }
+                ?>
                 <div class="campo campo-proveedores">
                     <label>Proveedores</label>
+                    <p class="campo-ayuda">La estrella marca el <strong>proveedor principal</strong>
+                        (el que se usa para "Ventas por proveedor" en Ingresos). Con uno solo, queda
+                        principal solo; si quitas el principal, el siguiente pasa a serlo.</p>
                     <div class="lista-chips" id="listaChipsProveedor">
                         <?php foreach ($proveedoresProducto as $pv): ?>
-                            <span class="chip-proveedor" data-id="<?= (int)$pv['id'] ?>">
+                            <span class="chip-proveedor<?= !empty($pv['principal']) ? ' chip-proveedor-principal' : '' ?>" data-id="<?= (int)$pv['id'] ?>">
+                                <button type="button" class="chip-proveedor-estrella-btn" aria-label="Marcar como proveedor principal">
+                                    <?= icono('estrella', 'chip-proveedor-estrella' . (!empty($pv['principal']) ? ' activa' : '')) ?>
+                                </button>
                                 <?= h($pv['nombre']) ?>
                                 <button type="button" class="chip-proveedor-quitar" aria-label="Quitar">&times;</button>
                             </span>
                         <?php endforeach; ?>
                     </div>
+                    <input type="hidden" name="proveedor_principal" id="inputPrincipal" value="<?= $principalInicial ?: '' ?>">
                     <div class="combo-proveedor" id="comboProveedor">
                         <input type="text" id="inputProveedor" autocomplete="off"
                                placeholder="Buscar un proveedor para agregarlo...">
@@ -288,12 +301,15 @@ function clase_campo(array $errores, string $campo): string
       (function () {
         var listaChips = document.getElementById('listaChipsProveedor');
         var hiddenWrap = document.getElementById('proveedoresHiddenInputs');
+        var inputPrincipal = document.getElementById('inputPrincipal');
         var caja = document.getElementById('comboProveedor');
         var input = document.getElementById('inputProveedor');
         var lista = document.getElementById('listaComboProveedor');
         if (!listaChips || !hiddenWrap || !caja || !input || !lista) return;
         var avisoVacio = lista.querySelector('.combo-proveedor-vacio');
         var timer = null;
+        var SVG_ESTRELLA = <?= json_encode(icono('estrella', 'chip-proveedor-estrella')) ?>;
+        var principalId = inputPrincipal ? (parseInt(inputPrincipal.value, 10) || 0) : 0;
 
         function idsActuales() {
           return Array.prototype.map.call(listaChips.querySelectorAll('.chip-proveedor'), function (el) {
@@ -312,16 +328,49 @@ function clase_campo(array $errores, string $campo): string
           });
         }
 
+        // Estrella de "proveedor principal": un solo producto a lo sumo (ver
+        // Compra::fijarProveedorPrincipal(), que revalida esto igual al
+        // guardar -- esto es solo la vista previa en el navegador).
+        function marcarPrincipal(id) {
+          principalId = id || 0;
+          if (inputPrincipal) inputPrincipal.value = principalId || '';
+          Array.prototype.forEach.call(listaChips.querySelectorAll('.chip-proveedor'), function (span) {
+            var esPrincipal = parseInt(span.dataset.id, 10) === principalId;
+            span.classList.toggle('chip-proveedor-principal', esPrincipal);
+            var estrella = span.querySelector('.chip-proveedor-estrella');
+            if (estrella) estrella.classList.toggle('activa', esPrincipal);
+          });
+        }
+
+        function wireEstrella(span) {
+          var btn = span.querySelector('.chip-proveedor-estrella-btn');
+          if (btn) btn.addEventListener('click', function () { marcarPrincipal(parseInt(span.dataset.id, 10)); });
+        }
+
         function quitarChip(span) {
+          var eraPrincipal = parseInt(span.dataset.id, 10) === principalId;
           span.remove();
           regenerarHidden();
+          // Si se quitó el principal, el siguiente disponible pasa a serlo
+          // (mismo criterio que aplica de verdad fijarProveedorPrincipal()).
+          if (eraPrincipal) {
+            var restantes = idsActuales();
+            marcarPrincipal(restantes.length ? restantes[0] : 0);
+          }
         }
 
         function agregarChip(id, nombre) {
           if (idsActuales().indexOf(id) !== -1) return;
+          var eraVacio = idsActuales().length === 0;
           var span = document.createElement('span');
           span.className = 'chip-proveedor';
           span.dataset.id = id;
+          var estrellaBtn = document.createElement('button');
+          estrellaBtn.type = 'button';
+          estrellaBtn.className = 'chip-proveedor-estrella-btn';
+          estrellaBtn.setAttribute('aria-label', 'Marcar como proveedor principal');
+          estrellaBtn.innerHTML = SVG_ESTRELLA;
+          span.appendChild(estrellaBtn);
           span.appendChild(document.createTextNode(nombre + ' '));
           var btn = document.createElement('button');
           btn.type = 'button';
@@ -331,12 +380,16 @@ function clase_campo(array $errores, string $campo): string
           btn.addEventListener('click', function () { quitarChip(span); });
           span.appendChild(btn);
           listaChips.appendChild(span);
+          wireEstrella(span);
           regenerarHidden();
+          // Único proveedor: queda principal automáticamente.
+          if (eraVacio) marcarPrincipal(id);
         }
 
         listaChips.querySelectorAll('.chip-proveedor-quitar').forEach(function (btn) {
           btn.addEventListener('click', function () { quitarChip(btn.closest('.chip-proveedor')); });
         });
+        listaChips.querySelectorAll('.chip-proveedor').forEach(wireEstrella);
         regenerarHidden();
 
         function cerrar() { lista.hidden = true; }

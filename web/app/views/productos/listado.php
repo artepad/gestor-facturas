@@ -65,7 +65,7 @@ $fmtDepto = function (?string $d): string {
 <?php cabecera_dashboard($usuario, 'productos', 'Productos'); ?>
 
     <div class="contenido">
-        <div class="cab-modulo modulo-turquesa">
+        <div class="cab-modulo modulo-verde">
             <div class="cab-modulo-tit">
                 <span class="modulo-badge"><?= icono('productos') ?></span>
                 <h2>Productos</h2>
@@ -88,7 +88,7 @@ $fmtDepto = function (?string $d): string {
                 <!-- "Unificar catálogos" (herramienta_unificar_productos.php) sigue activa y accesible por su
                      URL directa: se saca del menú visible a pedido del dueño porque no es de uso habitual,
                      pero no se toca ni su ruta ni su funcionalidad. -->
-                <a class="btn-pastilla btn-pastilla-turquesa" href="producto_form.php">
+                <a class="btn-pastilla btn-pastilla-verde" href="producto_form.php">
                     <?= icono('productos') ?> Nuevo producto
                 </a>
             </div>

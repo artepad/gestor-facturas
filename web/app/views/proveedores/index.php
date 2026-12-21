@@ -15,8 +15,11 @@ $filtrosActivos = $q !== '' || $estado !== '';
 ?>
 <?php cabecera_dashboard($usuario, 'proveedores', 'Proveedores'); ?>
     <div class="contenido">
-        <div class="cab-acciones">
-            <h2>Proveedores</h2>
+        <div class="cab-modulo modulo-verde">
+            <div class="cab-modulo-tit">
+                <span class="modulo-badge"><?= icono('proveedores') ?></span>
+                <h2>Proveedores</h2>
+            </div>
         </div>
 
         <?php if ($error): ?><div class="error"><?= e($error) ?></div><?php endif; ?>

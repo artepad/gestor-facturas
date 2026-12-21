@@ -13,9 +13,6 @@ declare(strict_types=1);
  */
 
 define('RAIZ_APP', __DIR__);
-if (!defined('RUTA_PUBLICA')) {
-    define('RUTA_PUBLICA', dirname(__DIR__) . '/public');   // scripts de consola
-}
 
 spl_autoload_register(function (string $clase): void {
     // "App\Core\Database" -> RAIZ_APP/../Core/Database.php (App\ == app/)

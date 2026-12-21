@@ -30,3 +30,15 @@ web/uploads/precios_fv/*
 
 # Respaldos de la base de datos local tomados antes de pruebas/migraciones
 _respaldos_sesion/
+_respaldos_web/
+
+# Instalador web (instalar.php): clave privada + estado, nunca a git.
+# En producción viven un nivel arriba de web/ (fuera del repo); en pruebas
+# locales, como web/ cuelga directo de la raíz del repo, caen aquí mismo.
+/instalador-*.clave
+/instalador-*.estado.json
+/instalador-*.completado
+/instalador-*.lock
+web/_privado/*
+!web/_privado/.htaccess
+!web/_privado/.gitkeep

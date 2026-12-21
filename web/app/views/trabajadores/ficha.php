@@ -38,7 +38,7 @@ $estadoDiaLabel = [
 <?php cabecera_dashboard($usuario, 'trabajadores', $trabajador['usuario_nombre']); ?>
 
     <div class="contenido">
-        <div class="cab-modulo modulo-morado">
+        <div class="cab-modulo modulo-celeste">
             <div class="cab-modulo-tit">
                 <span class="modulo-badge"><?= icono('reloj') ?></span>
                 <h2><?= e($trabajador['usuario_nombre']) ?></h2>

@@ -111,7 +111,7 @@ $mostrarScript = !in_array($solicitud['estado'], ['borrador', 'cancelada'], true
 <?php endif; ?>
 
     <div class="contenido">
-        <div class="cab-modulo modulo-turquesa">
+        <div class="cab-modulo modulo-verde">
             <div class="cab-modulo-tit">
                 <span class="modulo-badge"><?= icono('reposicion') ?></span>
                 <h2>Solicitud #<?= (int)$solicitud['id'] ?></h2>

@@ -43,6 +43,7 @@ function icono(string $nombre, string $extra = ''): string
         'oferta'    => '<path d="M19 5L5 19"/><circle cx="6.5" cy="6.5" r="2.5"/><circle cx="17.5" cy="17.5" r="2.5"/>',
         'inventario'=> '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18"/><path d="M3 15h18"/><path d="M9 3v18"/>',
         'productos' => '<path d="M21 16V8a2 2 0 0 0-1-1.7l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.7l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><path d="M3.3 7l8.7 5 8.7-5"/><path d="M12 22V12"/>',
+        'estrella'  => '<path d="M12 2.5l2.9 6 6.6.8-4.8 4.6 1.2 6.6L12 17.3 6.1 20.5l1.2-6.6-4.8-4.6 6.6-.8z"/>',
         'lupa'      => '<circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/>',
         'codigo-barras' => '<path d="M3 5v14M6 5v14M9.5 5v14M13 5v14M16 5v14M18 5v14M21 5v14"/>',
         'ventas'    => '<circle cx="9" cy="20" r="1.6" fill="currentColor" stroke="none"/><circle cx="18" cy="20" r="1.6" fill="currentColor" stroke="none"/><path d="M2 3h3l2.7 12.4a1.5 1.5 0 0 0 1.5 1.1h8.4a1.5 1.5 0 0 0 1.5-1.2L21 8H6"/>',
@@ -94,6 +95,11 @@ function icono(string $nombre, string $extra = ''): string
             . '<path d="M17 5h3a2 2 0 0 1-2 4h-1"/><path d="M7 5H4a2 2 0 0 0 2 4h1"/>',
         // Meta mensual del Home de vendedoras (Fase 4, ver web/CLAUDE.md): blanco de tiro.
         'meta' => '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5.5"/><circle cx="12" cy="12" r="2"/>',
+        // Botón de escanear con cámara en Caja Express/celular (2026-12-19): cámara
+        // clásica. Por ahora es solo visual (ver web/CLAUDE.md, rediseño POS celular).
+        'camara' => '<path d="M4 8h3l1.5-2h7L17 8h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13.5" r="3.5"/>',
+        // Signo "+": botón "Agregar producto" de Caja Express en celular (2026-12-19).
+        'agregar' => '<path d="M12 5v14M5 12h14"/>',
     ];
     $d = $svg[$nombre] ?? '';
     $clase = 'ic' . ($extra !== '' ? ' ' . $extra : '');
@@ -206,6 +212,31 @@ function cabecera_dashboard(array $usuario, string $activo = 'facturas', string 
     $adminAbierto = in_array($activo, array_merge(['negocios', 'usuarios', 'avisos', 'configuracion'], $asistenciaIds), true);
     $asistenciaAbierto = in_array($activo, $asistenciaIds, true);
     $productosAbierto = in_array($activo, ['productos', 'proveedores', 'compras', 'inventario', 'reposicion'], true);
+
+    // Menú de vendedora (2026-12-17): mismo criterio que ya usaba el ítem
+    // "Asistencia" independiente de más abajo -- es, en la práctica, la
+    // única combinación de permisos que da hoy (admin tiene 'asistencia',
+    // representante no tiene 'mi_asistencia' y además usa su propio layout
+    // aparte, portal_proveedor/index.php, que ni pasa por acá). Reordena
+    // "Herramientas" al final (después de "Asistencia") SOLO para esta
+    // condición -- el menú de administrador no se toca. Ver web/CLAUDE.md.
+    $menuVendedor = puede($usuario, 'mi_asistencia') && !puede($usuario, 'asistencia');
+
+    // Indicador de asistencia en el pie del menú (solo para $menuVendedor):
+    // mismas dos consultas puntuales que ya hace CajaController::index()
+    // para el mismo dato (Trabajador::porUsuarioId()+jornadaAbiertaDe()) --
+    // nunca se calculan para admin/representante. Se actualiza solo en la
+    // próxima carga de este layout (cualquier navegación, o la recarga
+    // automática que ya dispara asistencia_marcar.php al marcar desde el
+    // POS o desde Mi Asistencia) -- a propósito SIN polling, para no
+    // agregar consultas periódicas.
+    $asistJornadaAbierta = null;
+    if ($menuVendedor) {
+        $asistTrabajador = \App\Models\Trabajador::porUsuarioId((int)$usuario['id']);
+        $asistJornadaAbierta = $asistTrabajador ? \App\Models\Trabajador::jornadaAbiertaDe((int)$asistTrabajador['id']) : null;
+    }
+    $asisTituloPunto = $asistJornadaAbierta ? 'Asistencia activa' : 'Asistencia inactiva';
+    $asisClasePunto  = 'punto-venta ' . ($asistJornadaAbierta ? 'punto-venta-verde' : 'punto-venta-gris');
     ?>
     <!-- Barras superiores (franja verde + header oscuro), como en el escritorio -->
     <div class="franja"></div>
@@ -266,7 +297,11 @@ function cabecera_dashboard(array $usuario, string $activo = 'facturas', string 
           <?php if (puede($usuario, 'gastos') || puede($usuario, 'gastos_propios')): ?><?= $item('gastos', 'Gastos', 'gastos.php') ?>
           <?php endif; ?>
           <?php if (puede($usuario, 'fiados')): ?><?= $item('fiados', 'Fiados', 'fiados.php') ?><?php endif; ?>
-          <?php if (puede($usuario, 'herramientas')): ?><?= $item('herramientas', 'Herramientas', 'herramientas.php') ?><?php endif; ?>
+          <?php /* Para $menuVendedor, "Herramientas" se mueve al final (ver más
+                   abajo, después del ítem "Asistencia") -- el permiso y el
+                   enlace son exactamente los mismos, solo cambia dónde se
+                   imprime. Para cualquier otra cuenta (admin), sigue acá. */ ?>
+          <?php if (puede($usuario, 'herramientas') && !$menuVendedor): ?><?= $item('herramientas', 'Herramientas', 'herramientas.php') ?><?php endif; ?>
           <?php if (puede($usuario, 'negocios') || puede($usuario, 'usuarios') || puede($usuario, 'avisos') || puede($usuario, 'configuracion') || puede($usuario, 'asistencia')): ?>
             <div class="nav-grupo <?= $adminAbierto ? 'abierto' : '' ?>" id="grupoAdmin">
               <button class="nav-item grupo-toggle" id="btnAdmin" type="button" title="Administración">
@@ -277,6 +312,14 @@ function cabecera_dashboard(array $usuario, string $activo = 'facturas', string 
               <div class="subnav">
                 <?php if (puede($usuario, 'negocios')): ?><?= $sub('negocios', 'Negocios', 'negocios.php', 'negocios') ?><?php endif; ?>
                 <?php if (puede($usuario, 'usuarios')): ?><?= $sub('usuarios', 'Usuarios', 'usuarios.php', 'usuarios') ?><?php endif; ?>
+                <?php if (puede($usuario, 'avisos')): ?><?= $sub('avisos', 'Avisos', 'avisos.php', 'avisos') ?><?php endif; ?>
+                <?php
+                // Orden del menú Administración (2026-12-17, pedido del dueño):
+                // Negocios, Usuarios, Avisos, Asistencia, Configuración -- "Asistencia"
+                // se movió justo encima de "Configuración" (antes iba entre "Usuarios"
+                // y "Avisos"). Mismos íconos/submenús/permisos de siempre, solo cambió
+                // el orden en que se imprimen estos bloques.
+                ?>
                 <?php if (puede($usuario, 'asistencia')): ?>
                   <div class="nav-grupo subnav-grupo <?= $asistenciaAbierto ? 'abierto' : '' ?>" id="grupoAsistencia">
                     <button class="subnav-item grupo-toggle" id="btnAsistencia" type="button" title="Asistencia">
@@ -292,28 +335,56 @@ function cabecera_dashboard(array $usuario, string $activo = 'facturas', string 
                     </div>
                   </div>
                 <?php endif; ?>
-                <?php if (puede($usuario, 'avisos')): ?><?= $sub('avisos', 'Avisos', 'avisos.php', 'avisos') ?><?php endif; ?>
-                <?php if (puede($usuario, 'configuracion')): ?><?= $sub('configuracion', 'Configuración', 'configuracion.php', 'configuracion') ?><?php endif; ?>
+                <?php if (puede($usuario, 'configuracion')):
+                    // Contador de "Ventas pendientes de revisión" (Auditoría,
+                    // 2026-12-20): se calcula una vez acá, al renderizar el
+                    // menú -- sin sondeos periódicos, a propósito (ver
+                    // web/CLAUDE.md). Solo se consulta para quien ve este
+                    // ítem (admin).
+                    $pendRev = \App\Models\VentaRevision::contarPendientes();
+                ?>
+                    <a class="subnav-item<?= $activo === 'configuracion' ? ' activo' : '' ?>" href="configuracion.php">
+                        <?= icono('configuracion') ?><span class="txt">Configuración</span>
+                        <?php if ($pendRev > 0): ?><span class="badge-contador" title="Ventas pendientes de revisión"><?= $pendRev ?></span><?php endif; ?>
+                    </a>
+                <?php endif; ?>
               </div>
             </div>
           <?php endif; ?>
           <?php
-          // Asistencia para quien NO es admin (vendedor/trabajador, permiso
-          // 'mi_asistencia' sin 'asistencia'): ítem independiente al final
-          // del menú -- ya no anidado dentro de Administración (ese grupo ni
-          // siquiera se le muestra). mi_asistencia.php concentra ahí mismo
-          // "Mi asistencia" + "Reportes" + "Solicitar corrección" en una sola
-          // página (MiAsistenciaController) -- ver ese archivo.
+          // Asistencia para quien no tiene el permiso completo 'asistencia'
+          // (hoy, en la práctica, la vendedora -- $menuVendedor): ítem
+          // independiente al final del menú -- ya no anidado dentro de
+          // Administración (ese grupo ni siquiera se le muestra).
+          // mi_asistencia.php concentra ahí mismo "Mi asistencia" +
+          // "Reportes" + "Solicitar corrección" en una sola página
+          // (MiAsistenciaController) -- ver ese archivo. "Herramientas" se
+          // reimprime acá abajo (2026-12-17, mismo ítem/permiso/ícono de
+          // siempre, ver más arriba) para quedar al final del menú solo
+          // para esta cuenta -- ver web/CLAUDE.md.
           ?>
-          <?php if (puede($usuario, 'mi_asistencia') && !puede($usuario, 'asistencia')): ?>
+          <?php if ($menuVendedor): ?>
             <?= $item('mi_asistencia', 'Asistencia', 'mi_asistencia.php') ?>
+            <?php if (puede($usuario, 'herramientas')): ?><?= $item('herramientas', 'Herramientas', 'herramientas.php') ?><?php endif; ?>
           <?php endif; ?>
         </nav>
         <div class="sidebar-bottom">
           <div class="usuario-mini" title="<?= $nombre ?>">
-            <span class="avatar"><?= strtoupper(substr($nombre, 0, 1) ?: 'U') ?></span>
+            <span class="avatar">
+              <?= strtoupper(substr($nombre, 0, 1) ?: 'U') ?>
+              <?php if ($menuVendedor): ?>
+                <!-- Mismo dato que el punto de al lado del nombre (ver abajo) --
+                     este solo se ve con el menú plegado en escritorio (CSS). -->
+                <span class="<?= $asisClasePunto ?> avatar-punto" title="<?= $asisTituloPunto ?>"></span>
+              <?php endif; ?>
+            </span>
             <span class="txt">
-              <span class="u-nombre"><?= $nombre ?></span>
+              <span class="u-nombre-fila">
+                <span class="u-nombre"><?= $nombre ?></span>
+                <?php if ($menuVendedor): ?>
+                  <span class="<?= $asisClasePunto ?>" title="<?= $asisTituloPunto ?>"></span>
+                <?php endif; ?>
+              </span>
               <span class="u-rol"><?= $rol ?></span>
             </span>
           </div>

@@ -416,6 +416,10 @@ final class ProductosController extends BaseController
                     $existentes = [];
                 }
                 Compra::reconciliarProveedoresDeProducto($id, array_map('intval', $existentes));
+                // Proveedor principal (ver web/CLAUDE.md): nunca confía en que el
+                // id mandado por el navegador siga realmente asociado -- eso ya lo
+                // revalida fijarProveedorPrincipal() antes de guardar nada.
+                Compra::fijarProveedorPrincipal($id, Request::entero('proveedor_principal') ?: null);
 
                 \redirigir('productos.php?msg=guardado');
             }

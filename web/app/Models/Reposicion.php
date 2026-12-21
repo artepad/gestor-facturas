@@ -236,8 +236,8 @@ final class Reposicion
      * Fase 6B: sube reposicion_solicitudes.version en 1 y devuelve el valor
      * nuevo. Se llama al final de CUALQUIER mutación sobre la solicitud o
      * sus items (productos, cantidades, observación, estado) para que el
-     * sondeo automático (ver estadoYVersion()/snapshotDetalle() más abajo)
-     * sepa que hay algo nuevo que traer sin comparar el contenido entero
+     * sondeo automático (ver snapshotDetalle() más abajo) sepa que hay algo
+     * nuevo que traer sin comparar el contenido entero
      * cada vez. Un entero que solo sube evita el problema de comparar
      * relojes de distintos equipos (dos cambios en el mismo segundo sí se
      * distinguen con un contador, no con una marca de tiempo).
@@ -1109,18 +1109,6 @@ final class Reposicion
     // ================= Fase 6B: sincronización automática de borradores y solicitudes =================
 
     /**
-     * Lectura mínima (2 columnas) para que el sondeo automático decida
-     * barato si hace falta pedir el detalle completo: si `version` no
-     * cambió respecto a lo que el navegador ya tiene, no hay nada que
-     * traer. Null si la solicitud ya no existe.
-     */
-    public static function estadoYVersion(int $solicitudId): ?array
-    {
-        $fila = Database::uno("SELECT id, estado, version FROM reposicion_solicitudes WHERE id = ?", [$solicitudId]);
-        return $fila ? ['id' => (int)$fila['id'], 'estado' => $fila['estado'], 'version' => (int)$fila['version']] : null;
-    }
-
-    /**
      * "Foto" completa de una solicitud para refrescar en vivo la pantalla
      * que la tenga abierta (el "Pedido actual" compartido, la preparación o
      * la recepción) sin recargar la página — alimenta reposicion.js/
@@ -1179,15 +1167,6 @@ final class Reposicion
               ORDER BY ev.id LIMIT $limite",
             array_merge([$desdeId], $negocioIds, $negocioIds)
         );
-    }
-
-    /** Las filas (ya con nombres de negocio resueltos) de los ids dados, para parchar en vivo una tabla de listado. */
-    public static function filasPorIds(array $ids): array
-    {
-        $ids = array_values(array_unique(array_map('intval', $ids)));
-        if (!$ids) return [];
-        $ph = implode(',', array_fill(0, count($ids), '?'));
-        return Database::todos(self::SELECT_CABECERA . " WHERE s.id IN ($ph) ORDER BY s.id DESC", $ids);
     }
 
     /** Arma el WHERE + parámetros compartido por listado()/contarListado(). */

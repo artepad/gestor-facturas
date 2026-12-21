@@ -11,7 +11,7 @@ require_once dirname(__DIR__, 3) . '/lib/ui.php';
 
     <div class="contenido">
         <div class="form-pagina">
-            <div class="cab-modulo modulo-morado">
+            <div class="cab-modulo modulo-celeste">
                 <div class="cab-modulo-tit">
                     <span class="modulo-badge"><?= icono('reloj') ?></span>
                     <h2><?= e($titulo) ?></h2>

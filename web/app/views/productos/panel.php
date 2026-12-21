@@ -20,9 +20,14 @@ require_once dirname(__DIR__, 3) . '/lib/ui.php';
 ?>
 <?php cabecera_dashboard($usuario, 'productos', 'Cargar / actualizar catálogo'); ?>
     <div class="contenido">
-        <div class="cab-acciones">
-            <h2>Cargar / actualizar catálogo</h2>
-            <a class="btn gris" href="productos.php">Volver</a>
+        <div class="cab-modulo modulo-verde">
+            <div class="cab-modulo-tit">
+                <span class="modulo-badge"><?= icono('subir') ?></span>
+                <h2>Cargar / actualizar catálogo</h2>
+            </div>
+            <div class="cab-modulo-der">
+                <a class="btn gris" href="productos.php">Volver</a>
+            </div>
         </div>
 
         <?php if (!$negocios): ?>

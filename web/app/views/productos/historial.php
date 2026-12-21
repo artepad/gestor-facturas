@@ -67,7 +67,7 @@ $filtrosActivos = $q !== '' || $accion !== '' || $usuId !== 0 || $desde !== '' |
 <?php cabecera_dashboard($usuario, 'productos', 'Historial del catálogo'); ?>
 
     <div class="contenido">
-        <div class="cab-modulo modulo-turquesa">
+        <div class="cab-modulo modulo-verde">
             <div class="cab-modulo-tit">
                 <span class="modulo-badge"><?= icono('reloj') ?></span>
                 <h2>Historial del catálogo</h2>

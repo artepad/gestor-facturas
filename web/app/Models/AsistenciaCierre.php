@@ -45,27 +45,6 @@ final class AsistenciaCierre
         return $fila !== null;
     }
 
-    /** Igual que periodoCerrado() pero sin un negocio puntual (para el registro manual/planilla cuando el filtro de negocio es "todos"): true si CUALQUIER negocio tiene cerrado ese mes, o si hay un cierre general. */
-    public static function algunoCerrado(string $fecha): bool
-    {
-        $anio = (int)substr($fecha, 0, 4);
-        $mes = (int)substr($fecha, 5, 2);
-        $fila = Database::uno("SELECT id FROM cierres_asistencia WHERE anio = ? AND mes = ? LIMIT 1", [$anio, $mes]);
-        return $fila !== null;
-    }
-
-    public static function porId(int $id): ?array
-    {
-        return Database::uno(
-            "SELECT c.*, n.nombre AS negocio_nombre, u.nombre AS cerrado_por_nombre
-             FROM cierres_asistencia c
-             LEFT JOIN negocios n ON n.id = c.negocio_id
-             LEFT JOIN usuarios u ON u.id = c.cerrado_por
-             WHERE c.id = ?",
-            [$id]
-        );
-    }
-
     public static function listado(): array
     {
         return Database::todos(
@@ -75,20 +54,6 @@ final class AsistenciaCierre
              LEFT JOIN negocios n ON n.id = c.negocio_id
              LEFT JOIN usuarios u ON u.id = c.cerrado_por
              ORDER BY c.anio DESC, c.mes DESC, n.nombre ASC"
-        );
-    }
-
-    /** El detalle snapshot de un cierre, con el nombre del trabajador -- lo que leen los Reportes de un periodo ya cerrado. */
-    public static function detalle(int $cierreId): array
-    {
-        return Database::todos(
-            "SELECT d.*, u.nombre AS trabajador_nombre
-             FROM cierre_asistencia_detalle d
-             JOIN trabajadores t ON t.id = d.trabajador_id
-             JOIN usuarios u ON u.id = t.usuario_id
-             WHERE d.cierre_id = ?
-             ORDER BY u.nombre, d.fecha",
-            [$cierreId]
         );
     }
 

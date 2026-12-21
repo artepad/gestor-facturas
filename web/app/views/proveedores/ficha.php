@@ -16,7 +16,7 @@ $activo = (bool)$proveedor['activo'];
 ?>
 <?php cabecera_dashboard($usuario, 'proveedores', $proveedor['nombre']); ?>
     <div class="contenido">
-        <div class="cab-modulo modulo-turquesa">
+        <div class="cab-modulo modulo-verde">
             <div class="cab-modulo-tit">
                 <span class="modulo-badge"><?= icono('proveedores') ?></span>
                 <h2><?= e($proveedor['nombre']) ?></h2>

@@ -85,8 +85,11 @@ final class IngresosController extends BaseController
 
         $movimientos = Corte::movimientosDe($id);
         $departamentos = Corte::departamentosDe($id);
+        $proveedores = Corte::proveedoresDe($id);
         $correo = $corte['correo_id'] ? Corte::correoDe((int)$corte['correo_id']) : null;
 
-        View::render('ingresos/detalle', compact('usuario', 'esAdmin', 'corte', 'movimientos', 'departamentos', 'correo'));
+        View::render('ingresos/detalle', compact(
+            'usuario', 'esAdmin', 'corte', 'movimientos', 'departamentos', 'proveedores', 'correo'
+        ));
     }
 }

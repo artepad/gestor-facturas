@@ -188,17 +188,16 @@ web/
 │   │                      portal_proveedor/, avisos/, configuracion/, reposicion/,
 │   │                      migracion_departamentos/, trabajadores/, mi_asistencia/,
 │   │                      asistencia_planilla/, asistencia_reportes/, asistencia_cierre/,
-│   │                      asistencia_correcciones/ y views/partials/ (ver abajo).
+│   │                      asistencia_correcciones/ y partials/ (ver abajo).
 │   │                      ver_pdf.php no tiene vista (responde el PDF directo)
-│   └── partials/          **ojo: hay DOS carpetas de parciales, no una sola** — inconsistencia
-│                          real encontrada en la auditoría de 2026-12-17, no corregida a
-│                          propósito (es solo de organización, no afecta el funcionamiento):
-│                          `app/views/partials/contador_caja.php` (el original, documentado
-│                          en «Arquitectura del POS» más abajo) y `app/partials/
-│                          asistencia_marcar.php` (del módulo Asistencia, en una carpeta
-│                          hermana nueva). Los dos son fragmentos sin Controlador propio,
-│                          incluidos con require directo desde más de una vista. Si se
-│                          reorganiza alguna vez, unificarlos en una sola ubicación.
+│   └── views/partials/    2 fragmentos sin Controlador propio, incluidos con require directo
+│                          desde más de una vista: `contador_caja.php` (calculadora de
+│                          billetes/monedas, compartida por Caja y Herramientas) y
+│                          `asistencia_marcar.php` (widget de marcación, compartido por POS,
+│                          Caja y Mi asistencia). Hasta el 2026-12-20 vivían en dos carpetas
+│                          distintas (`app/partials/` + `app/views/partials/`, inconsistencia
+│                          encontrada en la auditoría de 2026-12-17) — unificadas acá en la
+│                          auditoría de organización previa a producción.
 ├── sw.js                service worker: la caja abre y vende sin internet
 ├── manifest.webmanifest hace la caja instalable como aplicación
 │
@@ -444,15 +443,15 @@ agregar su línea en `app/routes.php` con `$ambos()`. No hace falta tocar el
 
 Definición canónica en `lib/esquema.sql`.
 
-> **Inventario completo verificado (2026-12-17): son 55 tablas** (contadas
-> directamente de `lib/esquema.sql`, confirmado además por la instalación
-> limpia real en `app.minimark.cl` — ver Etapa 2 de la migración de dominio).
-> Esta lista existe porque la descripción módulo por módulo de más abajo,
-> aunque detallada, **nunca fue un inventario exhaustivo** — varias tablas de
-> apoyo (ej. `intentos_login`, `producto_stock`, `aviso_horarios`) solo se
-> mencionan de pasada o ni se nombran en el texto. Si alguna vez una cuenta de
-> tablas no da 55, es señal de que el esquema cambió sin actualizar esta
-> lista — a revisar primero acá.
+> **Inventario completo verificado (2026-12-20): son 57 tablas** (56 hasta
+> la ronda anterior + `ventas_revision`, nueva — ver "Atribución de ventas
+> offline" más abajo). Esta lista existe porque la descripción módulo por
+> módulo de más abajo, aunque detallada, **nunca fue un inventario
+> exhaustivo** — varias tablas de apoyo (ej. `intentos_login`,
+> `producto_stock`, `aviso_horarios`) solo se mencionan de pasada o ni se
+> nombran en el texto. Si alguna vez una cuenta de tablas no da 57, es
+> señal de que el esquema cambió sin actualizar esta lista — a revisar
+> primero acá.
 >
 > | Módulo | Tablas |
 > |---|---|
@@ -460,11 +459,11 @@ Definición canónica en `lib/esquema.sql`.
 > | Facturas (2) | `facturas`, `detalle_factura` |
 > | Fiados (3) | `clientes`, `fiados`, `abonos` |
 > | Auditoría (1) | `auditoria` |
-> | Ingresos / cortes de caja (5) | `correos_corte` (histórico, solo lectura), `cajeros`, `cortes`, `corte_movimientos`, `corte_departamentos` |
+> | Ingresos / cortes de caja (6) | `correos_corte` (histórico, solo lectura), `cajeros`, `cortes`, `corte_movimientos`, `corte_departamentos`, `corte_proveedores` |
 > | Productos y catálogo (9) | `productos`, `producto_stock`, `producto_cargas`, `producto_unificaciones`, `producto_unificacion_items`, `producto_importaciones`, `producto_importacion_items`, `categorias_producto`, `producto_proveedor` |
 > | Gastos (2) | `categorias_gasto`, `gastos` |
 > | Frutas y Verduras (1) | `precios_fv` |
-> | POS: caja / ventas / promociones (7) | `caja_sesiones`, `caja_movimientos`, `ventas`, `venta_items`, `venta_pagos`, `ventas_espera`, `promociones` |
+> | POS: caja / ventas / promociones (8) | `caja_sesiones`, `caja_movimientos`, `ventas`, `venta_items`, `venta_pagos`, `ventas_espera`, `ventas_revision`, `promociones` |
 > | Inventario (1) | `inventario_movimientos` |
 > | Proveedores y Compras (3) | `proveedores`, `compras`, `compra_items` |
 > | Avisos (3) | `avisos`, `aviso_horarios`, `aviso_negocio` |
@@ -933,7 +932,92 @@ su propio historial de `caja.php` funciona sin darle el módulo completo.
   reproceso idempotente.
 - **`corte_movimientos`** — entradas/salidas de caja con hora y descripción
   (ej. pagos de pan a proveedores). Se reemplazan completos en cada reproceso.
-- **`corte_departamentos`** — ventas por departamento del corte.
+- **`corte_departamentos`** — ventas por categoría del corte (nombre de
+  tabla/columna heredado de cuando se llamaba "departamento" — ver
+  "Ventas por categoría y por proveedor" más abajo).
+- **Ventas por categoría y por proveedor (2026-12-20)**: en la ficha de un
+  corte (`corte.php`), dos tablas plegables sobre lo que vendió ese turno.
+  - **"Ventas por categoría"** (antes "Ventas por departamento" — el dato es
+    el mismo campo que la Categoría del producto, ver "Categorías de
+    producto" más abajo; se renombró solo en pantalla, la tabla y la
+    columna siguen llamándose `corte_departamentos`/`departamento` por
+    dentro). **Corregido de paso**: ya no cuenta artículos devueltos
+    individualmente (`venta_items.devuelto_en IS NOT NULL`) — antes los
+    seguía sumando aunque el total del corte ya los hubiera descontado,
+    así que la suma de esta tabla no cuadraba con "Ventas totales" en
+    turnos con alguna devolución parcial.
+  - **"Ventas por proveedor"** (nueva, arriba de la de categoría): Proveedor,
+    Cantidad vendida, Monto total vendido y % de participación (calculado
+    al mostrar, no se guarda), ordenada de mayor a menor monto. Usa el
+    mismo filtro que categoría (venta completada + sin devolver), así las
+    dos tablas suman exactamente el total neto del turno. Tabla nueva
+    `corte_proveedores` (mismo patrón que `corte_departamentos`, con
+    `cantidad` además de `monto`), poblada en `registrar_corte()` junto con
+    la de categoría. Los cortes ya cerrados antes de este cambio no tienen
+    filas en `corte_proveedores` — la tabla simplemente no aparece en esos
+    cortes viejos (mismo criterio que categoría cuando no hay datos), no se
+    recalculó nada retroactivo.
+  - **Proveedor principal** (`producto_proveedor.principal`, nueva columna):
+    un producto puede tener varios proveedores (Etapa 1), pero para no
+    duplicar montos ni inventar fracciones de unidad, cada venta se atribuye
+    a UNO solo — el marcado `principal=1` para ese producto. Reglas
+    (`Compra::fijarProveedorPrincipal()`, llamada siempre después de
+    `reconciliarProveedoresDeProducto()` al guardar Nuevo/Editar producto):
+    con un solo proveedor, ese mismo queda principal sin más vuelta; con
+    varios y sin elección explícita (o si el elegido ya no sigue asociado),
+    el primero asociado por fecha de creación (`producto_proveedor.creado_en`);
+    nunca cero ni más de uno marcado por producto — lo garantiza esta
+    función en un único `UPDATE ... SET principal = (proveedor_id = ?)`, no
+    una llave única parcial. Para productos que nunca se volvieron a
+    guardar desde que existe esta columna (todas sus filas en 0), tanto el
+    catálogo del POS como el formulario de edición aplican el mismo
+    respaldo "el primero asociado" al vuelo (`sql_proveedor_principal()` en
+    `lib/pos.php`, vía subconsulta `ORDER BY principal DESC, creado_en ASC`)
+    — no hizo falta ninguna migración de datos para esto.
+  - **UI en Nuevo/Editar producto**: cada chip de proveedor lleva una
+    estrella (ícono nuevo `estrella` en `lib/ui.php`) — amarilla rellena en
+    el principal, gris vacía en los demás. Tocarla marca ese proveedor como
+    principal (borrador en el navegador, como el resto del selector); si se
+    quita el chip principal, la estrella salta sola al primero que queda. Se
+    guarda junto con el resto del formulario (`proveedor_principal` como
+    campo oculto más, en el mismo botón Guardar) — sin permiso nuevo, sigue
+    siendo el mismo `productos` compartido entre admin y vendedor.
+  - **Historial congelado, igual criterio que Categoría**: al vender, el
+    POS copia el nombre del proveedor principal del producto (del catálogo
+    offline o de la búsqueda online, ambos ya lo traen) a
+    `venta_items.proveedor` — una foto fija, no una referencia en vivo a
+    `producto_proveedor`. Si después se cambia el proveedor principal de un
+    producto, las ventas ya registradas no se alteran. Ventas sin este dato
+    (de antes de este cambio, o de un producto sin proveedor) se agrupan
+    como "Sin proveedor", igual que "Sin categoría".
+  - **Archivos tocados**: `lib/esquema.sql`/`migrar.php` (columna
+    `producto_proveedor.principal`, columna `venta_items.proveedor`, tabla
+    `corte_proveedores`); `lib/pos.php` (`sql_proveedor_principal()`,
+    `catalogo_para_pos()`, `buscar_producto_pos()`, `registrar_venta()`,
+    `departamentos_del_turno()`, `proveedores_del_turno()` nueva,
+    `registrar_corte()`, `generar_corte_de_sesion()`);
+    `app/Controllers/PosApiController.php` (acción `buscar`);
+    `app/Models/Compra.php` (`fijarProveedorPrincipal()`);
+    `app/Models/Producto.php` (`proveedoresDe()`, respaldo de "principal"
+    para mostrar); `app/Models/Corte.php` (`proveedoresDe()`);
+    `app/Controllers/ProductosController.php` y
+    `app/Controllers/IngresosController.php`; vistas
+    `app/views/productos/formulario.php` (estrella + JS) y
+    `app/views/ingresos/detalle.php` (las dos tablas); `lib/ui.php` (ícono
+    `estrella`); `assets/estilo.css` (estilos de la estrella). Nada de
+    `pos_api.php`/`app/views/pos/index.php` necesitó un cambio de fondo más
+    allá de que `agregarLinea()` copie el campo `proveedor` igual que ya
+    copiaba `departamento` — toda la compatibilidad con ventas sin
+    conexión y la sincronización del catálogo sigue intacta porque es
+    exactamente el mismo mecanismo ya probado de `departamento`, con un
+    campo más.
+  - **Probado**: migración aplicada contra la base local (columnas y tabla
+    nuevas confirmadas); la subconsulta de respaldo "primer proveedor"
+    verificada contra un producto real con dos proveedores (devuelve el
+    más antiguo por `creado_en`); el `UPDATE` de `fijarProveedorPrincipal()`
+    verificado a mano (dos proveedores, uno pasa a principal=1 y el otro a
+    0 en una sola sentencia). `php -l` limpio en los 11 archivos PHP
+    tocados; `scripts/smoke.php` 76/76.
 - **Consistencia visual (2026-11-14)**: mismo estándar que Facturas/Fiados/
   Gastos, **solo diseño, ningún cálculo tocado** (el dueño pidió explícitamente
   ir con cuidado en esta pantalla por ser la de las entradas de dinero por
@@ -1959,6 +2043,57 @@ ya lo hace mejor; se llega a `panel()`, `historial_productos.php` y
   td:nth-child(1)`, mismo criterio que Facturas/Gastos/Fiados); el RUT que
   va al lado en `.texto-tenue` se mantiene en peso normal a propósito, para
   no perder el contraste visual con el nombre.
+- **Unificación visual del módulo Productos + recoloreo a verde
+  (2026-12-17)**: dos ajustes puramente de diseño, sin tocar permisos,
+  rutas ni ninguna tabla de la base de datos.
+  - **`proveedores/index.php` (el directorio) le faltaba el encabezado
+    estándar**: usaba el patrón viejo `cab-acciones` (sin ícono ni línea
+    de color) de cuando el módulo se separó de Compras — se cambió al
+    mismo `cab-modulo`/`modulo-badge` que ya usa el resto del sitio
+    (incluida su propia ficha, `proveedores/ficha.php`, que ya lo tenía
+    bien). El resto de la pantalla (buscador, filtros, panel "Nuevo
+    proveedor", tabla) **no cambió de estructura** — ya usaba los mismos
+    componentes compartidos (`.panel-filtros`, `.filtros`, `.tabla-wrap`)
+    que el resto del sitio, solo le faltaba la cabecera. Se le agregó
+    además el borde superior de color a `.tabla-proveedores` (no tenía
+    ninguno), igual que ya tiene `.tabla-productos`.
+  - **Mismo arreglo de encabezado, en otras 4 pantallas del Catálogo que
+    tenían el mismo problema** (encontradas al auditar el módulo, el dueño
+    pidió corregirlas de una vez): `productos/panel.php` ("Cargar/
+    actualizar catálogo"), `productos/unificar.php` ("Unificar
+    catálogos") y sus dos pantallas de revisión,
+    `productos/importar_revision.php`/`unificar_revision.php` — mismo
+    patrón `cab-modulo` + `cab-modulo-der` con el botón "Volver" que ya
+    tenían, solo reubicado; íconos `subir`/`comparar` ya existentes,
+    ninguno nuevo.
+  - **Todo el módulo Productos (Catálogo, Proveedores, Inventario,
+    Solicitar) pasó de turquesa (`#0d9488`) a verde** (`var(--verde-ok)`,
+    el mismo que ya usa Caja/Ventas — confirmado que esa es la pantalla de
+    Ventas con encabezado estándar, `pos.php` tiene su propio layout de
+    kiosco y no usa `cab-modulo`). El turquesa **sigue existiendo y se
+    sigue usando** en Compras, Promociones, Migración de Departamentos y
+    el Gestor de Etiquetas (ninguno de esos se tocó) — por eso el cambio
+    fue archivo por archivo (`modulo-turquesa` → `modulo-verde` en cada
+    vista de estos 4 apartados), nunca tocando la definición de
+    `.modulo-turquesa`/`.btn-pastilla-turquesa` en sí.
+  - **Reutilizado `var(--verde-ok)` en vez de pegar un hex nuevo** en los
+    pocos lugares que tenían el color suelto en CSS en vez de una clase:
+    `.tabla-productos` (borde + precio de venta), `.tabla-historial`
+    (historial de productos), `.campo-proveedores > label` (selector de
+    proveedores del formulario de producto) y el *valor de reserva* de
+    `.repo-tab`/`.repo-modal-tab`/`.repo-toast-ver`/`.repo-progreso-relleno`
+    (`var(--pos-turquesa, ...)`) — este último con cuidado: dentro del POS
+    esa regla nunca se nota (`--pos-turquesa` siempre tiene un valor real
+    ahí, de `pos-temas.css`, según el tema activo), así que cambiar el
+    *fallback* no afecta en nada el modal de "Solicitar" embebido en
+    `pos.php` ni sus 3 temas — el único lugar donde ese fallback se ve de
+    verdad es la pantalla standalone de Reposición, que es justo donde
+    correspondía aplicar el verde.
+  - Probado en el navegador (admin): las 4 pantallas del módulo + la ficha
+    de proveedor + las 4 pantallas de Catálogo con el encabezado agregado,
+    todas en verde, en escritorio y en vista móvil (375px); confirmado que
+    Compras/Promociones siguen turquesa sin cambios. `scripts/smoke.php`
+    76/76; `php -l` limpio en los 13 archivos de vista tocados.
 
 **Unificar catálogos** (`herramienta_unificar_productos.php`, **solo admin**
 — mismo criterio que "Vaciar catálogo" e `historial_productos.php`: es una
@@ -3141,6 +3276,1107 @@ lectura. Permiso nuevo `gastos_propios` (`lib/permisos.php`, agregado a
   cualquiera de los dos la redirige a `home.php`; el admin sigue viendo el
   panel completo sin cambios. `scripts/smoke.php` 76/76; `php -l` limpio en
   los 4 archivos PHP tocados.
+
+**Marcar asistencia también desde "Mi asistencia" (2026-12-17)**: hasta
+ahora el único lugar para marcar entrada/salida era `caja.php`/`pos.php`
+(la Fase 9 de `mi_asistencia.php` lo había dejado explícitamente solo
+lectura + solicitar corrección — ver más arriba). El dueño reconsideró esa
+decisión: ahora `mi_asistencia.php` también tiene un botón **"Registrar
+asistencia"** en la cabecera que abre el **mismo** widget/modal
+(`app/views/partials/asistencia_marcar.php`) que ya usa Caja — reusado tal cual,
+**cero lógica nueva, cero Modelo/Controlador tocado, cero cambio de
+esquema**: el componente ya resolvía todo su estado contra
+`asistencia_api.php` sin recibir nada de la página salvo `$csrfToken` (que
+`MiAsistenciaController` ya calculaba y pasaba a la vista desde antes).
+- **Botón + modal** (`app/views/mi_asistencia/index.php`): mismo patrón que
+  `app/views/caja/index.php` (`.modal-fondo`/`.modal-confirmar` con el
+  partial adentro), **sin** la parte de Caja que es específica de esa
+  pantalla (el modal obligatorio cuando se cierra la última caja y la
+  jornada sigue activa — acá el modal siempre es opcional). Solo aparece si
+  el usuario tiene ficha de trabajador (`$trabajador`, ya disponible en la
+  vista). Al marcar, el propio partial dispara `asistenciaMarcada` y la
+  página se recarga sola (mismo mecanismo que Caja) — como `location.reload()`
+  recarga la misma URL, los filtros de `?periodo=/desde=/hasta=/vista_dias=`
+  quedan intactos después de la recarga automática.
+- **Refresco al abrir el modal** (ajuste pedido antes de implementar, para
+  no mostrar un estado desactualizado si se marcó algo desde otra pestaña o
+  desde el POS mientras la página seguía abierta): una sola línea nueva y
+  aditiva en el partial compartido, `window.asisRefrescar = cargarEstado;`
+  — **`caja.php` no la llama y sigue exactamente igual**; solo el `abrir()`
+  nuevo de `mi_asistencia.php` la invoca antes de mostrar el modal.
+- **Nada de marcaciones duplicadas** (verificado, no reconstruido): confirmado
+  que `Trabajador::marcarEntrada()`/`marcarSalida()` ya hacen
+  `SELECT ... FOR UPDATE` dentro de una transacción antes de revisar si ya
+  hay una jornada abierta — dos marcaciones casi simultáneas (dos pestañas,
+  Caja y Mi Asistencia a la vez) quedan serializadas por MySQL: la segunda
+  recibe un 409 claro, nunca una fila duplicada. Probado con dos peticiones
+  `curl` concurrentes reales contra `asistencia_api.php?accion=marcar`: una
+  sola jornada creada, la otra con el mensaje de error esperado. El doble
+  click en el mismo botón ya estaba cubierto (`elBtnMarcar.disabled` durante
+  el `fetch`, en el partial, sin cambios).
+- **Color del módulo: morado → celeste** (pedido junto con lo anterior, para
+  distinguirlo visualmente): nueva clase `.modulo-celeste`
+  (`--modulo-color: #3498db`) y `.btn-pastilla-celeste` en `assets/estilo.css`
+  — **no se tocó `.modulo-morado`/`.btn-pastilla-morado`** (son clases
+  compartidas con Fiados y Usuarios, que siguen morados sin cambios).
+  Recoloreados los 7 archivos que de verdad son del módulo Asistencia:
+  `mi_asistencia/index.php`, `asistencia_planilla/index.php`,
+  `asistencia_correcciones/index.php`, `asistencia_reportes/index.php`,
+  `trabajadores/index.php` (+ su botón "+ Nueva ficha"), `trabajadores/ficha.php`,
+  `trabajadores/formulario.php`. **`asistencia_cierre/index.php` queda en
+  rojo a propósito**: nunca fue parte de la familia morada (ya usaba
+  `modulo-rojo` desde antes), así que no correspondía a "reemplazar el
+  morado".
+- Probado de punta a punta en el navegador (vendedora de prueba): botón y
+  modal se ven bien en escritorio y en vista móvil (375px); marcar entrada
+  y salida desde "Mi asistencia" funciona, la página se recarga sola
+  conservando el filtro `?periodo=` de la URL, y reabrir el modal muestra
+  el estado fresco sin recargar la página entera. `scripts/smoke.php`
+  76/76; `php -l` limpio en los 8 archivos PHP tocados.
+
+**Menú lateral de vendedora: reordenado + indicador de asistencia
+(2026-12-17)**: dos ajustes al menú (`lib/ui.php::cabecera_dashboard()`),
+aplicados **solo** a la cuenta vendedora — el de administrador no se tocó.
+- **`$menuVendedor`** (variable nueva, calculada una vez antes del `<nav>`):
+  `puede($usuario,'mi_asistencia') && !puede($usuario,'asistencia')` — es
+  el mismo criterio que ya usaba el ítem "Asistencia" independiente (el que
+  no va anidado en "Administración"); hoy, en la práctica, **solo** lo
+  cumple una cuenta `vendedor` (admin tiene `asistencia`; representante no
+  tiene `mi_asistencia` y además usa su propio layout aparte,
+  `portal_proveedor/index.php`, que ni pasa por `cabecera_dashboard()`).
+  Reusar este permiso en vez de comparar `$usuario['rol'] === 'vendedor'`
+  a mano mantiene el cambio atado a RBAC, no a un rol hardcodeado.
+- **Reordenar "Herramientas" al final**: el mismo `$item('herramientas', ...)`
+  de siempre, mismo permiso e ícono, solo que ahora se imprime **después**
+  del ítem "Asistencia" cuando `$menuVendedor` es `true` (en vez de entre
+  Fiados y el grupo Administración, que es donde sigue para cualquier otra
+  cuenta). Orden final de una vendedora: Home, Ventas, Productos, Facturas,
+  Gastos, Fiados, Asistencia, Herramientas.
+- **Indicador de asistencia** (punto junto al nombre, al pie del menú):
+  reusa el componente `.punto-venta`/`.punto-venta-verde`/`.punto-venta-gris`
+  que ya usan `asistencia_marcar.php` y `caja.php` — mismo color, mismo
+  criterio. Se pinta con las **mismas dos consultas puntuales** que ya hace
+  `CajaController::index()` para este dato
+  (`Trabajador::porUsuarioId()`+`jornadaAbiertaDe()`, `app/Models/Trabajador.php`),
+  calculadas **solo** cuando `$menuVendedor` es `true` — cero costo extra
+  para admin/representante. Sin ficha de trabajador todavía: queda gris
+  por defecto, sin caso especial que programar.
+  - **Se actualiza solo con la próxima carga del layout, a propósito sin
+    polling**: como marcar desde `caja.php` o desde `mi_asistencia.php` ya
+    dispara `location.reload()` (ver la entrada de arriba), el punto queda
+    al día apenas termina esa recarga — sin agregar ninguna consulta
+    periódica nueva. Probado marcando entrada desde "Mi asistencia" (punto
+    pasa a verde) y la salida desde `caja.php` (vuelve a gris), confirmando
+    en una tercera pantalla (`home.php`) que el estado ya se ve correcto
+    ahí también. **Límite conocido, aceptado a propósito**: una pestaña
+    distinta a esas dos, abierta mientras se marca desde otro dispositivo,
+    no se entera hasta que navegue de nuevo — evitar ese caso exigiría un
+    sondeo periódico, que es justo lo que se pidió no agregar.
+  - **Compatible con el menú plegado y con móvil, sin JS**: dos copias del
+    mismo punto en el HTML (mismo dato, mismo `title`) — una junto al
+    nombre (visible en el menú expandido y en móvil, donde el nombre
+    siempre se ve) y una superpuesta en la esquina del avatar (visible
+    **solo** con `.app.colapsado`, el modo compacto de escritorio) — se
+    turnan por CSS, igual mecanismo que ya usa `.app.colapsado .usuario-mini
+    .txt` para ocultar el nombre. `min-width:0` en el nombre y su fila
+    evita que un nombre largo empuje o tape el punto (trunca con elipsis).
+- Probado en el navegador con la cuenta vendedora de prueba: orden del
+  menú correcto, indicador gris/verde según corresponda en escritorio
+  (expandido y plegado) y en vista móvil (375px); el menú de admin
+  verificado sin cambios (mismo orden de siempre, sin ningún punto junto a
+  su nombre). `scripts/smoke.php` 76/76; `php -l` limpio en `lib/ui.php`.
+
+**Menú Administración: "Asistencia" reordenado (2026-12-17)**: a pedido
+del dueño, el submenú de Administración pasó de Negocios/Usuarios/
+Asistencia/Avisos/Configuración a **Negocios, Usuarios, Avisos,
+Asistencia, Configuración** — "Asistencia" se movió justo encima de
+"Configuración". Cambio puramente de orden en `lib/ui.php`: se movió el
+bloque `if (puede($usuario,'asistencia'))` (el grupo anidado completo,
+con sus 6 sub-ítems) a imprimirse después del de `avisos` en vez de
+antes — mismos íconos, submenús, permisos y estilos de siempre, ningún
+bloque se tocó por dentro. **Solo afecta a `admin`**: es el mismo submenú
+de `grupoAdmin` que un vendedor nunca llega a ver (su "Asistencia" es el
+ítem independiente de más abajo, gatillado por `$menuVendedor`, un bloque
+de código totalmente aparte — confirmado en el navegador que su menú
+sigue exactamente igual). `scripts/smoke.php` 76/76; `php -l` limpio en
+`lib/ui.php`.
+
+**Rediseño del Home de administrador (2026-12-17)**: `HomeController::index()`
+(`home.php` para `admin`) se llevó al mismo nivel visual que el Home de
+vendedor (`homeVendedor()`), reutilizando al máximo sus componentes — **cero
+librerías nuevas, cero cambio de esquema, `homeVendedor()` y sus métodos
+privados sin tocar** (se duplicó la poca lógica compartida en vez de
+extraerla, mismo criterio "un ajuste futuro a uno nunca arrastra al otro"
+que ya documentaba ese método).
+- **Saludo dinámico**: mismas 2 líneas de `homeVendedor()` (hora → "Buenos
+  días/Buenas tardes/Buenas noches"), copiadas, no extraídas a un helper.
+- **Filtros generales** (negocio + período: Hoy/Semana/Mes/Año, por GET,
+  `?negocio=&periodo=`): recalculan las 4 tarjetas, los 2 gráficos y
+  "Requiere atención" — nunca "Personal y asistencia" por rol, que ya es
+  propia de cada negocio visible. Default (sin tocar el filtro) = Todos los
+  negocios + Mes, **idéntico** a lo que mostraba el Home antes de este
+  cambio, para no sorprender a quien no use el filtro. `rangoPeriodo()`
+  (nuevo, privado) calcula el rango del período elegido y el del período
+  **anterior equivalente** (recortado al mismo largo/día — mismo criterio
+  "evitar porcentajes engañosos" que ya usaba `homeVendedor()`, generalizado
+  acá a los 4 períodos en vez de solo "mes").
+- **4 tarjetas con fondo degradado**: se reemplazó `.stat-card` (borde de
+  color) por **el mismo componente `.act-card`** que ya usa "Mi actividad"
+  del vendedor — Ventas `.act-verde`, Compras `.act-naranjo` (las dos ya
+  existían), Gastos `.act-rojo` y Balance `.act-azul` (2 variantes nuevas,
+  mismo patrón de degradado). **Balance cambia a `.act-rojo` cuando el
+  balance es negativo** (pedido explícito) — probado insertando un gasto
+  temporal que lo forzó a negativo, confirmado en el navegador, revertido
+  después.
+- **2 gráficos, sin librerías nuevas**:
+  - *Evolución de ventas* (líneas): **reutiliza tal cual**
+    `assets/grafico_ventas.js` (ningún cambio en ese archivo — ya tenía
+    *null-guards* para los ids de "Mi actividad" que acá no existen). El
+    Controlador arma `$graficoVentas` con la misma forma de siempre, pero
+    con 2 métodos privados **nuevos y separados**
+    (`serieNegocioDiaria()`/`serieNegocioAnual()`, acotados a `$ids` en vez
+    de a un `usuario_id`) — duplican la lógica de
+    `serieGraficoDiaria()`/`serieGraficoAnual()` de `homeVendedor()` a
+    propósito, sin tocarlas. Mantiene su propio selector Semana/Mes/Año
+    (como en vendedor): "Hoy" no entra ahí, una curva de un día no dice nada.
+  - *Resumen financiero* (barras Ventas/Compras/Gastos del período
+    filtrado): sin SVG ni JS, 3 barras simples con `<div>` + `width: %`
+    (`.resumen-barras`, CSS nuevo chico) — mismo criterio minimalista que
+    ya usaba el gráfico de barras viejo de esta pantalla.
+- **"Estado por negocio" ampliado**: se mantienen las 4 métricas de
+  siempre (Ventas/Compras/Gastos/Balance) y se agregan **Tickets** y
+  **Ticket promedio** (`Home::ventasConteoPorNegocio()`, nuevo — cuenta
+  sobre `ventas` con el índice `idx_venta_negocio_fecha` que ya existía,
+  sin costo nuevo de verdad) más una **mini-gráfica de tendencia**
+  (`home_sparkline()`, una función nueva declarada en la propia vista —
+  mismo patrón que ya usa `url_pagina_producto()` en `productos/listado.php`
+  — un polyline SVG sin eje ni JS, a partir de `Home::ventasPorDiaYNegocio()`,
+  **una sola consulta para todos los negocios filtrados**, no una por
+  tarjeta). Respeta el filtro de negocio (si se filtra a uno, solo se
+  muestra esa tarjeta).
+- **Personal y asistencia (sección nueva)**: `Trabajador::estadoAsistenciaVendedoras()`
+  (nuevo) trae **todas** las cuentas `vendedor` activas (pedido explícito:
+  no solo las que tienen jornada abierta) — con jornada activa, aparece el
+  punto verde + negocio + hora de entrada (`chip_usuario()`, el mismo
+  componente que ya usa Gastos para mostrar el nombre con su color propio);
+  sin jornada (o sin ficha de trabajador siquiera), punto gris y "Sin
+  jornada activa". Respeta el filtro de negocio. Probado marcando una
+  entrada real (vía `asistencia_api.php`, igual que lo haría el POS/Mi
+  Asistencia) y confirmando que el punto pasa a verde con el negocio y la
+  hora correctos, y vuelve a gris al marcar la salida.
+- **"Requiere atención" centralizada**: se mantienen las 3 fuentes de
+  siempre (facturas por revisar, correos de corte con error, fiados con
+  deuda) y se suman 2 reusando contadores que **ya existían para otra
+  pantalla** (no se inventó ninguna consulta de conteo nueva): solicitudes
+  de Reposición pendientes (`Reposicion::contadorAccion()`, el mismo que
+  alimenta el badge del POS) y correcciones de asistencia pendientes
+  (`AsistenciaCorreccion::listar(..., 'pendiente')`, la misma cola de
+  `asistencia_correcciones.php`). Las 5 fuentes respetan el negocio
+  filtrado.
+- **Herramientas movida al final** de la página (antes iba arriba, antes de
+  "Estado por negocio") — puro cambio de orden en la vista, mismo bloque
+  `$herramientas`/`.home-tools` de siempre.
+- Archivos tocados: `app/Controllers/HomeController.php` (`index()`
+  reescrito + 3 métodos privados nuevos — `homeVendedor()` y los suyos
+  **sin una sola línea tocada**), `app/Models/Home.php` (2 métodos nuevos:
+  `ventasConteoPorNegocio()`, `ventasPorDiaYNegocio()`),
+  `app/Models/Trabajador.php` (1 método nuevo: `estadoAsistenciaVendedoras()`),
+  `app/views/home/index.php` (reescrita), `assets/estilo.css` (`.act-rojo`/
+  `.act-azul` + CSS chico de filtros/barras/sparkline/personal). Cero
+  cambios en `lib/esquema.sql`/`migrar.php`.
+- Probado de punta a punta en el navegador: filtros de negocio y período
+  recalculan tarjetas/gráficos/alertas correctamente; cambiar de negocio
+  conserva el período elegido (`<input type="hidden" name="periodo">` en
+  el formulario de filtros); balance negativo confirmado en rojo; Personal
+  y asistencia confirmado con una marcación real; responsivo verificado en
+  escritorio y en móvil (375px); **Home de vendedor confirmado sin ningún
+  cambio visual ni funcional** (mismo aspecto de siempre, antes y después).
+  `scripts/smoke.php` 76/76; `php -l` limpio en los 3 archivos PHP tocados.
+
+**Home de administrador — segunda revisión visual (2026-12-17, mismo
+día)**: el dueño pidió un acabado más limpio y profesional sobre lo recién
+construido — sin tocar nada de la lógica/datos de arriba, solo diseño.
+- **Tarjetas KPI sin degradado**: se crearon clases **propias**
+  `.kpi-card`/`.kpi-verde`/`.kpi-rojo`/`.kpi-naranjo`/`.kpi-celeste`
+  (fondo plano claro + texto/ícono oscuro, `text-decoration: none` para
+  sacar el subrayado que traía el `<a>`) — **deliberadamente separadas**
+  de `.act-*`/`.actividad-grid` (que son de "Mi actividad" del Home de
+  vendedor): la primera versión de este rediseño sí las reusaba, pero
+  tenían degradado — cambiarles el color ahí habría afectado al vendedor
+  directamente. Con clases propias, el Home de vendedor queda 100%
+  garantizado sin tocar (confirmado en el navegador, antes y después).
+  Balance sigue cambiando a `.kpi-rojo` cuando es negativo.
+- **Filtros generales, en una sola barra compacta** (`.filtros-home` con
+  fondo/borde propio) — los botones Hoy/Semana/Mes/Año pasan a un control
+  segmentado nuevo, `.periodo-filtro` (**no** `.tipo-btn`, que es
+  compartido con el selector del propio gráfico de Evolución de ventas —
+  el punto 3 del pedido decía explícitamente no tocar ese gráfico — y con
+  el constructor de Ofertas).
+- **Resumen financiero**: ahora **4 indicadores** (se agregó Balance,
+  celeste si es positivo/rojo si es negativo, mismo criterio que la
+  tarjeta KPI), barras más gruesas (20px), y **una fila sin barra**
+  ("Sin movimiento", en vez de una barra de 0% sin sentido) cuando el
+  valor es exactamente $0.
+- **"Estado por negocio": se sacó la mini-gráfica de tendencia de cada
+  tarjeta** (`.nr-card .spark`, la función `home_sparkline()` y el método
+  `Home::ventasPorDiaYNegocio()` **se eliminaron por completo** — no solo
+  se dejaron de usar: ya no hacía falta esa consulta extra, "optimizar las
+  consultas" pedido en la ronda anterior). **En su lugar, un único
+  gráfico de barras agrupadas** ("Comparativa entre negocios",
+  `home_barras_comparativas()`, SVG servido desde PHP, sin JS ni
+  librerías) que compara Ventas/Compras/Gastos/Balance de todos los
+  negocios visibles a la vez — mismos colores que las tarjetas/el resumen,
+  con su propia leyenda. Reusa los mismos datos que ya traía el
+  Controlador (`$ventasNeg`/`$comprasNeg`/`$gastosNeg`): cero consultas
+  nuevas para esta ronda.
+- **Personal y asistencia / Requiere atención / Herramientas**: sin
+  cambios de diseño ni de lógica, se conservan tal cual.
+- Archivos tocados: `app/Controllers/HomeController.php` (se quitó el
+  cálculo de `$sparkPorNeg`, se agregó `'balance'` a `$resumenBarras`, las
+  clases de `$kpis` pasaron de `act-*` a `kpi-*`), `app/Models/Home.php`
+  (se eliminó `ventasPorDiaYNegocio()`, ya sin uso), `app/views/home/index.php`
+  (`home_sparkline()` → `home_barras_comparativas()`, markup de filtros/
+  tarjetas/resumen financiero/estado por negocio actualizado),
+  `assets/estilo.css` (clases `.kpi-*`/`.periodo-filtro`/
+  `.grafico-comparativo*` nuevas; `.act-rojo`/`.act-azul` de la ronda
+  anterior y `.nr-card .spark` se eliminaron por quedar sin uso).
+- Probado en el navegador: las 4 tarjetas con fondo claro y sin subrayado;
+  filtros en una sola barra con el período seleccionado bien diferenciado;
+  Resumen financiero con Balance y "Sin movimiento" en Compras cuando
+  corresponde; "Comparativa entre negocios" con los 2 negocios reales y
+  sus 4 barras coloreadas; responsivo en escritorio y móvil (375px);
+  **Home de vendedor confirmado una vez más sin ningún cambio**.
+  `scripts/smoke.php` 76/76; `php -l` limpio en los 3 archivos PHP tocados.
+
+**Home de administrador — tercera revisión, simplificación (2026-12-17,
+mismo día)**: el dueño encontró la segunda revisión poco satisfactoria —
+se simplifica el filtro y se vuelve al diseño anterior de las tarjetas.
+- **Filtros generales eliminados por completo**: se sacaron el selector de
+  negocio y los botones Hoy/Semana/Mes/Año (`.filtros-home`/`.periodo-filtro`,
+  de la ronda anterior, **eliminados del CSS**, ya sin uso). En su lugar,
+  un **único selector de año** (`?anio=`, año actual ± 1 — `$aniosDisponibles`,
+  `range($anioActual-1, $anioActual+1)`), ubicado discreto arriba a la
+  derecha del saludo (`.saludo-cab-anio`/`.selector-anio`, CSS nuevo chico),
+  sin ocupar una sección propia. **El filtro por negocio desaparece sin
+  reemplazo**: todas las secciones vuelven a mostrar siempre los negocios
+  visibles completos. Nuevo método privado `rangoAnio(int $anio)`
+  (reemplaza a `rangoPeriodo()`, eliminado): año en curso = "a la fecha de
+  hoy" contra el mismo tramo del año anterior (mismo criterio "evitar
+  porcentajes engañosos" de siempre); año ya cerrado (o uno futuro, sin
+  datos todavía) = año completo contra año completo anterior.
+  **"Evolución de ventas" no se tocó**: su propio selector interno
+  (Semana/Mes/Año) sigue siendo siempre relativo a hoy, independiente del
+  año elegido arriba — a propósito, tal como se pidió "mantener su diseño
+  y funcionamiento actual" en la ronda anterior.
+- **Tarjetas principales: vuelven a ser las de "antes"**: se revirtió la
+  clase `.kpi-*` propia (fondo plano) de la segunda revisión y se volvió a
+  reusar **tal cual** el componente `.act-card`/`.actividad-grid` que ya
+  usa "Mi actividad" del Home de vendedor (degradado + ícono, el diseño
+  "de siempre") — Ventas `.act-verde`, Compras `.act-naranjo`, Gastos
+  **`.act-rojo`** (se re-agregó, la segunda revisión la había borrado junto
+  con las `.kpi-*`) y Balance `.act-celeste` (`.act-rojo` si da negativo,
+  mismo criterio ya validado antes). Se agregó `a.act-card { text-decoration:
+  none; }` para sacar el subrayado de las tarjetas que son link, sin tocar
+  la regla compartida `.act-card` en sí — inocuo para el vendedor, que
+  nunca usa `<a>` para estas tarjetas, solo `<div>`.
+  - **Bug real encontrado y corregido durante la implementación**: al
+    re-agregar `.act-rojo`, un comentario CSS nuevo contenía literalmente
+    `.act-*/.actividad-grid` en el texto — el `*/` de en medio cerraba el
+    comentario antes de tiempo, dejando el resto como CSS suelto inválido
+    y rompiendo el parseo de la regla `.act-rojo` que venía justo después
+    (Gastos/Balance se veían sin color de fondo y con el texto en el azul
+    de link por defecto del navegador). Corregido reescribiendo el
+    comentario sin el `*/` literal en medio — confirmado en el navegador
+    que las 4 tarjetas vuelven a verse con su degradado correcto.
+- **"Comparativa entre negocios" eliminada por completo**: la función
+  `home_barras_comparativas()`, el bloque que armaba `$grupos` en la vista,
+  y las clases CSS `.grafico-comparativo-leyenda`/`.gcl-item`/`.gcl-punto`/
+  `.grafico-comparativo`/`.barra-grupo-label` (todas exclusivas de esa
+  sección) se borraron — nada quedó "apagado pero presente".
+- **Sin cambios**: Evolución de ventas, Resumen financiero (sigue con los 4
+  indicadores/barras gruesas/"Sin movimiento" de la ronda anterior), Estado
+  por negocio (las tarjetas con tickets/ticket promedio, ya sin la mini-
+  gráfica desde la ronda anterior), Personal y asistencia, Requiere
+  atención y Herramientas — ninguno de estos bloques se tocó.
+- Archivos tocados: `app/Controllers/HomeController.php` (filtro
+  simplificado, `rangoPeriodo()` → `rangoAnio()`, clases `kpi-*` → `act-*`),
+  `app/views/home/index.php` (se sacó `home_barras_comparativas()` y el
+  bloque de filtros/comparativa, nuevo selector de año), `assets/estilo.css`
+  (se sacaron `.kpi-*`/`.filtros-home`/`.periodo-filtro`/`.grafico-comparativo*`;
+  se agregaron `.act-rojo`/`a.act-card`/`.saludo-cab-anio`/`.selector-anio`).
+  `app/Models/Home.php` y `app/Models/Trabajador.php` no se tocaron en esta
+  ronda (ninguna consulta nueva ni eliminada).
+- Probado en el navegador: selector de año (2025/2026/2027) recalcula
+  tarjetas/gráficos/Estado por negocio correctamente (2025 sin datos, todo
+  en $0, panel de Resumen financiero oculto como corresponde); las 4
+  tarjetas con degradado correcto y sin subrayado; sin "Comparativa entre
+  negocios" en ninguna parte de la página; responsivo en escritorio y móvil
+  (375px); **Home de vendedor confirmado sin ningún cambio**.
+  `scripts/smoke.php` 76/76; `php -l` limpio en los 2 archivos PHP tocados.
+
+**Rediseño de `pos.php` para Caja Express en celular, orientación vertical
+(2026-12-19)**: la pantalla de Venta (`app/views/pos/index.php`, ver
+«Arquitectura del POS») es una sola plantilla compartida por las 3 cajas
+(Principal/Secundaria/Express — `CajaSesion.tipo`, expuesto a la vista como
+`$esExpress`) y por cualquier tamaño de pantalla. El dueño pidió una versión
+más compacta y cómoda para vender con una mano desde el celular, pero
+**exclusivamente** cuando se dan a la vez dos condiciones: Caja Express
+abierta Y el celular en vertical — nunca en Caja Principal/Secundaria, nunca
+en horizontal, nunca en tablet/escritorio (que de todas formas casi siempre
+superan los 700px de ancho).
+- **Cómo se acota el alcance**: `<body>` ahora lleva también
+  `data-caja="express"|"normal"` (un atributo nuevo, calculado con el mismo
+  `$esExpress` que ya existía — cero lógica nueva de negocio) además de su
+  `data-tema` de siempre. Todo el CSS nuevo vive en un único bloque
+  `@media (max-width: 700px) and (orientation: portrait)` al final de la
+  sección POS de `assets/estilo.css`, con cada regla prefijada
+  `body[data-caja="express"].pos-body` — el `.pos-body` de más (la propia
+  clase del `<body>`) no cambia a qué apunta el selector, solo le suma
+  especificidad para que gane de forma predecible sobre las reglas por tema
+  de `assets/pos-temas.css` (ver el hallazgo de Alta visibilidad más abajo).
+  Fuera de esa combinación exacta de ancho+orientación+caja, ninguna regla
+  nueva aplica y la pantalla se ve exactamente igual que antes.
+- **Encabezado**: se ocultan `.pos-marca` ("Venta") y `.pos-cajero`
+  ("Atiende: ...") — `.pos-identidad` (negocio/caja) ya se ocultaba en
+  celular desde antes. Queda solo "Minimark" + "Opciones".
+- **Campo de código**: la etiqueta de texto se esconde y su ícono de
+  código de barras pasa a superponerse dentro del campo (un nuevo
+  contenedor `.pos-cod-grupo` envuelve la etiqueta+el input — por fuera de
+  esta combinación se comporta exactamente igual que antes, son los mismos
+  dos elementos con el mismo `gap`). El placeholder se acorta a "Escanea o
+  escribe el código" (nueva rama en el ternario ya existente de
+  `$temaPos`, ahora también mirando `$esExpress` — ver también
+  `aplicarTema()` en el JS, que hace lo mismo al cambiar de tema sin
+  recargar la página).
+- **Botón "Escanear con cámara" (`#btnEscanearCamara`)**: puramente visual
+  a pedido explícito del dueño — sin permisos de cámara, sin librería,
+  **sin ningún `addEventListener`** — un botón que no hace nada al
+  presionarlo todavía, dejado identificado en el HTML para conectar la
+  función real más adelante. Ícono nuevo `'camara'` en `lib/ui.php::icono()`.
+- **Botón "Agregar producto"**: pasa a mostrar un ícono "+" (ícono nuevo
+  `'agregar'`) y oculta la palabra "Enter" (ya no dice "Enter · Agregar
+  producto"), centrado. El texto queda en un `<span id="btnAgregarTxt">`
+  propio para que `aplicarTema()` (el JS que ya actualizaba este texto al
+  cambiar de tema en vivo) pueda seguir haciéndolo sin destruir el ícono.
+- **Atajos rápidos**: de la fila completa (Producto común/Buscar/Borrar/
+  Consultar precios/Solicitar productos) solo quedan a la vista las 3
+  primeras, en una grilla de 3 columnas sin el prefijo de tecla (`Ctrl+P`/
+  `F10`/`Supr`, ocultos solo visualmente — el clic/atajo de teclado real no
+  se tocó). "Consultar precios" y "Solicitar productos" (`#btnFV`/
+  `#btnReposicion`) se ocultan y quedan accesibles desde el menú
+  "Opciones": dos ítems nuevos (`.menu-item-express`, ocultos salvo en esta
+  combinación) que solo **reenvían el clic** al botón real
+  (`$('btnFV').click()`/`$('btnReposicion').click()`) — ninguna lógica
+  duplicada, un solo punto de verdad para cada acción.
+- **Tabla del carrito**: encabezados cortos (Producto/Precio/Cant./
+  Subtotal — ya no "Código de barras"/"Descripción del producto"/"Precio
+  venta", la columna de código ya se ocultaba en celular desde antes),
+  anchos de columna 40/20/15/25%, nombres largos permiten salto de línea en
+  vez de cortarse. Mensaje de carrito vacío simplificado ("Escanea o busca
+  un producto para comenzar.", sin mencionar atajos de teclado). Ambos
+  casos usan el mismo patrón: dos `<span>` (texto largo/corto) y CSS que
+  muestra uno u otro — el texto original sigue intacto para cualquier otro
+  caso.
+- **Pie de página**: el contador de carrito pierde la palabra "Productos"
+  (queda solo el número), "Cobrar" pierde el indicativo "F12", y "Total"
+  usa `font-size: clamp(...)` para que un monto de 7+ cifras
+  (ej. $1.250.000) siga cabiendo sin cortarse incluso a 320px de ancho —
+  probado explícitamente con ese caso. `env(safe-area-inset-bottom)` en el
+  padding inferior para no quedar tapado por los controles del navegador en
+  celulares con gestos.
+- **Hallazgo durante la implementación (conflicto con el tema Alta
+  visibilidad)**: ese tema (`assets/pos-temas.css`) agranda letras/paddings
+  en casi todos los mismos elementos que este rediseño achica, con
+  selectores que en varios casos **empatan o superan** en especificidad a
+  `body[data-caja="express"] .selector` a secas (ej. `.pos-tabla
+  .c-num.c-imp` con dos clases, más específico que `.pos-tabla thead th`) —
+  como `pos-temas.css` se carga después de `estilo.css`, ganaba el tema por
+  orden de aparición en un empate. Se resolvió agregando `.pos-body` a
+  todos los selectores nuevos (sube la especificidad sin cambiar a qué
+  apuntan, porque el `<body>` ya tiene esa clase) y, para el único caso que
+  seguía empatando (el encabezado "Subtotal", que hereda `.c-num.c-imp`),
+  un `!important` puntual y comentado. Confirmado en el navegador que los 3
+  temas (Clásico/Oscuro/Alta visibilidad) se ven bien en este modo, en vivo
+  (cambio de tema sin recargar) y recargando la página.
+- **Deliberadamente sin tocar**: Caja Principal/Secundaria (en cualquier
+  tamaño), escritorio/tablet, celular en horizontal, la lógica de ventas/
+  cobro/promociones, el service worker, la cola de ventas sin internet, los
+  permisos de usuario. Probado: Caja Principal en celular vertical se ve
+  igual que antes (con todos sus atajos de teclado a la vista); Caja
+  Express en tablet (768px) y en celular horizontal (667×320) se ve igual
+  que antes de este cambio.
+- Archivos tocados: `app/views/pos/index.php` (atributo `data-caja`,
+  `.pos-cod-grupo`, botón de cámara, ícono+span en "Agregar producto",
+  textos cortos de tabla/carrito vacío, 2 ítems nuevos en "Opciones" +
+  su reenvío de clic, `aplicarTema()` ajustado), `assets/estilo.css` (clases
+  base ocultas por defecto + el bloque `@media` nuevo), `lib/ui.php`
+  (íconos `'camara'`/`'agregar'`). Ningún archivo de `lib/pos.php`, ningún
+  Modelo ni ninguna tabla de la base de datos.
+- Probado en el navegador (ambiente local XAMPP) a 320/375/390/412/430px de
+  ancho con Caja Express real: carrito vacío, un producto, varios productos,
+  nombres largos (hasta 81 caracteres), monto alto ($1.250.000) sin
+  desbordar, los 3 temas, cambio de orientación vertical→horizontal→vertical
+  sin perder el carrito (se apoya en el respaldo local ya existente, no se
+  tocó), menú "Opciones" con los 2 accesos nuevos funcionando, botón de
+  cámara confirmado inerte (sin handler). `scripts/smoke.php` 76/76;
+  `php -l` limpio en los 2 archivos PHP tocados.
+- **Pendiente** (fuera del alcance de esta ronda, a propósito): conectar de
+  verdad el botón de escanear con cámara (permisos de cámara, librería de
+  lectura de código de barras) — el dueño pidió dejarlo solo preparado por
+  ahora.
+
+**Ajustes visuales de Caja Express en celular, segunda ronda (2026-12-19)**:
+tres retoques finos al rediseño de arriba, a pedido del dueño tras ver el
+resultado ("me gustó mucho"), para acercarlo más a la maqueta original. Mismo
+alcance exacto que la ronda anterior (solo `body[data-caja="express"].pos-body`
+dentro de `@media (max-width:700px) and (orientation:portrait)`): nada de esto
+toca Caja Principal/Secundaria, escritorio/tablet ni celular en horizontal.
+- **Íconos de color en los 3 atajos rápidos**: "Prod. común" (ícono `caja`,
+  azul), "Buscar" (ícono `lupa`, azul) y "Borrar" (ícono `basurero`, rojo) —
+  los tres ya existían en `lib/ui.php::icono()`, no se agregó ninguno nuevo.
+  El color se aplica con dos clases chicas y genéricas (`.pos-tecla-ic-azul`/
+  `.pos-tecla-ic-rojo`, `color: var(--azul)`/`var(--rojo)` — el SVG usa
+  `stroke="currentColor"`, así que alcanza con el color de texto). Los
+  textos largos "Producto común"/"Borrar art." se acortaron a "Prod.
+  común"/"Borrar" **solo en este modo**: mismo patrón de dos `<span>`
+  (`.pt-txt-larga`/`.pt-txt-corta`) que ya se usaba para la tabla y el
+  carrito vacío — fuera de Caja Express celular, el botón sigue mostrando el
+  texto completo de siempre. "Buscar" no cambia de texto, así que no
+  necesitó los dos `<span>`.
+- **Pie de cobro, proporciones ~24/32/40%** (carrito/Cobrar/Total, el dueño
+  pidió ~30/40/30 pero aclaró que son orientativos): Cobrar se angostó y
+  centra su texto; el carrito gana un poco de tamaño en su ícono y en el
+  número (sin el texto "Productos", que ya se ocultaba); el recuadro de
+  Total se ensanchó y su fuente subió a `clamp(16px, 5.8vw, 24px)` (antes
+  `clamp(15px, 5.2vw, 21px)` sobre un `max-width:46vw` fijo). **Medido en el
+  navegador, no solo calculado a ojo**: con un monto simulado de
+  `$1.250.000` y un contador de 2 dígitos, se comparó el `scrollWidth`
+  (ancho que el texto necesita) contra el `clientWidth` (ancho real
+  disponible) de los 3 elementos a 320px — el primer reparto probado
+  (26/34/40%) todavía cortaba el monto ("$1.250...."); con 24/32/40% más un
+  padding más angosto en Cobrar (`14px 4px`, `font-size:17.5px`) los tres
+  calzan exactamente (0 px de diferencia) a 320px, y con margen de sobra a
+  375/390/430px.
+- **Barra de estado (pie inferior) a una sola fila, simplificada**: antes
+  mostraba hasta 3 indicadores ("Listo para vender" / "Catálogo
+  actualizado" / "Conectado"), y con el tema Alta visibilidad activo
+  literalmente se partía en 2 filas a este ancho (`pos-temas.css` tiene
+  `body[data-tema="alta_visibilidad"] .pos-estado { flex-wrap: wrap; }`
+  dentro de su propio `@media (max-width:700px)` — mismo punto de quiebre
+  que el de Caja Express). Ahora, en este modo: a la izquierda queda el
+  punto + el mensaje dinámico de siempre (`#posEstadoTxt`, sin tocar su
+  lógica); a la derecha, **solo el punto de color de conexión** (`#posSyncTxt`,
+  el texto "Conectado"/"Sin conexión"/etc., se oculta con CSS, la lógica de
+  `pintarEstadoSync()` no se tocó). El aviso de catálogo
+  (`#avisoCatalogo`/`pintarEstadoCatalogo()`, con sus 4 estados internos
+  `pec-sync`/`pec-error`/`pec-stale`/`pec-ok`) se oculta por completo
+  **salvo que sea `pec-error` o `pec-stale`** (un error real de
+  sincronización, o más de 10 minutos/offline sin poder verificar el
+  catálogo) — la comprobación periódica contra el servidor sigue
+  funcionando exactamente igual, solo cambia cuándo se le muestra algo al
+  vendedor: en el día a día (`pec-ok`/`pec-sync`) no se ve nada a la
+  derecha salvo el punto de conexión; si de verdad hay un problema, el
+  aviso de catálogo reaparece. La regla que fuerza una sola fila
+  (`flex-wrap: nowrap` con la especificidad `.pos-body` de siempre) le
+  gana a la de Alta visibilidad sea cual sea el tema activo — confirmado
+  cambiando a Alta visibilidad en vivo (Opciones → Temas) y recargando la
+  página.
+- Archivos tocados: `app/views/pos/index.php` (los 3 botones de atajos
+  rápidos, con íconos y los `<span>` de texto corto) y `assets/estilo.css`
+  (clases base nuevas `.pt-txt-corta`/`.pos-tecla-ic`/`.pos-tecla-ic-azul`/
+  `.pos-tecla-ic-rojo` ocultas-por-defecto, y el bloque `@media` existente
+  ampliado/reescrito para el pie y la barra de estado). `lib/ui.php` no se
+  tocó (los 3 íconos usados ya existían). Ningún archivo de `lib/pos.php`,
+  ningún Modelo ni ninguna tabla de la base de datos.
+- Probado en el navegador (XAMPP local, Caja Express real, negocio "El
+  Maitén"): 320/390/430px con un monto simulado de 7 cifras sin cortarse
+  (medido con `scrollWidth`/`clientWidth`, no solo a ojo); los 3 temas
+  (Clásico/Oscuro/Alta visibilidad) con la barra de estado en una sola fila
+  en los tres; captura final con 2 productos reales en el carrito para
+  comparar contra la maqueta. `scripts/smoke.php` 76/76; `php -l` limpio.
+
+**Tercer ajuste — botón Cobrar más grande (2026-12-19)**: el dueño pidió
+darle más protagonismo visual a "Cobrar" (de ~32% a ~45% de ancho, y 5% más
+de alto), sin tocar color/tipografía/bordes ni ningún otro elemento. Subió
+de 32% a **35%** de ancho (`flex-basis`) y su padding vertical de 14px a
+15px (~+4%, la altura real pasó de 49px a 51px). No llegó al 45% pedido: se
+midió en el navegador (`scrollWidth` vs `clientWidth` a 320px, el ancho más
+angosto que se prueba) que ir más allá de 35% obligaba a angostar el
+recuadro de Total por debajo de lo que necesita un monto de 7 cifras
+($1.250.000) para no cortarse — una garantía ya probada en la ronda
+anterior que no correspondía sacrificar sin que el dueño lo pidiera
+explícitamente. El espacio para Cobrar salió achicando el "slack" sobrante que tenía Total
+(de 44% a 41% de ancho, sin tocar su tamaño de letra ni su padding — sigue
+sin cortarse), no el del carrito (se mantuvo en 24%, intacto). Confirmado sin cortes a
+320/375/430px y sin cambios en Caja Principal/Secundaria ni escritorio.
+
+**Escáner de código de barras por cámara en Caja Express celular (2026-12-19,
+Etapas 1-6 completas — probado por el dueño en su celular real, funcionando)**:
+primera versión funcional del botón
+`#btnEscanearCamara` (hasta ahora puramente visual). Plan completo
+aprobado por el dueño antes de tocar código; detalle de diseño y
+alternativas descartadas vive en el plan de esa sesión, acá el resumen de
+lo implementado y verificado.
+- **No se partió de cero**: `app/views/catalogo/index.php` ("Consultar
+  Catálogo") ya tenía un escáner híbrido `BarcodeDetector` nativo +
+  `ZXing` de respaldo, probado en producción — se reutilizó el mismo
+  patrón y la misma librería ya vendorizada (`assets/zxing.min.js`), sin
+  agregar ninguna dependencia nueva. La diferencia: ahí la cámara se
+  cierra apenas lee un código (una sola búsqueda); acá queda **abierta**
+  para escanear varios productos seguidos durante una venta completa, lo
+  que exigió diseñar de cero una lógica anti-duplicados (ver abajo) que
+  Catálogo no necesita.
+- **Formatos**: `ean_13`, `ean_8`, `upc_a`, `upc_e`, `code_128`, `itf` —
+  medido contra el catálogo real (3.962 productos): 89% son EAN-13, el
+  resto EAN-8/UPC-A y un puñado de códigos de 14 dígitos (GTIN-14/ITF,
+  cajas/bultos) o alfanuméricos legados ya documentados aparte. Antes de
+  usar `BarcodeDetector` se llama a `BarcodeDetector.getSupportedFormats()`
+  y se cruza con esta lista — si el navegador no soporta ninguno, cae a
+  ZXing en vez de crear un detector inútil. El código siempre se trata
+  como texto (nunca se castea a número), preservando ceros iniciales.
+- **Distribución en pantalla**: al abrir la cámara, el `<body>` gana la
+  clase `scanner-activo` (además de `data-caja="express"` de siempre) —
+  reorganiza la pantalla ocultando encabezado/barra de código/atajos/
+  pestañas (`display:none`, puro CSS). El pie de cobro (contador/Cobrar/
+  Total) y la barra de estado **no se tocan** — conservan su alto natural
+  de siempre (`flex: 0 1 auto` implícito), así Cobrar nunca queda
+  apretado. Cámara y tabla se reparten **todo lo que sobra** de ese alto
+  en proporción **40:45** vía `flex-grow` (`#posScanner { flex: 40 1 0 }`,
+  `.pos-main { flex: 45 1 0 }`) — **ajustado el 2026-12-19** tras la
+  primera prueba real del dueño en su celular, donde un alto fijo en
+  `dvh` (`flex: 0 0 45dvh`) dejaba la tabla casi tapada por la cámara: el
+  reparto por `flex-grow` se recalcula solo contra el espacio realmente
+  disponible del navegador en cada celular, en vez de asumir un alto fijo
+  de viewport. Cerrar el escáner solo quita la clase: nada de HTML se
+  mueve ni se recrea, la interfaz vuelve exacta. Recuadro guía con el
+  exterior oscurecido (`box-shadow` de una sola regla) y recorte real del
+  frame a esa zona (un `<canvas>` oculto, mismo porcentaje 78%×32% que
+  dibuja el CSS) antes de pasarlo al detector nativo — más preciso que el
+  video completo. **El último producto agregado/sumado siempre queda
+  visible en la tabla sin scroll manual**: no fue necesario tocar JS para
+  esto — `agregarLinea()` ya llamaba a `mostrarFilaSel()` (reutilizado tal
+  cual del flujo manual/lector físico), así que una vez que la tabla tiene
+  una altura razonable (el ajuste 40/45 de arriba) ese desplazamiento
+  automático ya funciona solo.
+- **Integración con el carrito, sin lógica duplicada**: la lectura
+  confirmada hace `$('codigo').value = codigo; agregarPorCodigo()` — la
+  misma función que ya usaba el lector físico y el tecleo manual, sin
+  tocar `agregarLinea()`/`buscarLocal()`/precios/promociones/IVA.
+  **Único cambio a código ya existente**: `agregarPorCodigo()` ahora
+  **devuelve una Promise** con el resultado real (`{ok:true, producto}` o
+  `{ok:false, motivo:...}`) en vez de no devolver nada — los dos usos de
+  siempre (clic en "Agregar producto", Enter en el campo) no leen ese
+  valor, así que no notan ninguna diferencia. `api()` ganó un parámetro
+  opcional `señal` (`AbortSignal`) que reenvía a `fetch` — tampoco cambia
+  nada para quien no lo pasa.
+- **Anti-duplicados** (el punto más delicado, diseño propio — Catálogo no
+  lo necesita): confirmar un código nuevo exige **2 lecturas consecutivas
+  iguales**; una vez agregado queda "bloqueado" y se ignoran nuevas
+  lecturas de ese mismo código **mientras siga viéndose**, liberándose
+  recién cuando deja de coincidir **y además** pasaron ≥850ms reales sin
+  verlo (`UMBRAL_AUSENCIA_MS`, ajustable, acordado en 700-1000ms) — cada
+  vez que sigue viéndose el mismo código, ese reloj se reinicia, así que
+  una pérdida de foco de un par de frames nunca libera el bloqueo por
+  error. Un código **distinto** al bloqueado se confirma de inmediato
+  (contador de candidato independiente) — nunca hay que esperar a que se
+  libere el anterior. El `procesando` que evita doble-disparo mientras se
+  agrega ya **no** es un timer fijo: se mantiene activo hasta que la
+  propia Promise de `agregarPorCodigo()` resuelve de verdad.
+- **Cancelar una búsqueda pendiente**: cada apertura de cámara crea un
+  `AbortController` propio; cerrar el escáner (botón ×, Cobrar, "Caja",
+  `visibilitychange`, `pagehide`, rotar a horizontal) lo aborta — cancela
+  el `fetch` real, así es imposible que una respuesta tardía del servidor
+  agregue algo al carrito después de cerrar la cámara o de ya estar
+  cobrando. "Cobrar" además cierra el escáner **antes** de abrir su
+  propio modal, para que nunca compitan por pantalla. Al cerrar también
+  se limpia `#codigo` (si quedó a medias por una cancelación) para no
+  dejarlo pegado al siguiente tecleo manual — bug encontrado y corregido
+  durante las pruebas (ver abajo).
+- **Mensajes de error en español**: los `DOMException` de `getUserMedia`
+  llegan en inglés (`NotAllowedError`, `NotFoundError`, etc.) —
+  `posScanMensajeError()` los traduce a mensajes claros ("Permiso de
+  cámara denegado. Habilita el acceso a la cámara desde tu navegador.",
+  "No se encontró ninguna cámara...", etc.).
+- **Bug encontrado y corregido durante las pruebas**: una promesa interna
+  de ZXing (`decodeFromVideoDevice`, que internamente pide la cámara)
+  quedaba sin capturar si el permiso se denegaba — quedaba como "Uncaught
+  (in promise)" en la consola en vez de mostrar el mensaje de error. Se
+  corrigió devolviendo esa promesa para que llegue al mismo `.catch()`
+  que ya maneja los demás errores.
+- **Sonido de "producto no encontrado" — corregido (2026-12-19)**: el
+  dueño reportó que, probando en su celular real, no escuchaba ningún
+  pitido al escanear un código inexistente. Causa real: `posScanBeep()`
+  creaba un `AudioContext` nuevo en cada pitido, desde dentro de un
+  `.then()` de una Promise (no dentro del clic original del vendedor) —
+  un navegador puede crear ese contexto ya "suspendido" si no detecta que
+  viene de un gesto real, y entonces no suena nada. Se corrigió creando
+  **un solo** `AudioContext` (`scanAudio`) dentro de `abrirScanner()`
+  (ahí sí corre directo desde el `click`) y reutilizándolo para todos los
+  pitidos de esa sesión de cámara (con `.resume()` defensivo si quedó
+  suspendido), cerrándolo recién en `cerrarScanner()`. De paso, "no
+  encontrado" pasó de un pitido grave largo a **dos pitidos cortos**
+  (330Hz, 90ms, con 150ms de separación) — más fácil de distinguir del
+  pitido agudo único de éxito (880Hz, sin cambios) sin mirar la pantalla.
+  No se repite en bucle mientras el mismo código sigue en cámara: ya lo
+  evitaba el bloqueo anti-duplicados existente (`dup.bloqueado`), no hizo
+  falta ninguna lógica nueva para eso.
+- **Archivos tocados**: `app/views/pos/index.php` (panel `#posScanner`,
+  todo el bloque de JS del escáner, la adaptación mínima de
+  `agregarPorCodigo()`/`api()`, y el `AudioContext` persistente de arriba)
+  y `assets/estilo.css` (clases `.pos-scanner*` + la reorganización
+  `scanner-activo` con el reparto 40/45 por `flex-grow`, mismo `@media` y
+  prefijo `body[data-caja="express"].pos-body` de siempre). `lib/ui.php`
+  no se tocó (los íconos de cámara/cerrar ya existían). `sw.js` tiene
+  `zxing.min.js` en `ESTATICOS` (`VERSION = 'pos-v3'`). Nada de
+  `lib/pos.php`, ningún Modelo ni ninguna tabla.
+- **Probado hasta ahora** (sin cámara física real disponible en el
+  ambiente de desarrollo — XAMPP local sin dispositivo; eso queda para la
+  prueba final con el celular del dueño vía `adb reverse`, ver el plan):
+  selección híbrida real confirmada (en el navegador de prueba no hay
+  `BarcodeDetector`, cayó correctamente a ZXing, que cargó y pidió cámara
+  de verdad); permiso denegado mostró el mensaje en español esperado sin
+  errores sueltos en consola; la máquina anti-duplicados se probó
+  **simulando la secuencia de lecturas por código** (un gancho de prueba
+  temporal, ya retirado del archivo) contra el carrito **real** de una
+  Caja Express abierta, con **productos reales del catálogo** (Pepsodent,
+  Casata, Pegamento, Jabón Le Sancy): código nuevo confirma recién al
+  segundo acierto; sostenerlo ~1s seguido agrega una sola unidad; retirarlo
+  (≥850ms de ausencia) y volver a presentarlo agrega una segunda unidad;
+  un código distinto se agrega de inmediato sin esperar; una pérdida de
+  foco momentánea (360ms, bajo el umbral) no duplica ni libera el bloqueo;
+  un código inexistente marca el recuadro en rojo sin tocar el carrito ni
+  repetir el mensaje en bucle; cerrar la cámara a mitad de una búsqueda al
+  servidor canceló la petición de verdad (carrito sin cambios, estado
+  limpio); Cobrar cierra el escáner antes de abrir su modal. Ingreso
+  manual y lector físico (Enter) confirmados funcionando exactamente
+  igual que siempre. `scripts/smoke.php` 76/76; `php -l` limpio.
+- **Probado con celular real (2026-12-19)**: instalado en app.minimark.cl,
+  el dueño hizo varias ventas de prueba reales desde su celular — el
+  reconocimiento de códigos de barras por cámara funciona. De esa misma
+  prueba salieron tres ajustes (reparto 40/45 de pantalla, el pitido de
+  "no encontrado" y el teclado virtual de abajo), pendientes de que el
+  dueño confirme en su celular que quedaron bien.
+- **Teclado virtual no deseado al abrir Caja Express (2026-12-19)**: el
+  campo de código (`#codigo`) necesita el foco SIEMPRE (así el lector
+  físico USB/Bluetooth "teclea" ahí sin que la vendedora toque nada), pero
+  tenía `autofocus` nativo, y en el celular eso abría el teclado en
+  pantalla y tapaba media venta. Se sacó el `autofocus` del `<input>` y se
+  armó un control dinámico con **`inputmode="none"`** (nunca `readonly`/
+  `disabled`, que sí habrían roto el lector físico):
+  - `esExpressMovilVertical()` — mismo criterio que toda regla CSS de esta
+    pantalla: `data-caja="express"` + `matchMedia('(max-width:700px) and
+    (orientation:portrait)')`. Fuera de ese caso (escritorio, Caja
+    Principal/Secundaria, horizontal) nada de esto se activa — el campo
+    se enfoca exactamente igual que con el `autofocus` de siempre.
+  - `focoCodigoSinTeclado()` — pone `inputmode="none"` (solo si aplica el
+    caso de arriba) y enfoca. Reemplaza los 3 lugares que ya hacían
+    `$('codigo').focus()` a secas (`cerrarModal()` — cubre cerrar
+    cualquier modal, incluida la búsqueda ambigua y el fin de una venta;
+    el clic genérico en cualquier parte de la pantalla que no sea un
+    control; `desbloquear()` del cerrojo de PIN) y se agregó donde
+    todavía faltaba: el foco inicial de la página (en vez del `autofocus`
+    retirado) y al cerrar el escáner de cámara (`cerrarScanner()` — el
+    campo queda sin foco mientras la cámara está abierta porque
+    `.pos-barra` se oculta con `display:none`).
+  - `focoCodigoConTeclado()` — la vendedora tocó el campo a propósito
+    (`touchstart`/`mousedown` en `#codigo`): recién ahí se quita
+    `inputmode`, y como cambiar el atributo solo no siempre reabre el
+    teclado si el campo ya tenía el foco, se repite el foco (`blur()` +
+    `focus()`) dentro del mismo toque para forzarlo. Solo actúa si el
+    campo estaba en `inputmode="none"` (si no, no hace nada) — así
+    también se "autocorrige" solo si cambia de orientación con el
+    atributo puesto.
+  - Probado en el navegador (simulando `touchstart`/clic, sin celular
+    real): a 375px con Caja Express, el campo arranca enfocado con
+    `inputmode="none"`; tocar el campo lo quita; un clic en cualquier otra
+    parte de la pantalla lo vuelve a poner; cerrar el escáner de cámara
+    deja el campo enfocado con `inputmode="none"` otra vez. A 1024px
+    (escritorio) el campo se enfoca igual que siempre, sin tocar
+    `inputmode` en ningún momento. `scripts/smoke.php` 76/76; `php -l`
+    limpio.
+- **Modificar cantidad por ventana emergente, Caja Express celular vertical
+  (2026-12-19)**: tocar una fila del carrito abre `#modalCantidad` (reusa el
+  marco genérico `.pos-modal`/`.pos-modal-fondo`/`abrirModal()`/
+  `cerrarModal()` de siempre, ya compatible con los 3 temas — cero CSS de
+  color nuevo, solo las clases `.mc-*` del selector de cantidad). Fuera de
+  ese caso (escritorio, Caja Principal/Secundaria) tocar una fila sigue
+  haciendo exactamente lo de siempre (solo la selecciona) — mismo guard
+  `esExpressMovilVertical()` que ya usa el campo de código.
+  - **Borrador, no edición en vivo del carrito**: el modal opera sobre
+    `cantidadModalValor` (una variable aparte) y solo llama a `promoDeLinea()`
+    para mostrar el subtotal en vivo — `carrito[i].cantidad` **no cambia**
+    hasta tocar "Confirmar". Así "Cancelar" no tiene que revertir nada: el
+    carrito de fondo simplemente nunca se tocó (se probó en el navegador:
+    subir a 4 con los botones y cancelar deja la fila en 1, intacta).
+  - **(−)/(+)**: siempre ±1 (`cantidadModalPaso()`), la misma regla de
+    siempre (igual que la tecla `+`/`−` de escritorio, `cambiarCantidad()`,
+    que no se tocó); se bloquean si el resultado sería ≤0. Tocar el número
+    (`#mcCantidad`, `inputmode="decimal"`) lo selecciona completo
+    (`focus` → `.select()`) y acepta cualquier decimal escrito a mano
+    (`numCantidad()`, propio — a diferencia de `num()` que ya existe, acá el
+    punto SIEMPRE es decimal, nunca separador de miles, porque una cantidad
+    nunca lleva miles) — así se mantienen las reglas de siempre para
+    productos por kilo (cantidades decimales arbitrarias) sin inventar una
+    granularidad nueva para los botones.
+  - **Validación**: `numCantidad()` rechaza negativos, cero y texto no
+    numérico — el error se muestra en el propio modal (`#mcErr`, mismo
+    patrón `.pos-modal-err` que ya usan los demás) sin cerrarlo ni tocar el
+    carrito. Probado: escribir "0" y Confirmar lo bloquea con el mensaje,
+    deja el carrito como estaba.
+  - **Confirmar reusa `pintarCarrito()`** (la misma función de siempre) para
+    recalcular promociones/subtotal/total — cero lógica de precios
+    duplicada. El teclado numérico **no se abre solo** al abrir el modal
+    (`abrirModal('modalCantidad')` sin el parámetro `foco`), solo al tocar
+    el número a propósito — mismo criterio que el campo de código de arriba.
+  - **Escáner de cámara**: si estaba activo al abrir el modal, se pausa el
+    reconocimiento (`scanPausado`, chequeado al principio de `posScanTick()`)
+    para que una lectura confirmada no agregue un producto mientras la
+    vendedora corrige la cantidad de otro — se reanuda solo al cerrar el
+    modal (`cerrarModal()`), sea por Confirmar o Cancelar. La cámara en sí
+    sigue encendida (no se detiene el stream), solo se ignoran sus lecturas
+    mientras tanto.
+  - Probado en el navegador a 375px (sin celular real): abrir el modal al
+    tocar la fila, +/+/+ sube la cantidad y el subtotal del modal en vivo
+    sin tocar el total del carrito de fondo; cancelar deja todo igual;
+    escribir "2.5" a mano y Confirmar actualiza carrito/total reales a
+    2,5×$3.000=$7.500; "0" rechazado con el error en el modal, sin tocar el
+    carrito. A 1024px (escritorio) tocar la fila solo la selecciona, sin
+    abrir ningún modal. `scripts/smoke.php` 76/76; `php -l` limpio.
+- **Botones de acciones rápidas ilegibles en tema oscuro, Caja Express
+  celular (2026-12-19)**: "Prod. común"/"Buscar"/"Borrar" se veían con
+  fondo blanco y texto casi blanco (ver captura del dueño). **Causa real,
+  encontrada revisando las reglas en conflicto** (no un simple "faltaba
+  CSS"): `body[data-caja="express"].pos-body .pos-tecla` (`assets/
+  estilo.css`, pensada para Clásico/Alta visibilidad) y
+  `body[data-tema="oscuro"] .pos-tecla` (`assets/pos-temas.css`): la de
+  `estilo.css` junta `data-caja="express"` + `.pos-body` (especificidad
+  0,3,1) y le gana de punta a punta a la de oscuro, que solo tiene
+  `data-tema="oscuro"` (especificidad 0,2,1) — nunca fue un empate, la de
+  oscuro simplemente tenía menos peso. Corregido en el origen: nueva regla
+  en `pos-temas.css`, scoped igual que la de
+  `estilo.css` (`@media (max-width:700px) and (orientation:portrait)`)
+  pero con **un selector más específico a propósito**
+  (`body[data-tema="oscuro"][data-caja="express"].pos-body .pos-tecla`,
+  junta `data-tema` y `data-caja` para superar con margen a la de
+  `estilo.css`) — gana sin ambigüedad, sin tocar la regla de `estilo.css`
+  que sigue sirviendo a Clásico/Alta visibilidad tal cual. Fondo
+  `var(--pos-surface-2)` (el mismo gris oscuro que ya usa el resto del
+  tema para paneles), texto `var(--pos-texto)` (blanco), borde
+  `var(--pos-borde)` (el mismo gris sutil que ya usa `.pos-tecla` de
+  escritorio en oscuro), hover/press con `var(--pos-surface-3)` (mismo
+  patrón que la versión de escritorio). Los íconos de "Prod. común"/
+  "Buscar" pasan a `var(--pos-azul)` y el de "Borrar" a `var(--pos-rojo)`
+  — los tonos "claros" que ya usa el resto del tema oscuro, en vez de los
+  `--azul`/`--rojo` del tema claro que usan esas mismas clases
+  (`.pos-tecla-ic-azul`/`.pos-tecla-ic-rojo`) en cualquier otro caso.
+  Probado en el navegador a 375px:
+  Oscuro con los 3 botones legibles (fondo gris oscuro, texto blanco,
+  íconos azul/rojo claros); Alta visibilidad y Clásico sin ningún cambio
+  visual. `scripts/smoke.php` 76/76; `php -l` limpio.
+
+**Revisión de seguridad/rendimiento previa a producción (Etapa 4,
+2026-12-20)**: auditoría completa (autenticación, integridad de ventas,
+rendimiento, caché/offline, respaldos) antes de armar el ZIP definitivo —
+ver `docs/DESPLIEGUE.md` para el checklist de respaldos. De ahí salieron
+estos cambios:
+
+- **Identificador de instalación** (`configuracion.instalacion_id`, un UUID):
+  se genera solo, una única vez (`App\Models\Configuracion::instalacionId()`,
+  INSERT/UPDATE idempotente — nunca se regenera si ya existe), y viaja al
+  navegador en cada carga de `pos.php` y en cada respuesta de
+  `pos_api.php?accion=catalogo` (constante JS `INSTALACION_ID`). El
+  navegador lo compara contra el que ya tenía guardado en su copia local del
+  catálogo (`compararInstalacion()`, usa el almacén `meta` de IndexedDB que
+  ya existía): si detecta una instalación distinta (ej. un celular que
+  probó contra `app.minimark.cl` antes de la instalación definitiva, u otra
+  base de datos restaurada), **vacía el catálogo local y la firma
+  guardada** — fuerza una bajada completa fresca en la próxima
+  comprobación, sin mezclar nunca datos de dos instalaciones.
+- **Atribución de ventas offline, nunca en silencio** (`PosApiController`,
+  acción `cobrar`): una venta encolada sin internet ahora viaja con
+  `instalacion_id`/`negocio_id`/`usuario_id`/`caja_sesion_id`/`creado_en`
+  además del `uuid` de siempre (campos opcionales: un navegador que no los
+  mande sigue funcionando exactamente igual que antes). Si esos datos
+  coinciden con la sesión HTTP que está sincronizando ahora mismo, se
+  registra normal — cubre tanto una venta en línea reciente como el caso
+  común de una venta offline que logra subir antes de que nada cambie. Si
+  **no coinciden** (otra persona abrió su propia caja en el mismo celular
+  antes de que la venta vieja lograra subir, la caja original ya se cerró,
+  o el dato es de otra instalación), **nunca se reasigna en silencio a
+  quien esté sincronizando**: se revalida la identidad ORIGINAL (que el
+  usuario exista, que esa caja sea de verdad suya, que siga con acceso al
+  negocio, y que la caja original siga abierta) y, si todo es coherente, se
+  registra con esa identidad original; si no, la venta completa (con su
+  `payload` entero, nada se pierde) queda guardada en la tabla nueva
+  **`ventas_revision`** (idempotente por `uuid`) y se deja un rastro en
+  Auditoría (`venta_pendiente_revision`) para que un administrador la
+  revise. El navegador recibe `{ok:true, revision:true}` (no es un error:
+  la venta ya quedó a salvo) y lo distingue de una subida normal con un
+  aviso aparte ("no se pudo atribuir automáticamente... quedó para revisión
+  administrativa"), sin dejar de sacarla de su cola local.
+- **Concurrencia venta↔cierre de caja** (`registrar_venta()` en
+  `lib/pos.php`): ahora toma `SELECT ... FOR UPDATE` sobre la fila de
+  `caja_sesiones` **dentro de su propia transacción**, igual que ya hacía
+  `cerrar_caja()` — antes era la única función de escritura de ventas que
+  no lo hacía. Si la caja ya se cerró (ej. un admin cerrándola justo
+  mientras alguien cobraba), la venta se rechaza con un mensaje claro en
+  vez de quedar insertada en una sesión cuyo corte ya se generó. La fecha
+  de la venta (`ventas.fecha`) respeta la hora ORIGINAL cuando viene de una
+  sincronización tardía (parámetro nuevo `$fechaOriginal`, validado: nunca
+  en el futuro) — `creado_en` (aparte, ya existía) sigue siendo la hora
+  real de inserción en la base, para auditoría.
+- **`firma_catalogo()` ahora SÍ detecta cambios de proveedor** (antes solo
+  miraba `productos`): se agregaron `proveedores.actualizado_en` y
+  `producto_proveedor.actualizado_en` (ambas `ON UPDATE CURRENT_TIMESTAMP`,
+  se actualizan solas con cualquier cambio de la fila — asignar/quitar un
+  proveedor, cambiar cuál es el principal, renombrar un proveedor), y la
+  firma ahora combina productos + ambas tablas. Antes, cambiar el
+  proveedor principal de un producto no refrescaba el catálogo ya
+  descargado en los celulares, afectando "Ventas por proveedor".
+- **`migrar.php` protegido** (antes: cualquier GET con sesión de admin ya
+  abierta lo ejecutaba al toque, sin confirmar ni CSRF): ahora un GET
+  muestra una pantalla de confirmación (sigue exigiendo admin) y la
+  migración real solo corre por POST con token CSRF válido. Sigue siendo
+  idempotente, sin cambios en esa parte. De paso pasó a cargar
+  `app/bootstrap.php` en vez de solo `lib/auth.php` directo (necesario para
+  `App\Core\Session`/`campo_csrf()` y el autoload de `App\Models\*`).
+- **Tabla nueva `ventas_revision`**: `uuid` único (mismo criterio
+  idempotente que `ventas`), guarda negocio/usuario/caja/instalación
+  *reclamados* (pueden no coincidir entre sí, por eso son columnas NULL-ables
+  con `ON DELETE SET NULL`), el motivo, el `payload` completo en JSON, y
+  cuándo/quién la resolvió. **Gestión desde Auditoría agregada el
+  2026-12-20** — ver "Gestión de ventas pendientes de revisión" más abajo.
+- **Correcciones menores**: `Producto::ventasSubquery()` (columna "unidades
+  vendidas" del listado de Productos) ahora descuenta artículos devueltos
+  (`devuelto_en IS NULL`), igual criterio que "Ventas por categoría/por
+  proveedor"; se quitó la constante `RUTA_PUBLICA` de `app/bootstrap.php`
+  (apuntaba a una carpeta `public/` que ya no existe desde 2026-12-03 y
+  nadie la usaba); se corrigió un comentario en `lib/db.php` que todavía
+  mencionaba `api/facturas.php` (retirado 2026-12-10).
+- **Bug real encontrado de paso, ya corregido**: el aviso "Tienes N
+  venta(s) sin subir..." antes de ir a Caja/Salir llevaba **años sin
+  dispararse nunca** — su `querySelectorAll('a.pos-btn-top')` buscaba una
+  clase que ningún enlace real tiene (los botones son `#btnIrCaja`/
+  `#btnSalir`, clase `menu-item`). Corregido apuntando a los ids reales,
+  registrado **antes** que los demás listeners de esos mismos botones
+  (aparcar el carrito, guardar Reposición, cerrar el escáner) y con
+  `stopImmediatePropagation()` para que de verdad corte la navegación en
+  vez de solo avisar mientras otro listener la deja pasar igual.
+- **Respaldo**: ver `docs/DESPLIEGUE.md`, sección "Respaldo y recuperación
+  segura" (checklist de las 4 cosas que hay que poder recuperar: BD,
+  facturas en PDF, fotos de precios FV y `config.php` — las dos últimas sin
+  ningún mecanismo automático todavía, documentado qué falta).
+- **Archivos tocados**: `lib/esquema.sql`/`migrar.php` (columnas/tabla
+  nuevas); `lib/pos.php` (`registrar_venta()`, `firma_catalogo()`);
+  `app/Models/Configuracion.php` (`instalacionId()`); `app/Models/Venta.php`
+  (`registrarParaRevision()`, parámetro nuevo en `registrar()`);
+  `app/Models/Producto.php` (`ventasSubquery()`);
+  `app/Controllers/PosApiController.php` (acción `cobrar`, acción
+  `catalogo`); `app/Controllers/PosController.php` (pasa `instalacionId` a
+  la vista); `app/views/pos/index.php` (constante `INSTALACION_ID`, payload
+  de `cobrar()`, `compararInstalacion()`, mensajes de `sincronizarCola()`,
+  el aviso de ventas pendientes corregido); `app/bootstrap.php`/`lib/db.php`
+  (limpieza); `migrar.php` (pantalla de confirmación + CSRF).
+- **Probado**: migración aplicada contra la base local; el candado rechazó
+  de verdad una venta de prueba apuntada a una caja ya cerrada;
+  `ventas_revision` confirmada idempotente (2 intentos con el mismo uuid =
+  1 fila) y su registro en Auditoría verificado; `firma_catalogo()`
+  verificada que cambia al marcar otro proveedor como principal (antes no
+  cambiaba); `PosController::index()` invocado directo (sesión simulada,
+  sin pasar por el navegador) para confirmar que `INSTALACION_ID` se
+  renderiza bien y sin ningún aviso de PHP visible; el bloque de JavaScript
+  completo de `pos/index.php` verificado sintácticamente válido con
+  `node --check`. `php -l` limpio en los 9 archivos PHP tocados;
+  `scripts/smoke.php` 76/76. Respaldo completo previo en `_respaldos_web/`
+  (fuera de `web/`).
+
+### Gestión de ventas pendientes de revisión (2026-12-20)
+
+Primera versión para consultar y administrar las filas de `ventas_revision`
+directamente desde el sistema (antes solo se podían mirar en la base de
+datos). **Exclusivamente de consulta/descarte** — no regulariza (no crea una
+venta real, no modifica ventas/cajas/inventario/fiados ya registrados, no
+reabre una caja cerrada, no borra filas físicamente): la regularización
+queda para una etapa posterior, a propósito.
+
+- **Dos pestañas dentro de Auditoría** (`configuracion_auditoria.php?tab=...`,
+  mismo Controlador/Vista de siempre — `ConfiguracionController::auditoria()`
+  branchea por `$tab`, `app/views/configuracion/auditoria.php` muestra una u
+  otra sección): "Registro de actividad" (la de siempre, sin cambios de
+  lógica) y "Ventas pendientes de revisión" (nueva). Ambas exigen
+  `exigirPermiso('configuracion')` (solo admin), sin cambios.
+- **`App\Models\VentaRevision`** (nuevo): `contarPendientes()` (para el
+  contador rojo), `listado()`/`contarListado()` (filtros negocio/estado/fecha,
+  pendientes primero y luego más recientes), `porId()`, `descartar()` — el
+  único método que escribe, y solo sobre esta tabla (`UPDATE ... WHERE id = ?
+  AND estado = 'pendiente'`: si ya no estaba pendiente, no hace nada y
+  devuelve `false` — así no se puede descartar dos veces ni, si en el futuro
+  se agrega algo que reintente el POST, reactivar una fila ya resuelta).
+- **Columnas nuevas en `ventas_revision`** (idempotente en `migrar.php` +
+  reflejadas en `lib/esquema.sql`, la tabla ya existía desde Etapa 4):
+  `estado VARCHAR(20) DEFAULT 'pendiente'` (`pendiente`|`descartada` — las
+  únicas dos por ahora; una venta legítima que necesite regularizarse se
+  queda "pendiente" hasta que esa funcionalidad exista),
+  `motivo_descarte VARCHAR(255) NULL`, `observaciones TEXT NULL`, más el
+  índice `idx_vrevision_estado`.
+- **Listado**: columnas Fecha y hora original (leída del `payload` JSON —
+  `creado_en` que mandó el cliente al vender; si faltara, se muestra la de
+  recepción del servidor marcada con un asterisco), Negocio, Vendedor, Caja,
+  Monto total (recalculado del propio `payload` — suma de `pagos` o, si no
+  hay, de `items`), Motivo, Estado y Acciones. Filtros por negocio/estado/
+  fecha; pendientes primero, luego más recientes.
+- **"Ver detalle"**: reutiliza el mismo mecanismo sin JS propio que ya usaba
+  "Registro de actividad" (`<template>` + `.btn-ver-corte[data-detalle]` +
+  el modal compartido `#modalDetalleAud`) — muestra fecha original/de
+  recepción, negocio, vendedor y caja originales, UUID, motivo, productos
+  (nombre/cantidad/precio/descuento) y medios de pago, **todo leído tal cual
+  del `payload` guardado**, nunca recalculado contra el catálogo actual.
+- **"Descartar"**: enlace `?descartar=ID` que precarga un modal (mismo
+  patrón sin JS que `?editar_rep=ID` en `proveedores/ficha.php`) con un
+  `<select>` de motivos sugeridos (Venta duplicada/Venta de prueba/
+  Instalación anterior/Error de registro/Otro, con un campo "Especificar"
+  que aparece solo con "Otro") + observaciones libres, obligatorio elegir
+  motivo. El POST exige CSRF, valida que el motivo no esté vacío, y llama
+  `VentaRevision::descartar()` + `registrar_auditoria()` (módulo `ventas`,
+  acción `descartar_venta_revision`) — la fila queda en la base de datos
+  (nunca se borra), visible para siempre en el listado con estado
+  "Descartada" y su motivo/observaciones/admin responsable/fecha.
+- **Contador rojo**: `VentaRevision::contarPendientes()` se calcula **una
+  sola vez al renderizar el menú** (`lib/ui.php`, junto al ítem
+  "Configuración" — es el único ítem real del sidebar para llegar a
+  Auditoría, que vive como pestaña dentro de ese módulo) y junto al nombre
+  de la pestaña — **sin ningún sondeo periódico** (a diferencia del badge de
+  Reposición, que sí tiene JS de polling porque ahí hace falta tiempo real;
+  acá no). Se oculta solo si el conteo es 0.
+- **`migrar.php`**: el mensaje de la pantalla de confirmación (agregada en
+  Etapa 4) decía "No borra ni altera ningún dato existente" — texto
+  corregido a algo más preciso: explica que aplica actualizaciones
+  pendientes de la base de datos y recomienda respaldar antes de continuar.
+  No se tocó la lógica de la migración.
+- **Archivos tocados**: `lib/esquema.sql`/`migrar.php` (columnas nuevas +
+  mensaje corregido); `app/Models/VentaRevision.php` (nuevo);
+  `app/Controllers/ConfiguracionController.php` (`auditoria()` extendido);
+  `app/views/configuracion/auditoria.php` (pestañas + tabla + modales);
+  `lib/ui.php` (contador en el menú); `assets/estilo.css` (`.aud-tabs`).
+- **Probado**: migración aplicada contra la base local; render de las dos
+  pestañas sin avisos de PHP (`PosController`-style, sesión de admin
+  simulada sin navegador); "Ver detalle" y el modal de "Descartar" probados
+  con una fila real insertada a propósito; el flujo POST completo
+  (CSRF + motivo "Otro" + observaciones) probado de punta a punta contra la
+  base local, confirmando el `UPDATE`, el registro en `auditoria` y que un
+  segundo intento de descarte sobre la misma fila queda bloqueado; un token
+  CSRF inválido y un motivo vacío confirmados sin tocar la base de datos; el
+  contador del menú confirmado visible con una fila pendiente real. Todas
+  las filas de prueba se eliminaron al terminar. `php -l` limpio en los 5
+  archivos PHP tocados; `scripts/smoke.php` 76/76 (incluye
+  `configuracion_auditoria.php` logueado como admin).
+
+## Instalador web (`instalar.php`, 2026-12-21)
+
+Asistente de 5 pasos (estilo WordPress) para distribuir el sistema como un
+ZIP reutilizable en instalaciones nuevas, sin tocar manualmente la base de
+datos. Fuera del Router (igual que `migrar.php`): se sirve directo, sin
+sesión de admin previa (todavía no existe ninguno). Toda la lógica vive en
+`lib/instalador.php` (funciones puras, sin depender de `config.php`); la
+vista/controlador en `instalar.php`.
+
+- **Bloqueo permanente**: si `config.php` existe (con o sin un `instalado_en`
+  reconocible -- nunca se inspecciona su contenido) O existe el marcador
+  independiente `instalador-<prefijo>.completado`, el instalador se niega a
+  correr desde el primer byte, antes incluso de pedir la clave.
+- **Clave privada de instalación**: se genera una sola vez (nunca se
+  regenera ni se muestra en pantalla/navegador) en un archivo de texto
+  plano, **un nivel arriba de la raíz web** cuando ese nivel es escribible
+  (ej. `/home/usuario/` en cPanel, fuera del directorio público -- se lee
+  por el Administrador de archivos), con *fallback* automático a
+  `web/_privado/` (bloqueada por su propio `.htaccess`, mismo patrón que
+  `documentos/`) si no lo es (ej. XAMPP local). Los nombres de archivo
+  llevan un prefijo único por instalación
+  (`instalador-<carpeta>-<hash>.clave/.estado.json/.completado/.lock`)
+  para que dos sitios de este sistema en la misma cuenta de hosting (ej.
+  `admin.minimark.cl` y `app.minimark.cl`, que ya conviven) nunca compartan
+  clave ni estado aunque su "un nivel arriba" resulte ser la misma carpeta.
+  5 intentos fallidos bloquean 15 minutos (contador + bloqueo en
+  `instalador-*.estado.json`, nunca credenciales). Se invalida (se borra)
+  recién al completar la instalación con éxito.
+- **Recuperación ante interrupciones, sin depender solo de transacciones ni
+  de `IF NOT EXISTS`**: antes de tocar nada, `instalador_estado_bd()`
+  diagnostica la base elegida vía una tabla marcadora propia
+  `_instalador_estado` (creada al empezar, con `completado_en` que se llena
+  recién al terminar, y se borra sola al final) -- nunca se infiere el
+  estado solo a partir de si ya existen tablas de negocio:
+  - vacía -> instalación nueva normal.
+  - con `_instalador_estado` y `completado_en` nulo -> instalación propia
+    interrumpida: se **reanuda**, reutilizando (nunca duplicando) el
+    negocio ya creado (busca por `slug`) y el admin ya creado (busca por
+    `email`, y le actualiza el hash de contraseña por si la reanudación
+    trae una clave distinta a la del intento anterior).
+  - con tablas propias y sin el marcador (o con `completado_en` ya
+    puesto) -> instalación completa de este sistema: **se rechaza**, nunca
+    se borra ni se sobrescribe nada.
+  - con tablas que no son de este sistema -> **se rechaza** ("usada por
+    otro sistema").
+  - **Hallazgo real durante las pruebas**: las ~10 sentencias
+    `ALTER TABLE ... ADD CONSTRAINT` del final de `lib/esquema.sql` (ver su
+    comentario inicial) NO son `IF NOT EXISTS` -- al reanudar una
+    instalación que ya las tenía aplicadas, fallaban con "ya existe"
+    (errno 121) y abortaban toda la reanudación. `instalador_ejecutar_esquema()`
+    ahora atrapa específicamente ese error solo para sentencias
+    `ALTER TABLE ... ADD CONSTRAINT` y lo ignora (cualquier otro error sí
+    se propaga) -- es la razón concreta por la que el diseño no podía
+    apoyarse únicamente en `IF NOT EXISTS`.
+  - `config.php` se escribe de forma **atómica** (archivo temporal +
+    `rename()`) y recién al final, después de que el negocio y el admin ya
+    quedaron confirmados en una transacción -- si la escritura falla
+    (permisos), la base de datos no queda a medias y un reintento no
+    duplica nada.
+  - **Dos instalaciones a la vez**: `instalador_tomar_cerrojo()` toma un
+    `flock()` exclusivo (con espera de hasta 10s) sobre un archivo de
+    bloqueo propio antes de tocar la base de datos o `config.php` --
+    probado con dos procesos concurrentes reales (no solo clics
+    secuenciales): el segundo espera y, al obtener el cerrojo, vuelve a
+    comprobar si ya quedó instalado antes de hacer nada.
+- **Credenciales**: la clave del administrador se hashea (`password_hash`)
+  **de inmediato** al recibir el POST del paso 4 -- el texto plano nunca se
+  guarda en sesión ni en disco, ni siquiera brevemente. La contraseña de la
+  base de datos sí vive en `$_SESSION` mientras dura el asistente (como
+  cualquier otro dato de sesión de este sistema), y se borra apenas
+  `config.php` queda escrito con éxito. Los errores nunca reexhiben lo ya
+  tecleado en los campos de contraseña. `config.php` nunca se muestra en
+  pantalla (si no se puede escribir, se pide corregir permisos y
+  reintentar). `error_log()` nunca recibe el mensaje crudo de una
+  excepción de conexión a la base de datos.
+- **Identificador de instalación**: reutiliza tal cual el mecanismo ya
+  existente `App\Models\Configuracion::instalacionId()` (ver "Atribución de
+  ventas offline" en Modelo de datos) -- se llama una vez al final del paso
+  5, justo después de escribir `config.php`. No se inventó un segundo id
+  en `config.php`.
+- **Paso 3 (negocios)**: un negocio principal + sucursales opcionales
+  ("+ Agregar sucursal"/"Quitar esta sucursal", recarga de página simple,
+  sin JS). Control de inventario **desactivado por defecto** (checkbox
+  único, aplica a todos los negocios creados en esa instalación). Moneda
+  (CLP) y zona horaria (America/Santiago) son fijas en todo el sistema --
+  el paso solo lo informa, no hay nada que configurar.
+- **Archivos**: `instalar.php` (nuevo), `lib/instalador.php` (nuevo),
+  `assets/instalador.css` (nuevo, reutiliza variables/clases de
+  `estilo.css` -- mismo `.login-brand`/`.franja` que `login.php`),
+  `web/_privado/.htaccess` (nuevo, *fallback* de la clave/estado cuando un
+  nivel arriba no es escribible). Nada de `app/` (Router/Controllers/
+  Models) se tocó -- igual que `migrar.php`, vive completamente fuera de
+  esa capa.
+- **Probado** (bases de datos y carpetas descartables, nunca
+  `minimark_local`): instalación limpia completa de punta a punta por
+  navegador (negocio principal + sucursal, admin, 57 tablas, `instalacion_id`
+  sembrado); bloqueo inmediato tras instalar (con y sin el marcador
+  independiente); rechazo de una base con tablas ajenas y de una con datos
+  reales de este sistema; reanudación tras interrupción simulada después de
+  crear el negocio (sin duplicar) y después de crear el admin (hash de
+  contraseña actualizado, sin duplicar) -- encontrando y corrigiendo en el
+  camino el hallazgo de los `ADD CONSTRAINT` descrito arriba; fallo de
+  escritura de `config.php` verificado por unidad (retorna `false` limpio,
+  sin dejar temporales); dos procesos concurrentes compitiendo por el mismo
+  cerrojo; límite de 5 intentos de clave con bloqueo de 15 minutos. `php -l`
+  limpio; `scripts/smoke.php` 76/76 sin novedad tras los cambios.
 
 ## Roles y permisos (en `lib/permisos.php` + `lib/auth.php`)
 
