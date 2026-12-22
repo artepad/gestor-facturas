@@ -2515,6 +2515,20 @@ precio se refleja en ambos. **El stock NO se comparte**: vive en `producto_stock
 una fila por producto y negocio. La carga de Excel hace **upsert** (jamás borra) y
 basta subirla una vez.
 
+- **Bug encontrado y corregido el 2026-12-22**: `productos.stock`/
+  `stock_minimo` (de cuando el catálogo todavía era por-negocio, antes de
+  esta unificación) se seguían recreando **en cualquier instalación
+  nueva**, sin que nada las usara ni las volviera a borrar después. El
+  bloque de `migrar.php` que las elimina (al migrar el stock a
+  `producto_stock`) solo corre si el catálogo todavía tiene `negocio_id` —
+  una instalación hecha con `lib/esquema.sql` ya nace unificada, sin
+  `negocio_id`, así que ese bloque nunca se ejecutaba, pero el `agregar_columna`
+  de más arriba en el mismo archivo las volvía a crear igual, sin
+  condición. `migrar.php` ahora solo las agrega cuando la instalación
+  todavía está en el esquema viejo (con `negocio_id`) — una instalación
+  limpia ya no termina con estas dos columnas obsoletas. Ver
+  `docs/CAMBIOS.md` (2026-12-22).
+
 **Módulo Compras** (`compras.php`, registrar mercadería recibida + su historial;
 el directorio de Proveedores vive aparte, ver «Separar Proveedores de Compras»
 más arriba). **Rediseño visual + filtros del historial (2026-12-03)**, a pedido
@@ -2802,7 +2816,14 @@ pestaña "Todas las solicitudes" — es universal y no depende de esa lista).
   de sonido de avisos (no funcionaba y el dueño no la quería): botón,
   acción de API y columna `usuarios.reposicion_sonido` (quitada con
   `quitar_columna()`, nuevo helper simétrico a `agregar_columna()` en
-  `migrar.php`). Se corrigió el scroll de la ventana embebida en el POS:
+  `migrar.php`). **Bug encontrado y corregido el 2026-12-22**: el
+  `agregar_columna()` original de la Fase 6A (más arriba en este mismo
+  documento) había quedado en `migrar.php` sin tocar — cualquier
+  instalación, vieja o nueva, la agregaba y la volvía a quitar en la misma
+  corrida, sin que nada la usara nunca entremedio. Se eliminó ese
+  `agregar_columna()`; el `quitar_columna()` queda igual, como red de
+  seguridad idempotente para una base que la tenga de antes.
+  Además, se corrigió el scroll de la ventana embebida en el POS:
   `body.repo-embebido` heredaba el `overflow: hidden` pensado para el
   layout de administración (que normalmente scrollea por `.main-scroll`,
   inexistente en modo embebido) y dejaba inalcanzables los botones de más
@@ -3078,11 +3099,21 @@ como `null`, confirmado correcto sin tocar nada).
 **Fase 4 — qué se construyó (2026-12-15): meta mensual de ventas (última
 fase del plan de 4 fases para este rediseño).**
 - **Una sola columna nueva, nullable**: `usuarios.meta_mensual DECIMAL(14,2)
-  NULL` (`migrar.php`). `NULL` = sin meta asignada (oculta toda la sección
-  en el Home) y es también la forma de "desactivarla" — no hace falta una
-  columna aparte de activo/inactivo, volver a `NULL` ya la apaga. Como
-  `Usuario::porId()` ya hace `SELECT *`, no hizo falta tocar ningún otro
-  lado que ya leyera un usuario.
+  NULL`. `NULL` = sin meta asignada (oculta toda la sección en el Home) y es
+  también la forma de "desactivarla" — no hace falta una columna aparte de
+  activo/inactivo, volver a `NULL` ya la apaga. Como `Usuario::porId()` ya
+  hace `SELECT *`, no hizo falta tocar ningún otro lado que ya leyera un
+  usuario. **Bug encontrado y corregido el 2026-12-22**: esta columna se
+  agregó en su momento solo a `migrar.php` (ALTER TABLE), nunca a
+  `lib/esquema.sql` — cualquier instalación limpia hecha con el instalador
+  web (`instalar.php`) quedaba sin ella hasta correr `migrar.php` aparte, y
+  mientras tanto **guardar cualquier usuario (crear o editar, cualquier
+  rol) fallaba con "Error al guardar"** después de insertar/actualizar la
+  fila real (el guardado del usuario en sí ya había quedado hecho; solo el
+  paso de la meta mensual tiraba la excepción) — pasó de verdad en
+  `app.minimark.cl` (Etapa 2), corregido ahí corriendo `migrar.php`. Ahora
+  `lib/esquema.sql` ya trae la columna de entrada, verificado con una
+  instalación limpia desechable completa (ver `docs/CAMBIOS.md`).
 - **Edición exclusiva de administrador**: campo nuevo "Meta mensual de
   ventas" en `usuarios/index.php` (Editar usuario), visible solo cuando el
   rol elegido es `vendedor` (mismo patrón JS que ya usa `#boxNegocios` para

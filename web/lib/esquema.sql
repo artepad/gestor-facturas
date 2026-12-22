@@ -57,6 +57,9 @@ CREATE TABLE IF NOT EXISTS usuarios (
   -- otro dispositivo. Ver lib/pos.php/PosApiController, accion "tema".
   tema_pos VARCHAR(20) NOT NULL DEFAULT 'clasico',
   tema_pos_actualizado_en DATETIME(3) NULL,
+  -- Meta mensual de ventas (Home del vendedor, Fase 4): solo aplica a
+  -- rol='vendedor'; NULL = sin meta asignada/desactivada. Ver web/CLAUDE.md.
+  meta_mensual  DECIMAL(14,2) NULL,
   creado_en     TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 

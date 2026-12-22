@@ -369,8 +369,18 @@ echo "\n[Modulo Ventas / POS]\n";
 // tablas existentes. Las columnas de stock quedan en 0 y sin usar hasta que
 // se active el control de inventario (Etapa 4).
 agregar_columna($pdo, 'negocios',  'control_stock', "TINYINT(1) NOT NULL DEFAULT 0");
-agregar_columna($pdo, 'productos', 'stock',         "DECIMAL(14,3) NOT NULL DEFAULT 0");
-agregar_columna($pdo, 'productos', 'stock_minimo',  "DECIMAL(14,3) NULL");
+// productos.stock/stock_minimo son transitorias: solo existieron mientras el
+// catalogo todavia era por-negocio (con 'negocio_id'); el bloque "Catalogo
+// compartido entre negocios" mas abajo las elimina en cuanto unifica el
+// catalogo y las reemplaza por producto_stock (que SI vive en esquema.sql,
+// stock por negocio real). Una instalacion limpia (lib/esquema.sql) nace ya
+// unificada -- sin 'negocio_id' -- asi que agregarlas aqui sin esta guarda
+// las recreaba de la nada en cada instalacion nueva, sin que nada las fuera
+// a usar ni a borrar despues (encontrado 2026-12-22: ver web/CLAUDE.md).
+if (tiene_columna($pdo, 'productos', 'negocio_id')) {
+    agregar_columna($pdo, 'productos', 'stock',        "DECIMAL(14,3) NOT NULL DEFAULT 0");
+    agregar_columna($pdo, 'productos', 'stock_minimo', "DECIMAL(14,3) NULL");
+}
 agregar_columna($pdo, 'productos', 'activo',        "TINYINT(1) NOT NULL DEFAULT 1");
 agregar_columna($pdo, 'productos', 'afecto_iva',    "TINYINT(1) NOT NULL DEFAULT 1");
 // El corte que genera el POS al cerrar caja aporta dos datos que el de
@@ -1319,7 +1329,12 @@ echo "\n[Reposicion: preparacion, envio y recepcion — Fase 4]\n";
 agregar_columna($pdo, 'reposicion_solicitudes', 'observacion_recepcion', "VARCHAR(255) NULL");
 
 echo "\n[Reposicion: notificaciones, persistencia y contadores — Fase 6A]\n";
-agregar_columna($pdo, 'usuarios', 'reposicion_sonido', "TINYINT(1) NOT NULL DEFAULT 0");
+// usuarios.reposicion_sonido se agregaba aqui y un poco mas abajo (Fase de
+// ajustes de interfaz) se eliminaba de nuevo -- en CUALQUIER instalacion,
+// vieja o nueva, terminaba agregada y quitada en la misma corrida, sin que
+// nada la usara nunca (encontrado 2026-12-22: ver web/CLAUDE.md). Se quita
+// el agregar_columna(); el quitar_columna() de mas abajo se deja igual,
+// como red de seguridad idempotente para una base que la tenga de antes.
 $pdo->exec("CREATE TABLE IF NOT EXISTS reposicion_evento_visto (
     evento_id   INT NOT NULL,
     usuario_id  INT NOT NULL,

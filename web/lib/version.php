@@ -8,5 +8,5 @@ declare(strict_types=1);
  * leer desde git (el servidor no tiene .git, el despliegue es subida manual
  * por cPanel), así que se bumpea a mano en cada entrega.
  */
-const VERSION_WEB = '1.0.0';
-const FECHA_VERSION_WEB = '2026-12-10';
+const VERSION_WEB = '1.0.1';
+const FECHA_VERSION_WEB = '2026-12-22';

@@ -308,3 +308,32 @@ nueva cuando se cierre algo importante es más barato que reconstruirlo después
   no idempotentes de `lib/esquema.sql`). Probado contra bases de datos
   descartables, sin tocar `minimark_local` ni producción. Detalle en
   `web/CLAUDE.md` → «Instalador web (`instalar.php`, 2026-12-21)».
+- **2026-12-22** — Bug real encontrado en `app.minimark.cl` (instalación
+  limpia de la Etapa 2): guardar CUALQUIER usuario (crear o editar,
+  cualquier rol) tiraba "Error al guardar" aunque el usuario quedaba
+  guardado igual, porque `usuarios.meta_mensual` nunca existió en
+  `lib/esquema.sql` (solo vivía como `ALTER TABLE` en `migrar.php`) — una
+  instalación nueva hecha con el instalador web queda sin esa columna hasta
+  correr `migrar.php` aparte. Corregido agregando la columna directo a
+  `lib/esquema.sql`. De paso, al revisar el resultado completo de
+  `migrar.php` se encontró que `productos.stock`/`stock_minimo` (obsoletas
+  desde que el catálogo se unificó entre negocios — el stock real vive en
+  `producto_stock`, por negocio) se seguían recreando en **cualquier**
+  instalación nueva sin que nada las usara ni las volviera a borrar después
+  (el bloque que las elimina solo corre si el catálogo todavía tiene
+  `negocio_id`, y uno nuevo ya nace unificado): `migrar.php` ahora solo las
+  agrega si la instalación todavía está en el esquema viejo (con
+  `negocio_id`). Verificado con una instalación completa y desechable
+  (`instalar.php` de punta a punta contra una base de datos descartable,
+  nunca `minimark_local` ni producción): crear un administrador y un
+  vendedor ya no da ningún error, y correr `migrar.php` después no deja
+  ninguna columna/tabla pendiente. `app.minimark.cl` ya se corrigió aparte
+  corriendo `migrar.php` ahí mismo (ver `web/CLAUDE.md` → «Modelo de
+  datos» → `usuarios.meta_mensual`). De paso se corrigió el mismo tipo de
+  problema en `usuarios.reposicion_sonido`: se agregaba y se volvía a
+  quitar en la misma corrida de `migrar.php` (resto de la Fase 6A de
+  Reposición, ya retirada en 2026-12-09) sin que nada la usara entremedio
+  — se quitó el `agregar_columna()` sobrante, dejando el `quitar_columna()`
+  como red de seguridad para una base que la tenga de antes. **Nace
+  Minimark 1.0.1** con estas tres correcciones (ver `INSTALACION.txt` del
+  paquete para el detalle de versión).
