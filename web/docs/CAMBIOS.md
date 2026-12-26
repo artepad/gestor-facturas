@@ -383,3 +383,20 @@ nueva cuando se cierre algo importante es más barato que reconstruirlo después
   desde el esquema anterior en bases de datos temporales: ambas terminan
   con una estructura idéntica. `php -l` limpio en todo el proyecto,
   `scripts/smoke.php` 76/76.
+- **2026-12-26** — Etapa 2 de la publicación v1.1.0: commit `dc77d9b`
+  (version bump a v1.1.0) y tag anotado `v1.1.0`, publicados en GitHub tras
+  autorización del dueño.
+- **2026-12-26** — Empaquetado del release v1.1.0 (ZIP oficial generado
+  desde el tag, instalación limpia de prueba en entorno descartable) y
+  corrección de documentación encontrada en el proceso: `web/docs/DESPLIEGUE.md`
+  reemplaza la vieja instalación manual (importar `esquema.sql` por
+  phpMyAdmin, `INSERT` directo del primer admin) por el asistente real
+  `instalar.php` (existente desde v1.0.0, nunca documentado en este
+  archivo); el banner de dominios de `web/CLAUDE.md`/`DESPLIEGUE.md` se
+  actualiza para reflejar que **`app.minimark.cl`** (hoy v1.0.2, con Fiados
+  como único módulo en uso real) es el destino de las próximas
+  actualizaciones de código, mientras `admin.minimark.cl` queda fuera de
+  alcance. Verificado con una simulación completa de actualización
+  (v1.0.1 con clientes/fiados/abonos simulados → ZIP de v1.1.0 → `migrar.php`):
+  mismo saldo de Fiados antes y después, 59 tablas, `scripts/smoke.php`
+  76/76 con ambos roles.

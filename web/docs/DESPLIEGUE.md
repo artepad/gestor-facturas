@@ -2,16 +2,26 @@
 
 No hay CI/CD: todo se sube a mano por el Administrador de archivos de cPanel.
 
-> **Dos instalaciones en transición (actualizado 2026-12-17)**: hoy conviven
-> dos subdominios con el mismo código en el mismo cPanel. **Usá la sección
-> "Actualizar el servidor" de abajo para `admin.minimark.cl`** — está **en
-> producción desde el 2026-11-08**, con negocios, usuarios y ventas reales,
-> **nunca se parte de cero** ahí. **`app.minimark.cl`** es la instalación
-> **limpia y nueva** (Etapa 2 de la migración de dominio, 2026-12-16/17):
-> siguió la sección "Instalación desde cero" de abajo, ya tiene el esquema y
-> el primer admin, pero **todavía no tiene negocios reales ni está en uso** —
-> hasta que se complete la carga de datos (Etapa 4, pendiente), cualquier
-> actualización de código real sigue yendo primero a `admin.minimark.cl`.
+> **Dos instalaciones en transición (actualizado 2026-12-26)**: hoy conviven
+> dos subdominios con el mismo código en el mismo cPanel, pero con roles ya
+> invertidos respecto a como arrancó la migración:
+> - **`app.minimark.cl`** es el destino real de las actualizaciones de código
+>   de ahora en adelante. Hoy tiene **v1.0.2** instalada; de los módulos del
+>   sistema, **solo Fiados está en uso real** (clientes/fiados/abonos con
+>   datos reales) — la "marcha blanca" completa (resto de los módulos,
+>   negocios y usuarios operando a diario) todavía **no comenzó**. Usá la
+>   sección "Actualizar el servidor" de abajo para subir cada versión nueva
+>   ahí — **nunca se parte de cero**, porque ya tiene datos reales de Fiados
+>   que no se pueden perder (ver la nota de respaldo de esa sección).
+> - **`admin.minimark.cl`** es la instalación anterior, **fuera del alcance
+>   de las actualizaciones de código**: no se toca, no se actualiza, no se
+>   apaga, hasta que el dueño decida qué hacer con ella. No sigas ninguna
+>   sección de este documento contra ese dominio salvo que se indique
+>   explícitamente lo contrario.
+> - La sección "Instalación desde cero" de abajo ya no aplica a ninguno de
+>   los dos (ambos arrancaron de cero hace tiempo) — queda solo como
+>   referencia para una instalación nueva futura (otro negocio, otro
+>   ambiente de prueba).
 > Los ejemplos de ruta de abajo usan el docroot real de cada subdominio tal
 > como lo mostró cPanel al crearlos: `/home/migue492/admin.minimark.cl` y
 > `/home1/migue492/app.minimark.cl` (**el prefijo cambia, "home" vs
@@ -61,13 +71,18 @@ código.
    bloquea por web).
 2. cPanel → **Administrador de archivos** → entra al docroot del subdominio
    → sube el zip → **Extraer** ahí, **sobreescribiendo** lo que ya existe.
-   `index.php` debe quedar en `/home/migue492/admin.minimark.cl/index.php`.
+   `index.php` debe quedar en `/home1/migue492/app.minimark.cl/index.php`.
+   La extracción solo agrega/sobreescribe archivos del zip — nunca borra lo
+   que ya está en el servidor y no viene en el zip, así que `config.php`,
+   los PDF de `documentos/facturas/`, las fotos de `uploads/precios_fv/` y
+   los logs quedan intactos (el zip de distribución ni siquiera los
+   incluye — solo trae las carpetas vacías con su `.htaccess`).
 3. Confirma que `config.php` del servidor sigue intacto (no lo tocó la
    extracción — si tu zip no lo incluía, no hay riesgo).
 
 ## 3. Correr las migraciones
 
-Entrar a `https://admin.minimark.cl/migrar.php` como administrador.
+Entrar a `https://app.minimark.cl/migrar.php` como administrador.
 
 Es **aditivo e idempotente**: crea las tablas/columnas que falten y
 reubica lo que corresponda (ej. la Fase 21 reordena los PDF existentes a
@@ -80,7 +95,7 @@ de nuevo cada vez que el esquema cambia.
 
 ## 4. Verificación post-despliegue
 
-1. `http://admin.minimark.cl` → redirige a **https** (301). El candado aparece.
+1. `http://app.minimark.cl` → redirige a **https** (301). El candado aparece.
 2. **Rutas protegidas** (deben dar *403 Forbidden*): `…/config.php`,
    `…/lib/esquema.sql`, `…/CLAUDE.md`, `…/.git/config`, `…/logs/app.log`,
    cualquier cosa dentro de `…/documentos/`.
@@ -113,99 +128,103 @@ de ida, en la práctica alcanza con resubir el código viejo.
 # Instalación desde cero (servidor nuevo, sin datos)
 
 Caso raro — solo si alguna vez se arma una instalación nueva desde el
-principio (otro dominio, un ambiente de prueba real en el hosting, etc.). Si
-`admin.minimark.cl` **ya tiene negocios y usuarios reales, no sigas esta
-sección** — es la de arriba.
+principio (otro negocio, otro dominio, un ambiente de prueba real en el
+hosting, etc.). Ni `admin.minimark.cl` ni `app.minimark.cl` necesitan esta
+sección hoy (los dos arrancaron hace tiempo y ya tienen datos reales) — usá
+la de arriba para actualizarlos.
 
-Los utilitarios que antes hacían esto automático (`setup.php`,
-`crear_admin.php`, `crear_admin_form.php`, `reset_facturas.php`) **ya no
-existen** (se borraron del repo y del servidor el 2026-11-08 por ser la
-mayor superficie de ataque del sitio — hallazgo H5 de la auditoría). El
-procedimiento de abajo los reemplaza sin necesitar ningún archivo nuevo de
-un solo uso.
+**Desde el 2026-12-21 existe un asistente web propio, `instalar.php`**, que
+reemplaza por completo el proceso manual que describía esta sección hasta
+entonces (importar `esquema.sql` a mano por phpMyAdmin, editar `config.php`
+a mano, crear el primer admin con un `INSERT` SQL directo). Los utilitarios
+viejos (`setup.php`, `crear_admin.php`, `crear_admin_form.php`,
+`reset_facturas.php`) siguen sin existir (se borraron el 2026-11-08 por ser
+la mayor superficie de ataque del sitio — hallazgo H5 de la auditoría) —
+`instalar.php` los reemplaza sin reabrir ese riesgo: se bloquea para
+siempre apenas termina (ver paso 3 de abajo), y antes de eso exige una clave
+de un solo uso que nadie más conoce. Detalle técnico completo del asistente
+en `web/CLAUDE.md` → «Instalador web (`instalar.php`)».
 
-## 1. Pre-vuelo de PHP
+## 1. Pre-vuelo de PHP y permisos
 
 cPanel → **Select PHP Version** (o *MultiPHP Manager*):
-- Versión: **ea-php84**.
-- Extensiones activas: `pdo_mysql`, `mbstring`, **`zip`** (lectura del Excel
-  de productos), `fileinfo`, `openssl`, `json`. `imap` solo si vas a activar
-  Ingresos/cortes de una vez (si no, se agrega después).
+- Versión: **ea-php84** (mínimo 8.1).
+- Extensiones activas: `pdo_mysql`, `mbstring`, `openssl`, **`zip`** (lectura
+  del Excel de productos), `gd`, `fileinfo`, `json`. `imap` solo si vas a
+  activar Ingresos/cortes de una vez (si no, se agrega después).
+
+Permisos (chmod), **antes** de visitar el asistente — lo primero que hace es
+revisar exactamente esto y no deja avanzar si falta algo:
+- Carpetas: **755** · Archivos: **644**.
+- La **carpeta raíz** del sitio debe ser escribible (ahí el asistente va a
+  crear `config.php` solo). `documentos/facturas/`, `documentos/respaldos/`,
+  `uploads/precios_fv/` y `logs/` también, cada una con su `.htaccess` (deny
+  all) ya incluido en el zip — no hay que crearlo a mano.
 
 ## 2. Base de datos vacía
 
 cPanel → **MySQL Databases**: crea la base y un usuario con **ALL
-PRIVILEGES** sobre ella. Guarda la contraseña — va en `config.php` (paso 5).
+PRIVILEGES** sobre ella. Guarda host/nombre/usuario/contraseña — se los vas a
+pasar al asistente en el paso 4, **no** hace falta importar `esquema.sql` a
+mano: el propio asistente crea todas las tablas.
 
-## 3. Importar el esquema
-
-phpMyAdmin → entra a la base nueva → pestaña **Importar** → selecciona
-`lib/esquema.sql` (del repo, en tu PC) → Ejecutar. Crea todas las tablas
-vacías (`CREATE TABLE IF NOT EXISTS`, así que se puede volver a importar sin
-problema si hace falta).
-
-## 4. Subir el código
+## 3. Subir el código
 
 Igual que el paso 2 de "Actualizar el servidor" arriba: todo `web/` menos
-`config.php`.
+`config.php` (que en una instalación nueva ni siquiera existe todavía — lo
+crea el asistente solo, al terminar el paso 5 de abajo).
 
-## 5. config.php del servidor
-
-No está en git: vive solo en el servidor.
-1. Copia `config.ejemplo.php` → renómbralo `config.php`.
-2. Edítalo y en el bloque de **producción** pon: `db.clave` (la contraseña
-   del paso 2), `setup_key` (una clave larga y secreta, generada solo para
-   este servidor — hoy la usa `lib/auth.php` como sal del hash de IP del
-   bloqueo de login, y queda disponible para algún script de un solo uso que
-   puedas necesitar en el futuro) y `clave_cifrado` (base64 de 32 bytes
-   aleatorios, `php -r "echo base64_encode(random_bytes(32));"` — exclusiva
-   de este servidor, no reusar la de otro ambiente).
-
-> El archivo detecta el ambiente por el dominio: en el servidor usa el
-> bloque de producción; en tu PC (XAMPP) usa el local. No toques el bloque
-> local.
-
-## 6. Permisos de archivos (chmod)
-
-- Carpetas: **755** · Archivos: **644**.
-- `config.php`: **600** (solo el dueño lo lee).
-- `documentos/` y `logs/`: **755** y **escribibles** por PHP (`documentos/facturas/`,
-  `documentos/respaldos/` y `logs/app.log` se crean solos la primera vez que
-  hacen falta). Confirma que cada una tenga su `.htaccess` (deny all) — ya
-  viene en el zip, no hay que crearlo a mano.
-
-## 7. SSL / HTTPS
+## 4. SSL / HTTPS
 
 cPanel → **SSL/TLS Status** → confirma que el dominio tiene certificado
-(AutoSSL). El `.htaccess` del repo ya fuerza HTTPS.
+(AutoSSL). El `.htaccess` del repo ya fuerza HTTPS. No es bloqueante para el
+asistente (un ambiente de prueba sin HTTPS lo deja pasar con un aviso), pero
+sí conviene tenerlo antes de cargar cualquier dato real.
 
-## 8. Crear el primer usuario administrador
+## 5. Correr el asistente (`instalar.php`)
 
-Sin `crear_admin_form.php`, se hace con una consulta directa — dos pasos
-cortos, nada queda expuesto en el servidor:
+Visita `https://tu-dominio/instalar.php` y seguí los 5 pasos:
 
-1. En tu PC, genera el hash de la contraseña que vas a usar (XAMPP ya tiene
-   PHP instalado):
-   ```bash
-   php -r "echo password_hash('TU-CONTRASEÑA-FUERTE', PASSWORD_DEFAULT) . PHP_EOL;"
-   ```
-   Copia el resultado (empieza con `$2y$...`).
-2. phpMyAdmin → la base de producción → pestaña **SQL** → pega y ejecuta
-   (reemplazando el correo, el nombre y el hash copiado):
-   ```sql
-   INSERT INTO usuarios (email, password_hash, nombre, rol)
-   VALUES ('tu-correo@ejemplo.cl', 'PEGA_AQUI_EL_HASH', 'Tu Nombre', 'admin');
-   ```
+1. **Clave privada**: el asistente genera solo, la primera vez, un archivo
+   con una clave aleatoria de un solo uso (un nivel arriba del docroot, o si
+   ese nivel no es escribible, en `web/_privado/`, ya protegido por su propio
+   `.htaccess`). Abrí ese archivo por el Administrador de archivos de cPanel,
+   copiá la clave y pegala en el formulario. 5 intentos fallidos → 15 minutos
+   de bloqueo.
+2. **Bienvenida / Requisitos**: repite en pantalla la misma revisión del
+   paso 1 de arriba (PHP, extensiones, permisos, HTTPS) — si algo bloqueante
+   falta, te lo dice ahí mismo antes de dejarte seguir.
+3. **Base de datos**: los datos del paso 2 de arriba. "Probar conexión"
+   antes de avanzar; si la base no está vacía, el asistente lo detecta y
+   evita pisar una instalación o una base ajena.
+4. **Negocio**: los datos del primer negocio real (nombre, RUT, teléfono,
+   dirección, correo — todos menos el nombre son opcionales, se completan
+   después).
+5. **Administrador**: nombre, correo y contraseña del primer usuario admin.
 
-## 9. Cargar negocios, usuarios, catálogos y configuración
+Al confirmar, el asistente en un solo paso: crea las tablas (`lib/esquema.sql`,
+idempotente), el negocio, el administrador, y escribe `config.php` con una
+`setup_key` y una `clave_cifrado` generadas al azar — nada de esto se hace a
+mano. Si la conexión se corta a mitad de camino, podés volver a entrar y
+retomar donde quedó (no duplica nada, detecta el intento anterior por el
+mismo correo/negocio).
 
-Todo esto ya se hace desde el panel, con tu admin recién creado — no hace
-falta ningún script más. **Ya no existe la pantalla "Tokens (PCs)"**
-(sincronización con la app de escritorio): se retiró por completo el
-2026-12-10 — las facturas se cargan directo en la web, no hace falta ningún
-token ni PC con la app de Python instalada.
+**Instalación completa = asistente bloqueado para siempre**: borra su propia
+clave y deja un marcador (`instalador-<hash>.completado`) junto a ella —
+visitar `instalar.php` de nuevo después de esto solo muestra un aviso de que
+ya está instalado, nunca vuelve a pedir datos ni permite reinstalar encima.
 
-- **Administración → Negocios → + Crear negocio**: el primer negocio real.
+## 6. Cargar negocios adicionales, usuarios, catálogos y configuración
+
+El negocio y el admin del paso 5 ya quedaron creados; todo lo demás se hace
+desde el panel, con ese mismo admin — no hace falta ningún script más.
+**No existe ninguna pantalla "Tokens (PCs)"** (sincronización con la app de
+escritorio): se retiró por completo el 2026-12-10 — las facturas se cargan
+directo en la web, no hace falta ningún token ni PC con la app de Python
+instalada.
+
+- **Administración → Negocios → + Crear negocio**: cualquier negocio
+  adicional al que ya quedó creado en el paso 5 del asistente.
 - **Administración → Usuarios**: el resto de los usuarios, su rol
   (Administrador / Vendedor / Trabajador) y los negocios asignados.
 - **Productos → Catálogo de productos → Cargar Excel**: sube el catálogo de
@@ -223,7 +242,7 @@ token ni PC con la app de Python instalada.
   exactamente igual que siempre (sin ningún botón de verificar). Ver
   `web/CLAUDE.md` → «Verificación de transferencias (Mercado Pago)».
 
-## 10. Cron jobs
+## 7. Cron jobs
 
 Dos, independientes entre sí — agregalos los que vayas a usar:
 
@@ -276,7 +295,7 @@ del paso b):
 3. Confirmar una vez a mano que el archivo llega al Drive antes de darlo
    por activo.
 
-## 10.5 Respaldo y recuperación segura (checklist completo, 2026-12-20)
+## 7.5 Respaldo y recuperación segura (checklist completo, 2026-12-20)
 
 Cuatro cosas distintas hay que poder recuperar; hoy solo las dos primeras
 tienen un mecanismo automático. **Ninguna de las 4 debe ir a Git, al ZIP de
@@ -285,8 +304,8 @@ fuera del hosting (ver más abajo).
 
 | Qué | Dónde vive | Respaldo automático hoy | Cómo respaldarlo bien |
 |---|---|---|---|
-| **Base de datos** | MySQL | Sí — Configuración → Respaldos (manual) y/o el cron 10b (diario) | Ya cubierto arriba |
-| **Facturas en PDF** | `documentos/facturas/` | Sí — `scripts/respaldo_pdfs.php` (cron 10a, retiene 14 copias) | Ya cubierto arriba |
+| **Base de datos** | MySQL | Sí — Configuración → Respaldos (manual) y/o el cron 7b (diario) | Ya cubierto arriba |
+| **Facturas en PDF** | `documentos/facturas/` | Sí — `scripts/respaldo_pdfs.php` (cron 7a, retiene 14 copias) | Ya cubierto arriba |
 | **Fotos de Frutas y Verduras** | `uploads/precios_fv/*.webp` | **No, ningún mecanismo lo toca** | Copiar la carpeta completa de vez en cuando (son pocos archivos chicos) a tu copia privada — ej. agregando una línea al mismo `respaldo.sh` del cron: `tar czf "$DEST/precios_fv_$FECHA.tar.gz" -C /home/migue492/app.minimark.cl uploads/precios_fv` |
 | **`config.php` (credenciales de BD + clave de cifrado de la API de IA)** | Solo en el servidor, nunca en Git | **No, ningún mecanismo lo toca** | **El más importante de respaldar**: si se pierde el servidor y solo se recupera el dump de la base de datos, la clave guardada de la IA queda **indescifrable para siempre** (no hay forma de recuperarla sin este archivo). Guarda una copia tuya, en un lugar privado y seguro (ej. un gestor de contraseñas, o un archivo cifrado aparte) — nunca en Git, nunca en el ZIP de distribución, nunca en una carpeta de respaldos que otros puedan leer. |
 
@@ -298,13 +317,18 @@ en este orden:
 3. Importar el dump de base de datos más reciente.
 4. Restaurar `documentos/facturas/` desde el respaldo de PDFs más reciente.
 5. Restaurar `uploads/precios_fv/` desde tu copia (si la tenías).
-6. Verificar con la lista de la sección 11 de abajo.
+6. Verificar con la lista de la sección 8 de abajo.
 
-Si en algún momento se pierde `config.php` sin ninguna copia, el sistema
-sigue funcionando (vuelve a pedir configurar todo de cero), pero la clave de
-IA guardada se pierde — hay que ingresar una nueva desde Configuración → IA.
+**Ojo, esto ya no es tan recuperable como antes de que existiera
+`instalar.php`**: si se pierde `config.php` solo (el resto del servidor
+sigue intacto, incluida la base de datos), el asistente **no** te deja
+volver a generarlo — se considera "ya instalado" (lo decide el marcador que
+vive fuera del docroot, independiente de `config.php` — ver «Instalador
+web» en `web/CLAUDE.md`), así que el sitio queda roto hasta que subas tu
+copia privada de `config.php` a mano. Por eso esa copia privada (ver la
+tabla de arriba) no es opcional.
 
-## 11. Verificación
+## 8. Verificación
 
 Misma lista que la sección "Actualizar el servidor" más arriba, punto 4.
 

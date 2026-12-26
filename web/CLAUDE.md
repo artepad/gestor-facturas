@@ -7,22 +7,26 @@ documentaba el antiguo "puente" de sincronización con el cliente Python; se
 retiró el 2026-12-10 (ver «Qué NO hacer aquí») y ese documento ahora es solo
 histórico.
 
-> **Estado de la migración de dominio (actualizado 2026-12-17).** Hay **dos
-> instalaciones del mismo código** en HostGator mientras dura la transición:
-> - **`admin.minimark.cl`** — la instalación **en producción real** hoy
->   (negocios, usuarios y ventas reales). Todo este documento describe el
->   comportamiento del sistema, que es el mismo en los dos dominios — no es
->   una guía de "cómo era admin.minimark.cl antes".
-> - **`app.minimark.cl`** — instalación **limpia y nueva**, creada el
->   2026-12-16/17 (Etapa 2 de la migración: subdominio + BD + esquema
->   corregido + primer admin ya funcionando). **Todavía no tiene negocios
->   reales cargados ni está en uso** — es la que reemplazará a
->   `admin.minimark.cl` cuando se complete la carga de datos reales (Etapa 4,
->   pendiente). Hasta que eso pase, `admin.minimark.cl` sigue siendo la que
->   usan las vendedoras a diario: **no se toca, no se apaga**.
-> - `web/docs/DESPLIEGUE.md` tiene el detalle operativo de ambas rutas
->   (actualizar la que está en producción vs. terminar de poner en marcha la
->   nueva).
+> **Estado de la migración de dominio (actualizado 2026-12-26).** Hay **dos
+> instalaciones del mismo código** en HostGator; sus roles se invirtieron
+> respecto a como arrancó la migración (ver versión anterior de este banner,
+> 2026-12-17, si hace falta el histórico):
+> - **`app.minimark.cl`** — es, desde ahora, **el destino de todas las
+>   actualizaciones de código** (nuevas versiones, migraciones de esquema).
+>   Hoy tiene **v1.1.0** recién subida (antes, v1.0.2); de los módulos del
+>   sistema, **solo Fiados está en uso real** (clientes/fiados/abonos con
+>   datos reales de un negocio) — la "marcha blanca" completa del resto de
+>   los módulos todavía **no comenzó**. Aun así, como ya tiene datos reales
+>   de Fiados, **nunca se trata como instalación limpia**: toda actualización
+>   sigue el camino de "Actualizar el servidor" de `web/docs/DESPLIEGUE.md`
+>   (zip + `migrar.php`), nunca el de "Instalación desde cero".
+> - **`admin.minimark.cl`** — instalación anterior, **fuera del alcance de
+>   las actualizaciones de código** hasta que el dueño decida qué hacer con
+>   ella: no se toca, no se actualiza, no se apaga. Todo este documento
+>   describe el comportamiento del sistema (es el mismo código en los dos
+>   dominios) — no es una guía de "qué tiene admin.minimark.cl hoy".
+> - `web/docs/DESPLIEGUE.md` tiene el detalle operativo completo, con
+>   `app.minimark.cl` como ejemplo del flujo de actualización.
 
 > **Todo `web/` sigue la arquitectura en capas** (Router → Controlador →
 > Modelo → Vista, en `app/`): POS, Fiados, Gastos, Sistema, Usuarios,
