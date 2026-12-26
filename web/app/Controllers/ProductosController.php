@@ -16,7 +16,9 @@ use App\Models\Producto;
  * (tabla con búsqueda/filtros/orden/paginación + ventas + auditoría);
  * `herramienta_productos.php` (carga de Excel) y las demás siguen existiendo
  * tal cual, solo que ahora se llega a ellas DESDE el listado.
- *   productos.php                        -> listado()    (tabla principal: puerta de entrada del módulo)
+ *   productos.php                        -> listado()    (tabla principal: puerta de entrada del módulo;
+ *                                           ?ajax=1&pagina=N para el scroll infinito)
+ *   producto_buscar_codigo.php           -> buscarCodigoJson() ("Modificar producto" del menú Opciones)
  *   herramienta_productos.php            -> panel()      (cargar Excel, vaciar catálogo)
  *   producto_form.php[?id=N]             -> formulario() (crear/editar/eliminar un producto)
  *   historial_productos.php              -> historial()  (solo admin)
@@ -95,25 +97,60 @@ final class ProductosController extends BaseController
             'estado'       => Request::get('estado'),
             'movimiento'   => Request::get('movimiento'),
             'negocio'      => Request::entero('negocio'),
-            'orden'        => Request::get('orden'),
-            'dir'          => Request::get('dir'),
+            // Por defecto (sin elegir nada): nombre A-Z -- ver Producto::columnaOrden().
+            'orden'        => Request::get('orden') ?: 'nombre',
+            'dir'          => Request::get('dir') ?: 'ASC',
         ];
 
-        $pagina = max(1, Request::entero('p', 1));
         $porPag = 30;
 
-        $total = Producto::contarListado($filtros);
-        $paginas = max(1, (int)ceil($total / $porPag));
-        $pagina = min($pagina, $paginas);
+        // Scroll infinito (2026-12-22): esta misma acción, llamada con
+        // ?ajax=1&pagina=N, devuelve solo las filas nuevas (sin layout) para
+        // agregarlas al final de la tabla -- ver app/views/productos/_filas.php
+        // y el <script> de app/views/productos/listado.php.
+        if (Request::get('ajax') === '1') {
+            $pagina = max(1, Request::entero('pagina', 1));
+            $filas = Producto::listado($filtros, $pagina, $porPag);
+            $total = Producto::contarListado($filtros);
+            $hayMas = ($pagina * $porPag) < $total;
+            header('X-Hay-Mas: ' . ($hayMas ? '1' : '0'));
+            View::render('productos/_filas', compact('filas'));
+            return;
+        }
 
-        $filas = Producto::listado($filtros, $pagina, $porPag);
+        $total = Producto::contarListado($filtros);
+        $filas = Producto::listado($filtros, 1, $porPag);
+        $hayMas = $total > $porPag;
         $deptos = Producto::departamentosUsados();
         $error = Session::flash('error') ?? '';
         $msg = Request::get('msg');
 
         View::render('productos/listado', compact(
-            'usuario', 'negocios', 'filtros', 'pagina', 'porPag', 'total', 'paginas', 'filas', 'deptos', 'error', 'msg'
+            'usuario', 'negocios', 'filtros', 'porPag', 'total', 'filas', 'hayMas', 'deptos', 'error', 'msg'
         ));
+    }
+
+    /**
+     * Match exacto de código de barras para "Modificar producto" (menú
+     * Opciones del listado, 2026-12-22): lector físico, cámara o tipeo
+     * manual, todos terminan acá. Mismo criterio que CatalogoController::
+     * buscarJson() -- permiso redirige, nada que ver por negocio (el
+     * catálogo es compartido, sin negocio_id).
+     */
+    public function buscarCodigoJson(array $parametros = []): void
+    {
+        $this->exigirPermiso('productos');
+        require_once dirname(__DIR__, 2) . '/lib/db.php'; // responder_json()
+
+        $codigo = trim(Request::get('codigo'));
+        if ($codigo === '') {
+            \responder_json(['error' => 'Código vacío'], 422);
+        }
+        $prod = Producto::porCodigo($codigo);
+        if (!$prod) {
+            \responder_json(['encontrado' => false]);
+        }
+        \responder_json(['encontrado' => true, 'id' => (int)$prod['id'], 'nombre' => $prod['nombre']]);
     }
 
     /**

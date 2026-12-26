@@ -37,7 +37,7 @@ $vistaDiasLabel = ['todos' => 'Todos los días', 'semana' => 'Solo lunes a viern
 ?>
 <?php cabecera_dashboard($usuario, 'mi_asistencia', 'Asistencia'); ?>
 
-    <div class="contenido">
+    <div class="contenido contenido-mi-asistencia">
         <div class="cab-modulo modulo-celeste">
             <div class="cab-modulo-tit">
                 <span class="modulo-badge"><?= icono('mi_asistencia') ?></span>

@@ -52,7 +52,7 @@ final class Cliente
     public static function porId(int $id): ?array
     {
         return Database::uno(
-            "SELECT c.*, n.nombre AS negocio_nombre
+            "SELECT c.*, n.nombre AS negocio_nombre, n.color AS negocio_color
                FROM clientes c JOIN negocios n ON n.id = c.negocio_id
               WHERE c.id = ?",
             [$id]

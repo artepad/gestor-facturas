@@ -13,6 +13,7 @@ use App\Models\Cliente;
  *   fiados.php                        -> listado()  (listado de clientes con saldo)
  *   cliente.php?id=N                  -> ficha()     (ficha + registrar/editar/eliminar movimientos)
  *   cliente_form.php[?id=N]           -> formulario()(crear/editar cliente)
+ *   cliente_saldo.php?id=N            -> saldoJson() (saldo sin caché, para "Compartir saldo")
  *   estado_cuenta_imprimir.php?id=N   -> estadoCuenta()
  *
  * Primer módulo fuera del POS migrado a la arquitectura en capas (el código
@@ -185,6 +186,36 @@ final class FiadosController extends BaseController
             'movs', 'nombreCompleto', 'hoy', 'claseSaldo', 'inicioSemana', 'inicioMes',
             'editFiado', 'editAbono', 'abrirFiado', 'abrirAbono'
         ));
+    }
+
+    /**
+     * Saldo recién calculado para "Compartir saldo" (sin caché -- 2026-12-22):
+     * se llama solo al presionar el botón, nunca en segundo plano. Mismo
+     * chequeo de permiso/negocio que ficha(), responde JSON (igual criterio
+     * que CatalogoController::buscarJson()).
+     */
+    public function saldoJson(array $parametros = []): void
+    {
+        $usuario = $this->exigirPermiso('fiados');
+        require_once dirname(__DIR__, 2) . '/lib/db.php';   // responder_json()
+        require_once dirname(__DIR__, 2) . '/lib/auth.php'; // puede_ver_negocio()
+        require_once dirname(__DIR__, 2) . '/lib/ui.php';   // clp()
+
+        $id = Request::entero('id');
+        $cliente = Cliente::porId($id);
+        if (!$cliente || !\puede_ver_negocio($usuario, (int)$cliente['negocio_id'])) {
+            \responder_json(['error' => 'Cliente no válido'], 403);
+        }
+
+        $saldo = Cliente::totales($id)['saldo'];
+        \responder_json([
+            'saldo'         => $saldo,
+            'saldo_texto'   => \clp($saldo),
+            'es_deuda'      => $saldo > 0,
+            'negocio'       => $cliente['negocio_nombre'],
+            'negocio_color' => $cliente['negocio_color'],
+            'cliente'       => trim($cliente['nombre'] . ' ' . $cliente['apellido']),
+        ]);
     }
 
     private function cargarEdit(string $tabla, int $movId, int $clienteId, string $campoTexto): ?array

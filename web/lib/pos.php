@@ -276,6 +276,24 @@ function registrar_movimiento_caja(PDO $pdo, array $usuario, int $sesionId,
             $movimientoId = (int)$pdo->lastInsertId();
         }
 
+        // No dejar sacar más efectivo del que realmente hay en la caja
+        // (2026-12-24): se valida DESPUÉS de insertar (con el candado FOR
+        // UPDATE de arriba, dos salidas simultáneas quedan serializadas, así
+        // que esto nunca se evalúa con datos ya desactualizados) y se
+        // deshace todo (rollback) si no alcanza. Solo para una salida
+        // realmente nueva -- un reintento con el mismo uuid (idempotencia)
+        // no se vuelve a validar: ya pasó la primera vez.
+        if ($fueNuevo && $tipo === 'salida') {
+            $resumen = resumen_caja($pdo, $sesionId);
+            if ($resumen['efectivo_esperado'] < -0.004) {
+                $disponibleAntes = $resumen['efectivo_esperado'] + $monto;
+                throw new RuntimeException(
+                    'No hay suficiente efectivo en caja para esta salida (disponible: '
+                    . \clp(max($disponibleAntes, 0)) . ').'
+                );
+            }
+        }
+
         if ($fueNuevo && $gastoDatos !== null) {
             $categoriaId = (int)$gastoDatos['categoria_id'];
             $st = $pdo->prepare('SELECT activo FROM categorias_gasto WHERE id = ?');
@@ -880,6 +898,19 @@ function clientes_para_pos(PDO $pdo, int $negocioId): array
     );
     $st->execute([$negocioId]);
     return $st->fetchAll();
+}
+
+/**
+ * ¿Este negocio tiene al menos un cliente de fiado activo? (2026-12-24)
+ * Usado para mostrar/ocultar el medio de pago "Fiado" en la ventana de
+ * Cobrar -- consulta liviana aparte de clientes_para_pos() (que además
+ * calcula el saldo de cada uno, innecesario solo para saber si hay alguno).
+ */
+function hay_clientes_fiado(PDO $pdo, int $negocioId): bool
+{
+    $st = $pdo->prepare("SELECT EXISTS(SELECT 1 FROM clientes WHERE negocio_id = ? AND activo = 1)");
+    $st->execute([$negocioId]);
+    return (bool)$st->fetchColumn();
 }
 
 // ===================== Promociones automáticas =====================
@@ -1598,15 +1629,47 @@ function registrar_venta(PDO $pdo, array $usuario, array $sesion, string $uuid,
         }
 
         $stP = $pdo->prepare(
-            "INSERT INTO venta_pagos (venta_id, medio, monto, referencia) VALUES (?,?,?,?)"
+            "INSERT INTO venta_pagos (venta_id, medio, monto, referencia, verificado_automaticamente) VALUES (?,?,?,?,?)"
         );
         foreach ($pagos as $p) {
             $medio = (string)($p['medio'] ?? 'efectivo');
             if (!in_array($medio, ['efectivo', 'tarjeta', 'transferencia', 'credito'], true)) {
                 throw new RuntimeException('Medio de pago desconocido: ' . $medio);
             }
-            $stP->execute([$ventaId, $medio, (float)($p['monto'] ?? 0),
-                           ($p['referencia'] ?? '') !== '' ? $p['referencia'] : null]);
+            $referencia = ($p['referencia'] ?? '') !== '' ? $p['referencia'] : null;
+            // Verificación de transferencias (Mercado Pago, ver web/CLAUDE.md):
+            // 'reserva_token' (opcional) es el id de transferencia_reservas que
+            // dejó la acción 'verificar_transferencia' (PosApiController). Se
+            // consume ACÁ, dentro de esta misma transacción de la venta, con
+            // un UPDATE condicionado (no solo por id, también por negocio/monto/
+            // vigencia) -- nunca se confía en que sigue siendo válida solo
+            // porque el navegador la mande. Si no afecta ninguna fila (venció,
+            // ya la consumió otra venta, o cambió el monto) la venta se
+            // registra igual: esa línea queda como transferencia manual, sin
+            // la marca de verificada. Nunca bloquea el cobro.
+            $verificado = 0;
+            $reservaToken = isset($p['reserva_token']) ? (int)$p['reserva_token'] : 0;
+            if ($medio === 'transferencia' && $reservaToken > 0) {
+                $stReserva = $pdo->prepare(
+                    "UPDATE transferencia_reservas
+                        SET venta_id = ?, consumida_en = NOW()
+                      WHERE id = ? AND negocio_id = ? AND venta_id IS NULL AND expira_en >= NOW()
+                        AND ABS(monto - ?) < 0.005"
+                );
+                $stReserva->execute([$ventaId, $reservaToken, $negocioId, (float)($p['monto'] ?? 0)]);
+                if ($stReserva->rowCount() > 0) {
+                    $verificado = 1;
+                    // El id de Mercado Pago queda como referencia (si el
+                    // navegador no mandó una propia) -- trazabilidad real de
+                    // CUÁL transferencia se usó, consultable después.
+                    if ($referencia === null) {
+                        $stMp = $pdo->prepare("SELECT mp_payment_id FROM transferencia_reservas WHERE id = ?");
+                        $stMp->execute([$reservaToken]);
+                        $referencia = (string)$stMp->fetchColumn();
+                    }
+                }
+            }
+            $stP->execute([$ventaId, $medio, (float)($p['monto'] ?? 0), $referencia, $verificado]);
         }
 
         // Descuenta el stock de lo vendido (solo si el negocio lleva control).
@@ -1706,6 +1769,24 @@ function anular_venta(PDO $pdo, array $usuario, int $ventaId, string $motivo): a
             "UPDATE ventas SET estado='anulada', anulada_en=NOW(), anulada_por=?,
                     motivo_anulacion=? WHERE id=?"
         )->execute([$usuario['id'] ?? null, mb_substr($motivo, 0, 255), $ventaId]);
+
+        // Verificación de transferencias (Mercado Pago, ver web/CLAUDE.md):
+        // si esta venta tenía una transferencia verificada, se libera la
+        // reserva (vuelve a quedar disponible) -- así, si la vendedora se
+        // equivocó de carrito y anula, la MISMA transferencia real se puede
+        // verificar de nuevo contra la venta correcta, en vez de quedar
+        // bloqueada hasta que venza sola.
+        // "expira_en" se adelanta al pasado a propósito: una reserva recién
+        // liberada debe quedar disponible DE INMEDIATO para la venta
+        // correcta, no esperar a que venza sola -- TransferenciaReserva::
+        // intentarReservar() (al verificar una nueva venta) solo borra filas
+        // sin consumir que ya vencieron, así que esto es lo que hace que la
+        // limpieza la encuentre y la reemplace en el próximo intento.
+        $pdo->prepare(
+            "UPDATE transferencia_reservas
+                SET venta_id = NULL, consumida_en = NULL, expira_en = DATE_SUB(NOW(), INTERVAL 1 SECOND)
+              WHERE venta_id = ?"
+        )->execute([$ventaId]);
 
         if ($propia) $pdo->commit();
         return ['venta' => $v, 'fiado_revertido' => $fiado];

@@ -380,6 +380,21 @@ agregar_columna($pdo, 'negocios',  'control_stock', "TINYINT(1) NOT NULL DEFAULT
 if (tiene_columna($pdo, 'productos', 'negocio_id')) {
     agregar_columna($pdo, 'productos', 'stock',        "DECIMAL(14,3) NOT NULL DEFAULT 0");
     agregar_columna($pdo, 'productos', 'stock_minimo', "DECIMAL(14,3) NULL");
+} else {
+    // Limpieza (2026-12-26, auditoria de BD previa a v1.1.0): en una
+    // instalacion que ya se unifico ANTES del 2026-12-22 (ver comentario de
+    // arriba), 'negocio_id' ya no existe, asi que el DROP COLUMN de mas
+    // abajo (bloque "Catalogo compartido entre negocios") nunca vuelve a
+    // correr para ella -- estas dos columnas quedaban pegadas para siempre,
+    // sin uso real (confirmado: ningun codigo las lee ni las escribe, el
+    // stock real vive en producto_stock). Mismo DROP, fuera de esa rama,
+    // para que tambien se limpien ahi.
+    foreach (['stock', 'stock_minimo'] as $c) {
+        if (tiene_columna($pdo, 'productos', $c)) {
+            $pdo->exec("ALTER TABLE productos DROP COLUMN $c");
+            echo "  - productos.$c (residual de antes de unificar el catalogo) eliminada\n";
+        }
+    }
 }
 agregar_columna($pdo, 'productos', 'activo',        "TINYINT(1) NOT NULL DEFAULT 1");
 agregar_columna($pdo, 'productos', 'afecto_iva',    "TINYINT(1) NOT NULL DEFAULT 1");
@@ -1766,5 +1781,56 @@ if (!tiene_indice($pdo, 'ventas_revision', 'idx_vrevision_estado')) {
 } else {
     echo "  - ventas_revision.idx_vrevision_estado ya existe\n";
 }
+
+echo "\n[Perfiles recordados + avatares de usuario (2026-12-25)]\n";
+// Ver web/CLAUDE.md. El avatar es solo una clave de archivo en
+// assets/avatares/ (ej. "animal_fox"); las cuentas recordadas en si viven
+// 100% en localStorage del navegador -- no hay ninguna tabla nueva para eso.
+agregar_columna($pdo, 'usuarios', 'avatar', "VARCHAR(40) NULL");
+
+echo "\n[Verificacion automatica de transferencias (Mercado Pago)]\n";
+// Ver web/CLAUDE.md. negocio_mercadopago: una fila por negocio (a diferencia
+// de "configuracion", que es global para la IA), desactivada por defecto.
+// transferencia_reservas: el UNIQUE (negocio_id, mp_payment_id) es la traba
+// real contra el doble uso de una misma transferencia -- mismo criterio que
+// caja_movimientos.uuid. Mismas definiciones que lib/esquema.sql.
+$pdo->exec("CREATE TABLE IF NOT EXISTS negocio_mercadopago (
+    negocio_id                 INT PRIMARY KEY,
+    activado                   TINYINT(1) NOT NULL DEFAULT 0,
+    access_token_cifrado       TEXT NULL,
+    access_token_iv            VARCHAR(32) NULL,
+    access_token_tag           VARCHAR(32) NULL,
+    ventana_minutos            INT NOT NULL DEFAULT 5,
+    ultima_prueba_en           TIMESTAMP NULL,
+    ultima_prueba_ok           TINYINT(1) NULL,
+    ultima_prueba_detalle      VARCHAR(255) NULL,
+    actualizado_por            INT NULL,
+    actualizado_en             TIMESTAMP NULL,
+    FOREIGN KEY (negocio_id) REFERENCES negocios(id) ON DELETE CASCADE,
+    FOREIGN KEY (actualizado_por) REFERENCES usuarios(id) ON DELETE SET NULL
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+echo "  ~ tabla negocio_mercadopago lista\n";
+
+$pdo->exec("CREATE TABLE IF NOT EXISTS transferencia_reservas (
+    id              INT AUTO_INCREMENT PRIMARY KEY,
+    negocio_id      INT NOT NULL,
+    mp_payment_id   VARCHAR(40) NOT NULL,
+    monto           DECIMAL(14,2) NOT NULL,
+    caja_sesion_id  INT NULL,
+    usuario_id      INT NULL,
+    venta_id        INT NULL,
+    creado_en       TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    expira_en       DATETIME NOT NULL,
+    consumida_en    DATETIME NULL,
+    UNIQUE KEY uq_reserva_mp (negocio_id, mp_payment_id),
+    FOREIGN KEY (negocio_id) REFERENCES negocios(id) ON DELETE CASCADE,
+    FOREIGN KEY (caja_sesion_id) REFERENCES caja_sesiones(id) ON DELETE SET NULL,
+    FOREIGN KEY (usuario_id) REFERENCES usuarios(id) ON DELETE SET NULL,
+    FOREIGN KEY (venta_id) REFERENCES ventas(id) ON DELETE SET NULL,
+    INDEX idx_reserva_venta (venta_id)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+echo "  ~ tabla transferencia_reservas lista\n";
+
+agregar_columna($pdo, 'venta_pagos', 'verificado_automaticamente', "TINYINT(1) NOT NULL DEFAULT 0");
 
 echo "\nListo. Migraciones aplicadas.\n";

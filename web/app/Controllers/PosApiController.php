@@ -5,11 +5,14 @@ namespace App\Controllers;
 
 use App\Core\Request;
 use App\Core\Session;
+use App\Core\Database;
 use App\Models\Aviso;
 use App\Models\CajaSesion;
 use App\Models\Configuracion;
 use App\Models\Gasto;
+use App\Models\NegocioMercadoPago;
 use App\Models\Promocion;
+use App\Models\TransferenciaReserva;
 use App\Models\Usuario;
 use App\Models\Venta;
 
@@ -195,6 +198,90 @@ final class PosApiController
                 \responder_json(['error' => 'La sesión del navegador se venció. Recarga la página.'], 403);
             }
 
+            // ---------- Verificar transferencia (Mercado Pago, ver web/CLAUDE.md) ----------
+            // Busca, entre las transferencias recientes del negocio, una que
+            // coincida con el monto pedido; si la encuentra la RESERVA de
+            // inmediato (tabla transferencia_reservas, UNIQUE por
+            // negocio+pago) para que ninguna otra caja pueda usarla mientras
+            // tanto. Reintenta cada 3s hasta 12s, cortando apenas aparece
+            // algo -- nunca bloquea el cobro: el botón Cobrar sigue
+            // funcionando igual, se haya verificado o no.
+            if ($accion === 'verificar_transferencia') {
+                require_once dirname(__DIR__, 2) . '/lib/mercadopago.php';
+
+                $monto = round((float)($datos['monto'] ?? 0), 2);
+                if ($monto <= 0) {
+                    \responder_json(['error' => 'Monto inválido.'], 400);
+                }
+                if (!NegocioMercadoPago::activadoPara($negocioId)) {
+                    \responder_json(['estado' => 'error', 'mensaje' => 'La verificación de transferencias no está activada para este negocio.']);
+                }
+
+                $config = \cargar_config();
+                $token = NegocioMercadoPago::tokenPlano($negocioId, $config);
+                if (!$token) {
+                    \responder_json(['estado' => 'error', 'mensaje' => 'No hay un Access Token configurado para este negocio.']);
+                }
+                $ventanaMinutos = NegocioMercadoPago::ventanaMinutos($negocioId);
+
+                $pdo = Database::pdo();
+                $inicio = microtime(true);
+                $limiteSegundos = 12;
+                $intervaloSegundos = 3;
+                $reservados = [];
+                $huboOcupadas = false;
+
+                while (true) {
+                    $resultado = \mp_buscar_transferencia_coincidente($token, $monto, $ventanaMinutos);
+                    if (!$resultado['ok']) {
+                        \responder_json(['estado' => 'error', 'mensaje' => $resultado['error']]);
+                    }
+                    foreach ($resultado['candidatos'] as $c) {
+                        $reservaId = TransferenciaReserva::intentarReservar(
+                            $pdo, $negocioId, $c['id'], $c['monto'], (int)$sesion['id'], (int)$usuario['id']
+                        );
+                        if ($reservaId !== null) {
+                            $reservados[] = ['reserva_token' => $reservaId, 'monto' => $c['monto'], 'fecha_epoch' => $c['fecha_epoch']];
+                        } else {
+                            $huboOcupadas = true; // ya reservada/consumida por otra caja justo ahora
+                        }
+                    }
+                    if ($reservados) break; // encontrada: se corta de inmediato, sin esperar el resto del tiempo
+                    if ((microtime(true) - $inicio) >= $limiteSegundos) break;
+                    sleep($intervaloSegundos);
+                }
+
+                if (count($reservados) === 0) {
+                    \responder_json([
+                        'estado' => $huboOcupadas ? 'ocupada' : 'no_encontrada',
+                        'mensaje' => $huboOcupadas
+                            ? 'Esa transferencia ya está reservada en otra caja.'
+                            : 'Todavía no aparece ninguna transferencia de ese monto.',
+                    ]);
+                }
+
+                if (count($reservados) === 1) {
+                    $r = $reservados[0];
+                    \responder_json([
+                        'estado' => 'verificada',
+                        'reserva_token' => $r['reserva_token'],
+                        'monto' => $r['monto'],
+                        'hora' => date('H:i:s', (int)$r['fecha_epoch']),
+                    ]);
+                }
+
+                // Varias coincidencias del mismo monto: nunca se elige sola.
+                // Las que no se usen quedan igual reservadas por esta caja
+                // hasta que venzan solas (ver TransferenciaReserva) -- no
+                // hace falta liberarlas a mano, es una ventana corta (15 min).
+                \responder_json([
+                    'estado' => 'ambiguo',
+                    'candidatos' => array_map(fn($r) => [
+                        'reserva_token' => $r['reserva_token'], 'hora' => date('H:i:s', (int)$r['fecha_epoch']),
+                    ], $reservados),
+                ]);
+            }
+
             // ---------- Tema visual (preferencia personal, sin auditoría) ----------
             if ($accion === 'tema') {
                 $tema = (string)($datos['tema'] ?? '');
@@ -247,8 +334,17 @@ final class PosApiController
                                 : 'Medio de pago desconocido: ' . $m], 400);
                         }
                         if ($mo <= 0) continue;
+                        // reserva_token: id de la reserva de transferencia_reservas que
+                        // dejó 'verificar_transferencia' (ver más arriba) -- opcional,
+                        // solo cuando esa transferencia se verificó antes de cobrar.
+                        // Se revalida de nuevo acá abajo, dentro de la transacción de
+                        // la venta (Venta::registrar -> registrar_venta(), lib/pos.php):
+                        // nunca se confía en que sigue vigente solo porque el navegador
+                        // lo mande.
                         $pagos[] = ['medio' => $m, 'monto' => $mo,
-                                    'referencia' => trim((string)($p['referencia'] ?? ''))];
+                                    'referencia' => trim((string)($p['referencia'] ?? '')),
+                                    'reserva_token' => isset($p['reserva_token']) && $p['reserva_token']
+                                        ? (int)$p['reserva_token'] : null];
                     }
                 } else {
                     $medio = (string)($datos['medio'] ?? ($esExpress ? 'tarjeta' : 'efectivo'));

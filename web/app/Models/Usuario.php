@@ -111,6 +111,12 @@ final class Usuario
         Database::consultar('UPDATE usuarios SET pin_hash = ? WHERE id = ?', [$pinHash, $id]);
     }
 
+    /** Avatar del sidebar/login (ver lib/ui.php::avatares_disponibles()). NULL = inicial del nombre (default). */
+    public static function actualizarAvatar(int $id, ?string $avatar): void
+    {
+        Database::consultar('UPDATE usuarios SET avatar = ? WHERE id = ?', [$avatar, $id]);
+    }
+
     /**
      * Meta mensual de ventas del vendedor (Home del vendedor, Fase 4, ver
      * web/CLAUDE.md) — solo la toca un admin desde Usuarios → Editar

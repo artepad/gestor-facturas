@@ -337,3 +337,49 @@ nueva cuando se cierre algo importante es más barato que reconstruirlo después
   como red de seguridad para una base que la tenga de antes. **Nace
   Minimark 1.0.1** con estas tres correcciones (ver `INSTALACION.txt` del
   paquete para el detalle de versión).
+- **2026-12-25** — Perfiles recordados + avatares de usuario: inicio de
+  sesión mediante tarjetas de perfil (100% client-side, `localStorage`, sin
+  guardar contraseñas ni ids de sesión) y galería de avatares (Microsoft
+  Fluent Emoji, licencia MIT) elegible desde el círculo del pie del menú
+  lateral. Columna nueva `usuarios.avatar`. Rediseño visual del selector de
+  perfiles del login (tarjetas estilo Netflix/Google) + corrección de un
+  bug de caché de CSS en `login.php`. Catálogo de avatares revisado el
+  mismo día: de 15 animales + 15 personas pasó a 26 animales + 2 personas
+  (solo Hombre/Mujer adultos) — se sacaron los de niños/bebé y los de
+  cuerpo completo, reemplazados por 11 animales elegidos por el dueño de
+  una galería de 44 candidatos. Ver `web/CLAUDE.md` → «Perfiles recordados
+  + avatares de usuario» y «Catálogo de avatares revisado».
+- **2026-12-25** — Caja (POS): corregido el aro de foco recortado en los
+  campos del modal "Cobrar" ("Pagó con", "Mixto", `<select>` de Fiado) —
+  causa raíz: `.cobrar-dinamico` recortaba su propio `overflow: auto` sin
+  margen lateral. Corrección de una sola regla CSS, compartida por Caja
+  Principal/Secundaria/Express y los 3 temas visuales. Ver `web/CLAUDE.md`
+  → «Aro de foco recortado en "Cobrar"».
+- **2026-12-25** — Verificación de transferencias (Mercado Pago): botón
+  "Verificar transferencia" en Cobrar, opcional y desactivado por defecto,
+  que confirma contra la API de Mercado Pago si una transferencia directa
+  ya llegó — nunca reemplaza el cobro manual. Configuración por negocio
+  (ficha de "Editar negocio", token cifrado con el mismo mecanismo de
+  Configuración → IA), reservas con `UNIQUE` de base de datos para evitar
+  el doble uso de una misma transferencia, compatible con los 3 temas y
+  Caja Principal/Secundaria/Express. Implementado y probado localmente
+  (21 pruebas de escenario con BD temporal + respuestas simuladas, más
+  verificación real en el navegador con un token inválido a propósito);
+  pendiente que el dueño configure credenciales reales y pruebe con una
+  transferencia real antes de subir a producción. Ver `web/CLAUDE.md` →
+  «Verificación de transferencias (Mercado Pago)».
+- **2026-12-26** — Etapa 1 de la publicación v1.1.0 (respaldo, limpieza y
+  preparación, sin tocar producción): se adopta **SemVer** como regla
+  permanente de versionado (ver `web/CLAUDE.md` → «Versionado»). Limpieza de
+  12 grupos de reglas CSS confirmadas en desuso (diseños ya reemplazados:
+  lista vieja de "ventas en espera", botón "turquesa", aviso de correos sin
+  procesar de Eleventa, tarjetas de comparación de Ingresos, entre otras) en
+  `assets/estilo.css`/`assets/pos-temas.css`. Corregido un hallazgo real de
+  la auditoría de base de datos: `productos.stock`/`stock_minimo` (columnas
+  transicionales de cuando el catálogo era por-negocio) quedaban pegadas
+  para siempre en cualquier instalación que ya se hubiera unificado antes
+  del 2026-12-22 — `migrar.php` ahora también las limpia en ese caso.
+  Verificado con una instalación limpia y una simulación de actualización
+  desde el esquema anterior en bases de datos temporales: ambas terminan
+  con una estructura idéntica. `php -l` limpio en todo el proyecto,
+  `scripts/smoke.php` 76/76.

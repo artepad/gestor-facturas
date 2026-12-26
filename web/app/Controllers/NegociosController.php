@@ -3,11 +3,13 @@ declare(strict_types=1);
 
 namespace App\Controllers;
 
+use App\Core\Database;
 use App\Core\Request;
 use App\Core\View;
 use App\Models\Gasto;
 use App\Models\Home;
 use App\Models\Negocio;
+use App\Models\NegocioMercadoPago;
 
 /**
  * Negocios (almacenes): perfil y el panel de análisis.
@@ -47,6 +49,15 @@ final class NegociosController extends BaseController
 
         $error = '';
         if (Request::metodo() === 'POST') {
+            // Submits aparte del formulario de Mercado Pago (ver más abajo):
+            // tienen su propio "accion" oculto; el formulario principal de
+            // "Guardar" no manda ese campo, así que esta rama nunca lo toca.
+            $accionMp = (string)Request::post('accion');
+            if ($id && in_array($accionMp, ['probar_mp', 'guardar_mp_token', 'activar_mp', 'desactivar_mp', 'guardar_mp_ventana'], true)) {
+                $this->verificarCsrf('negocio_form.php?id=' . $id);
+                $this->mercadoPagoPost($usuario, $id, $accionMp); // siempre redirige, no vuelve
+            }
+
             $this->verificarCsrf($id ? 'negocio_form.php?id=' . $id : 'negocio_form.php');
 
             $color = Request::post('color');
@@ -89,8 +100,91 @@ final class NegociosController extends BaseController
         }
 
         $titulo = $id ? 'Editar negocio' : 'Crear negocio';
+        // Verificación de transferencias (Mercado Pago): solo tiene sentido
+        // una vez que el negocio ya existe (necesita su negocio_id).
+        $mp = $id ? NegocioMercadoPago::estado($id) : null;
+        $msgMp = Request::get('msg_mp');
+        $detalleMp = Request::get('detalle_mp');
 
-        View::render('negocios/formulario', compact('usuario', 'id', 'negocio', 'error', 'titulo'));
+        View::render('negocios/formulario', compact('usuario', 'id', 'negocio', 'error', 'titulo', 'mp', 'msgMp', 'detalleMp'));
+    }
+
+    /** Submits del panel "Verificación de transferencias (Mercado Pago)" -- siempre termina en \redirigir(), nunca vuelve. */
+    private function mercadoPagoPost(array $usuario, int $negocioId, string $accion): void
+    {
+        require_once dirname(__DIR__, 2) . '/lib/mercadopago.php';
+        require_once dirname(__DIR__, 2) . '/lib/auditoria.php';
+        $config = \cargar_config();
+        $pdo = Database::pdo();
+        $volver = 'negocio_form.php?id=' . $negocioId;
+
+        if ($accion === 'activar_mp' || $accion === 'desactivar_mp') {
+            $activar = $accion === 'activar_mp';
+            if ($activar && !NegocioMercadoPago::estado($negocioId)['tiene_token']) {
+                \redirigir($volver . '&msg_mp=error&detalle_mp=' . urlencode('Primero guarda y prueba un Access Token.'));
+            }
+            NegocioMercadoPago::setActivado($negocioId, $activar, (int)$usuario['id']);
+            \registrar_auditoria($pdo, $usuario, 'negocios', $activar ? 'activar_mp' : 'desactivar_mp', null,
+                ($activar ? 'Activó' : 'Desactivó') . ' la verificación de transferencias (Mercado Pago)',
+                null, 'negocio', $negocioId, $negocioId);
+            \redirigir($volver . '&msg_mp=ok');
+        }
+
+        if ($accion === 'guardar_mp_ventana') {
+            $minutos = (int)Request::post('ventana_minutos');
+            if ($minutos < 1 || $minutos > 60) {
+                \redirigir($volver . '&msg_mp=error&detalle_mp=' . urlencode('La ventana debe ser entre 1 y 60 minutos.'));
+            }
+            NegocioMercadoPago::guardarVentana($negocioId, $minutos, (int)$usuario['id']);
+            \registrar_auditoria($pdo, $usuario, 'negocios', 'guardar_ventana_mp', null,
+                'Cambió la ventana de búsqueda de transferencias a ' . $minutos . ' minuto(s)',
+                null, 'negocio', $negocioId, $negocioId);
+            \redirigir($volver . '&msg_mp=ok');
+        }
+
+        if ($accion === 'probar_mp') {
+            $token = NegocioMercadoPago::tokenPlano($negocioId, $config);
+            if (!$token) {
+                \redirigir($volver . '&msg_mp=error&detalle_mp=' . urlencode('No hay ningún Access Token guardado.'));
+            }
+            $resultado = \mp_probar_conexion($token);
+            NegocioMercadoPago::registrarPrueba($negocioId, $resultado['ok'], $resultado['detalle']);
+            \registrar_auditoria($pdo, $usuario, 'negocios', 'probar_conexion_mp', null,
+                'Probó la conexión con Mercado Pago: ' . ($resultado['ok'] ? 'OK' : 'falló'),
+                null, 'negocio', $negocioId, $negocioId);
+            \redirigir($volver . '&msg_mp=' . ($resultado['ok'] ? 'prueba_ok' : 'prueba_error')
+                . '&detalle_mp=' . urlencode($resultado['detalle']));
+        }
+
+        if ($accion === 'guardar_mp_token') {
+            $tokenNuevo = trim((string)Request::post('mp_token_nuevo'));
+            if ($tokenNuevo === '') {
+                \redirigir($volver . '&msg_mp=error&detalle_mp=' . urlencode('Pega el Access Token primero.'));
+            }
+            // Validar ANTES de reemplazar (igual criterio que la clave de IA
+            // -- ver Configuracion::guardarApiKey()): si la prueba falla, el
+            // token anterior sigue intacto y activo.
+            $resultado = \mp_probar_conexion($tokenNuevo);
+            if (!$resultado['ok']) {
+                NegocioMercadoPago::registrarPrueba($negocioId, false, $resultado['detalle']);
+                \registrar_auditoria($pdo, $usuario, 'negocios', 'reemplazar_token_mp_fallo', null,
+                    'Intentó reemplazar el Access Token de Mercado Pago, la prueba de conexión falló (token anterior sin cambios)',
+                    null, 'negocio', $negocioId, $negocioId);
+                \redirigir($volver . '&msg_mp=token_error&detalle_mp=' . urlencode($resultado['detalle']));
+            }
+            try {
+                NegocioMercadoPago::guardarToken($negocioId, $tokenNuevo, $config, (int)$usuario['id']);
+            } catch (\RuntimeException $e) {
+                \redirigir($volver . '&msg_mp=error&detalle_mp=' . urlencode($e->getMessage()));
+            }
+            NegocioMercadoPago::registrarPrueba($negocioId, true, $resultado['detalle']);
+            \registrar_auditoria($pdo, $usuario, 'negocios', 'reemplazar_token_mp', null,
+                'Reemplazó el Access Token de Mercado Pago (validado antes de guardar)',
+                null, 'negocio', $negocioId, $negocioId);
+            \redirigir($volver . '&msg_mp=token_ok');
+        }
+
+        \redirigir($volver); // accion desconocida: no hace nada, vuelve sin más
     }
 
     public function panel(array $parametros = []): void

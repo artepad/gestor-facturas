@@ -214,6 +214,13 @@ final class Producto
         return Database::uno("SELECT * FROM productos WHERE id = ?", [$id]);
     }
 
+    /** Match exacto de código de barras (lector físico, cámara o tipeo manual en
+     * "Modificar producto" -- ver ProductosController::buscarCodigoJson()). */
+    public static function porCodigo(string $codigo): ?array
+    {
+        return Database::uno("SELECT id, codigo, nombre FROM productos WHERE codigo = ?", [$codigo]);
+    }
+
     /** Otro producto con el mismo código (para validar unicidad al guardar). */
     public static function otroConCodigo(string $codigo, int $excluirId): ?array
     {
@@ -339,10 +346,11 @@ final class Producto
         return [implode(' AND ', $where), $args];
     }
 
-    /** Columna/dirección de orden, siempre de una lista fija (nunca el texto del usuario directo al SQL). */
+    /** Columna/dirección de orden, siempre de una lista fija (nunca el texto del usuario directo al SQL).
+     * Por defecto (sin orden/dir explícitos en la URL): nombre A-Z -- ver ProductosController::listado(). */
     private static function columnaOrden(string $campo, string $dir): string
     {
-        $dir = strtoupper($dir) === 'ASC' ? 'ASC' : 'DESC';
+        $dir = strtoupper($dir) === 'DESC' ? 'DESC' : 'ASC';
         $columnas = [
             'nombre'         => 'p.nombre',
             'codigo'         => 'p.codigo',

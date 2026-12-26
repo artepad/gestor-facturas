@@ -60,6 +60,11 @@ CREATE TABLE IF NOT EXISTS usuarios (
   -- Meta mensual de ventas (Home del vendedor, Fase 4): solo aplica a
   -- rol='vendedor'; NULL = sin meta asignada/desactivada. Ver web/CLAUDE.md.
   meta_mensual  DECIMAL(14,2) NULL,
+  -- Avatar elegido (2026-12-25): clave de archivo en assets/avatares/ (ej.
+  -- "animal_fox" o "persona_man_farmer"), sin extension ni ruta -- NULL =
+  -- sigue mostrando la inicial del nombre (el default de siempre). Ver
+  -- lib/ui.php::avatares_disponibles()/avatar_html().
+  avatar        VARCHAR(40) NULL,
   creado_en     TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
@@ -725,7 +730,12 @@ CREATE TABLE IF NOT EXISTS venta_pagos (
   venta_id   INT NOT NULL,
   medio      VARCHAR(15) NOT NULL,      -- efectivo | tarjeta | transferencia | credito
   monto      DECIMAL(14,2) NOT NULL,
-  referencia VARCHAR(120) NULL,         -- n. de operacion
+  referencia VARCHAR(120) NULL,         -- n. de operacion (tambien el id de Mercado Pago si se verifico)
+  -- Verificacion automatica de transferencias (Mercado Pago, ver web/CLAUDE.md):
+  -- distingue una transferencia que el sistema confirmo solo contra la API de
+  -- una que la vendedora dio por buena a mano (palabra del cliente). Nunca
+  -- cambia el comportamiento de cobro -- es solo un dato de auditoria.
+  verificado_automaticamente TINYINT(1) NOT NULL DEFAULT 0,
   FOREIGN KEY (venta_id) REFERENCES ventas(id) ON DELETE CASCADE,
   INDEX idx_vpago_venta (venta_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
@@ -1412,4 +1422,63 @@ CREATE TABLE IF NOT EXISTS dispositivos_autorizados (
   UNIQUE KEY uq_dispositivo_token (token_hash),
   FOREIGN KEY (negocio_id) REFERENCES negocios(id) ON DELETE RESTRICT,
   FOREIGN KEY (creado_por) REFERENCES usuarios(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Verificacion automatica de transferencias (Mercado Pago), ver web/CLAUDE.md.
+-- Configuracion de Mercado Pago, UNA FILA POR NEGOCIO (a diferencia de
+-- `configuracion`, que es una sola fila global para la IA): cada almacen usa
+-- su propia cuenta de Mercado Pago. Desactivada por defecto (activado=0) y
+-- sin fila para un negocio que nunca la configuro -- el boton "Verificar
+-- transferencia" del POS simplemente no aparece. El Access Token se guarda
+-- cifrado (AES-256-GCM, igual mecanismo que configuracion.ia_api_key_cifrada
+-- -- ver lib/cifrado.php), nunca en texto plano ni visible desde el
+-- navegador. ventana_minutos es cuanto hacia atras se buscan transferencias
+-- recientes al verificar (configurable por negocio, default 5 minutos).
+CREATE TABLE IF NOT EXISTS negocio_mercadopago (
+  negocio_id                 INT PRIMARY KEY,
+  activado                   TINYINT(1) NOT NULL DEFAULT 0,
+  access_token_cifrado       TEXT NULL,
+  access_token_iv            VARCHAR(32) NULL,
+  access_token_tag           VARCHAR(32) NULL,
+  ventana_minutos            INT NOT NULL DEFAULT 5,
+  ultima_prueba_en           TIMESTAMP NULL,
+  ultima_prueba_ok           TINYINT(1) NULL,
+  ultima_prueba_detalle      VARCHAR(255) NULL,
+  actualizado_por            INT NULL,
+  actualizado_en             TIMESTAMP NULL,
+  FOREIGN KEY (negocio_id) REFERENCES negocios(id) ON DELETE CASCADE,
+  FOREIGN KEY (actualizado_por) REFERENCES usuarios(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Reservas de transferencias ya verificadas: el UNIQUE (negocio_id,
+-- mp_payment_id) es la traba REAL contra el doble uso -- la hace cumplir el
+-- motor de la base de datos, no el codigo PHP, asi que dos cajas que
+-- verifiquen la misma transferencia casi al mismo tiempo nunca pueden
+-- reservarla las dos (mismo criterio que caja_movimientos.uuid, ver
+-- "Integracion Salidas de Caja <-> Gastos" mas arriba). venta_id queda NULL
+-- hasta que la venta se cobra de verdad (App\Models\TransferenciaReserva::
+-- consumir(), dentro de la misma transaccion de registrar_venta()); si la
+-- venta se anula, vuelve a NULL (liberarDeVenta()) para que la misma
+-- transferencia se pueda verificar de nuevo contra la venta correcta. Una
+-- reserva que nadie llega a cobrar (la vendedora cambio de medio de pago o
+-- cerro el modal) se limpia sola la proxima vez que alguien intente
+-- reservar ESE mismo mp_payment_id y ya haya vencido (expira_en) -- sin
+-- necesitar un cron nuevo, mismo criterio que ".respaldo_en_progreso".
+CREATE TABLE IF NOT EXISTS transferencia_reservas (
+  id              INT AUTO_INCREMENT PRIMARY KEY,
+  negocio_id      INT NOT NULL,
+  mp_payment_id   VARCHAR(40) NOT NULL,
+  monto           DECIMAL(14,2) NOT NULL,
+  caja_sesion_id  INT NULL,
+  usuario_id      INT NULL,
+  venta_id        INT NULL,
+  creado_en       TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  expira_en       DATETIME NOT NULL,
+  consumida_en    DATETIME NULL,
+  UNIQUE KEY uq_reserva_mp (negocio_id, mp_payment_id),
+  FOREIGN KEY (negocio_id) REFERENCES negocios(id) ON DELETE CASCADE,
+  FOREIGN KEY (caja_sesion_id) REFERENCES caja_sesiones(id) ON DELETE SET NULL,
+  FOREIGN KEY (usuario_id) REFERENCES usuarios(id) ON DELETE SET NULL,
+  FOREIGN KEY (venta_id) REFERENCES ventas(id) ON DELETE SET NULL,
+  INDEX idx_reserva_venta (venta_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

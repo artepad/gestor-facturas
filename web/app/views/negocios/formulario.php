@@ -75,6 +75,104 @@ require_once dirname(__DIR__, 3) . '/lib/ui.php';
                 </div>
             </form>
             </div>
+
+            <?php if ($id && $mp): ?>
+            <div class="info-bloques" style="margin-top:20px;">
+            <div class="panel">
+                <h3><?= icono('transferencia') ?> Verificación de transferencias (Mercado Pago)</h3>
+                <p class="campo-ayuda">Permite que, al cobrar con Transferencia en Ventas, aparezca el botón
+                   "Verificar transferencia" para confirmar contra la API de Mercado Pago si ya llegó. Opcional
+                   y desactivado por defecto: mientras no se active acá, Ventas funciona exactamente igual que hoy.</p>
+
+                <?php if ($msgMp === 'ok'): ?>
+                    <div class="panel exito"><p>Guardado correctamente.</p></div>
+                <?php elseif ($msgMp === 'token_ok'): ?>
+                    <div class="panel exito"><p>Access Token reemplazado y validado.</p></div>
+                <?php elseif ($msgMp === 'prueba_ok'): ?>
+                    <div class="panel exito"><p><?= e($detalleMp) ?></p></div>
+                <?php elseif ($msgMp === 'token_error'): ?>
+                    <div class="error"><p><strong>Token no guardado:</strong> la prueba falló, el anterior sigue activo. <?= e($detalleMp) ?></p></div>
+                <?php elseif ($msgMp === 'prueba_error'): ?>
+                    <div class="error"><p><?= e($detalleMp) ?></p></div>
+                <?php elseif ($msgMp === 'error'): ?>
+                    <div class="error"><p><?= e($detalleMp) ?></p></div>
+                <?php endif; ?>
+
+                <p style="margin:0 0 12px; display:flex; gap:8px; flex-wrap:wrap;">
+                    <?php if ($mp['ultima_prueba_en'] && $mp['ultima_prueba_ok']): ?>
+                        <span class="ia-estado-pill on"><span class="dot"></span> Conectado</span>
+                    <?php else: ?>
+                        <span class="ia-estado-pill off"><span class="dot"></span> No conectado</span>
+                    <?php endif; ?>
+                    <?php if ($mp['activado']): ?>
+                        <span class="ia-estado-pill on"><span class="dot"></span> Activado</span>
+                    <?php else: ?>
+                        <span class="ia-estado-pill off"><span class="dot"></span> Desactivado</span>
+                    <?php endif; ?>
+                </p>
+                <div class="info-grid" style="margin-bottom:14px;">
+                    <div>
+                        <span class="info-label">Access Token</span>
+                        <span class="info-valor"><?= $mp['tiene_token'] ? 'Configurado (oculto)' : 'Sin configurar' ?></span>
+                    </div>
+                    <div>
+                        <span class="info-label">Última prueba</span>
+                        <span class="info-valor">
+                            <?php if ($mp['ultima_prueba_en']): ?>
+                                <?= e(fecha_dmy(substr($mp['ultima_prueba_en'], 0, 10))) ?>
+                                <?= e(substr($mp['ultima_prueba_en'], 11, 5)) ?>
+                                <?php if ($mp['ultima_prueba_ok']): ?>
+                                    <span class="badge-inactivo badge-aplicada">OK</span>
+                                <?php else: ?>
+                                    <span class="badge-inactivo badge-error">Falló</span>
+                                <?php endif; ?>
+                            <?php else: ?>
+                                Nunca
+                            <?php endif; ?>
+                        </span>
+                    </div>
+                </div>
+
+                <div class="ia-acciones" style="margin-bottom:16px;">
+                    <form method="post">
+                        <?= campo_csrf() ?>
+                        <input type="hidden" name="accion" value="probar_mp">
+                        <button type="submit" class="btn gris ia-chico">Probar conexión</button>
+                    </form>
+                    <form method="post">
+                        <?= campo_csrf() ?>
+                        <input type="hidden" name="accion" value="<?= $mp['activado'] ? 'desactivar_mp' : 'activar_mp' ?>">
+                        <button type="submit" class="btn ia-chico <?= $mp['activado'] ? 'peligro' : '' ?>">
+                            <?= $mp['activado'] ? 'Desactivar' : 'Activar' ?>
+                        </button>
+                    </form>
+                </div>
+
+                <div class="campo-fila">
+                    <form method="post" style="flex:1;">
+                        <?= campo_csrf() ?>
+                        <input type="hidden" name="accion" value="guardar_mp_token">
+                        <div class="campo" style="margin-bottom:10px;">
+                            <label>Access Token nuevo (producción, empieza con "APP_USR-")</label>
+                            <input type="password" name="mp_token_nuevo" placeholder="APP_USR-..." autocomplete="off">
+                        </div>
+                        <button type="submit" class="btn">Probar y guardar</button>
+                    </form>
+                    <form method="post" style="flex:1;">
+                        <?= campo_csrf() ?>
+                        <input type="hidden" name="accion" value="guardar_mp_ventana">
+                        <div class="campo" style="margin-bottom:10px;">
+                            <label>Ventana de búsqueda (minutos hacia atrás)</label>
+                            <input type="number" name="ventana_minutos" min="1" max="60"
+                                   value="<?= (int)$mp['ventana_minutos'] ?>" style="max-width:120px;">
+                            <p class="campo-ayuda">Qué tan atrás se buscan transferencias recientes al verificar.</p>
+                        </div>
+                        <button type="submit" class="btn ia-acento">Guardar ventana</button>
+                    </form>
+                </div>
+            </div>
+            </div>
+            <?php endif; ?>
         </div>
     </div>
     <script>

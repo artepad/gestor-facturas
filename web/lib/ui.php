@@ -100,6 +100,22 @@ function icono(string $nombre, string $extra = ''): string
         'camara' => '<path d="M4 8h3l1.5-2h7L17 8h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13.5" r="3.5"/>',
         // Signo "+": botón "Agregar producto" de Caja Express en celular (2026-12-19).
         'agregar' => '<path d="M12 5v14M5 12h14"/>',
+        // Flecha "Volver" del encabezado móvil de la ficha de cliente (Fiados, 2026-12-22).
+        'volver' => '<path d="M19 12H5"/><path d="M12 19l-7-7 7-7"/>',
+        // "Compartir saldo" (Fiados, 2026-12-22).
+        'compartir' => '<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/>'
+            . '<path d="M8.59 13.51l6.83 3.98"/><path d="M15.41 6.51l-6.82 3.98"/>',
+        // Código de barras: modal "Modificar producto" (Productos, 2026-12-22).
+        'codigo_barras' => '<path d="M4 5v14M8 5v14M11 5v14M15 5v14M19 5v14"/>',
+        // "Cierre mensual" del menú Asistencia (2026-12-24): calendario con un
+        // visto bueno, para no confundirse con el engranaje de "Configuración"
+        // que queda justo debajo en el mismo menú (antes usaba ese mismo ícono).
+        'cierre_mensual' => '<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>'
+            . '<path d="m9 16 2 2 4-4"/>',
+        // "Usar otra cuenta" del selector de perfiles del login (2026-12-25):
+        // una persona + un "+" -- mismo lenguaje que 'agregar'.
+        'usuario_agregar' => '<circle cx="9" cy="7" r="4"/><path d="M2 21v-2a6 6 0 0 1 6-6h1.5"/>'
+            . '<path d="M19 8v6M16 11h6"/>',
     ];
     $d = $svg[$nombre] ?? '';
     $clase = 'ic' . ($extra !== '' ? ' ' . $extra : '');
@@ -143,6 +159,13 @@ function cabecera_dashboard(array $usuario, string $activo = 'facturas', string 
     $esAdmin = ($usuario['rol'] ?? '') === 'admin';
     $nombre = htmlspecialchars($usuario['nombre'] ?? '');
     $rol = htmlspecialchars(nombre_rol($usuario['rol'] ?? ''));
+    // Avatar + color propios (2026-12-25): $usuario (ver usuario_actual()) solo
+    // trae id/nombre/rol -- se completa acá con una consulta liviana propia,
+    // sin tocar esa estructura (la usan ~37 Controladores). Mismo criterio
+    // que el indicador de asistencia de más abajo.
+    $perfilAvatar = \App\Core\Database::uno('SELECT email, color, avatar FROM usuarios WHERE id = ?', [(int)$usuario['id']]) ?: [];
+    $miColor = $perfilAvatar['color'] ?: '#1565c0';
+    $miAvatar = $perfilAvatar['avatar'] ?? null;
     ?>
 <!doctype html>
 <html lang="es">
@@ -175,6 +198,28 @@ function cabecera_dashboard(array $usuario, string $activo = 'facturas', string 
     ?>
     <script>window.AVISO_SALIDA = <?= json_encode($estadoSalida) ?>;</script>
     <script src="assets/aviso_salida.js?v=<?= $jsAvisoV ?>"></script>
+    <?php
+    // Perfiles recordados (2026-12-25): sincroniza SIEMPRE nombre/avatar/color
+    // del usuario actual contra localStorage si ya estaba recordado (no
+    // agrega una cuenta nueva sola), y -- solo si viene de un login recién
+    // hecho con el casillero marcado (Session::flash, un solo uso) -- la
+    // agrega/actualiza de verdad. Ver assets/cuentas-recordadas.js.
+    $jsCuentasV = @filemtime(__DIR__ . '/../assets/cuentas-recordadas.js') ?: time();
+    $flashPerfil = \App\Core\Session::flash('recordar_perfil');
+    ?>
+    <script src="assets/cuentas-recordadas.js?v=<?= $jsCuentasV ?>"></script>
+    <script>
+      window.MMCuentas.sincronizar({
+        id: <?= (int)$usuario['id'] ?>,
+        email: <?= json_encode($perfilAvatar['email'] ?? '') ?>,
+        nombre: <?= json_encode($usuario['nombre'] ?? '') ?>,
+        avatar: <?= json_encode($miAvatar) ?>,
+        color: <?= json_encode($miColor) ?>
+      });
+      <?php if ($flashPerfil): ?>
+      window.MMCuentas.guardar(<?= $flashPerfil ?>);
+      <?php endif; ?>
+    </script>
     <?php
     // Fase 6A: notificaciones/contadores de Reposición en TODO el panel, vía
     // este layout compartido (no solo pos.php/reposicion.php). Agregado por
@@ -331,7 +376,7 @@ function cabecera_dashboard(array $usuario, string $activo = 'facturas', string 
                       <?= $sub('asistencia_planilla', 'Planilla', 'asistencia_planilla.php', 'inventario') ?>
                       <?= $sub('asistencia_correcciones', 'Correcciones', 'asistencia_correcciones.php', 'lapiz') ?>
                       <?= $sub('asistencia_reportes', 'Reportes', 'asistencia_reportes.php', 'historial') ?>
-                      <?= $sub('asistencia_cierre', 'Cierre mensual', 'asistencia_cierre.php', 'configuracion') ?>
+                      <?= $sub('asistencia_cierre', 'Cierre mensual', 'asistencia_cierre.php', 'cierre_mensual') ?>
                     </div>
                   </div>
                 <?php endif; ?>
@@ -370,14 +415,16 @@ function cabecera_dashboard(array $usuario, string $activo = 'facturas', string 
         </nav>
         <div class="sidebar-bottom">
           <div class="usuario-mini" title="<?= $nombre ?>">
-            <span class="avatar">
-              <?= strtoupper(substr($nombre, 0, 1) ?: 'U') ?>
+            <button type="button" class="avatar avatar-btn" id="btnCambiarAvatar"
+                    style="background:<?= h(avatar_fondo($miAvatar, $miColor)) ?>"
+                    title="Cambiar avatar" aria-label="Cambiar avatar">
+              <?= avatar_contenido($nombre, $miAvatar) ?>
               <?php if ($menuVendedor): ?>
                 <!-- Mismo dato que el punto de al lado del nombre (ver abajo) --
                      este solo se ve con el menú plegado en escritorio (CSS). -->
                 <span class="<?= $asisClasePunto ?> avatar-punto" title="<?= $asisTituloPunto ?>"></span>
               <?php endif; ?>
-            </span>
+            </button>
             <span class="txt">
               <span class="u-nombre-fila">
                 <span class="u-nombre"><?= $nombre ?></span>
@@ -415,6 +462,32 @@ function cabecera_dashboard(array $usuario, string $activo = 'facturas', string 
         <div class="modal-confirmar-btns">
           <button type="button" class="btn peligro" id="logoutBtnOk">Cerrar sesión</button>
           <button type="button" class="btn gris" id="logoutBtnCancelar">Cancelar</button>
+        </div>
+      </section>
+      <!-- Elegir avatar (2026-12-25): clic en el círculo del pie del menú.
+           Guarda altiro al elegir una opción (sin botón "Guardar" aparte) --
+           ver perfil_avatar.php / App\Controllers\PerfilController::avatar(). -->
+      <div class="modal-fondo" id="avatarFondo" hidden></div>
+      <section class="modal-confirmar modal-confirmar-ancho" id="avatarModal" hidden aria-label="Elegir avatar">
+        <h2>Elegir avatar</h2>
+        <p class="modal-confirmar-ayuda">Elige una imagen, o vuelve a usar tu inicial.</p>
+        <?= campo_csrf() ?>
+        <div class="avatar-galeria">
+          <button type="button" class="avatar-opcion avatar-opcion-inicial<?= $miAvatar === null ? ' activo' : '' ?>"
+                  data-avatar="" style="background:<?= h($miColor) ?>" title="Usar mi inicial">
+            <?= h(strtoupper(substr($nombre, 0, 1) ?: 'U')) ?>
+          </button>
+          <?php foreach (avatares_disponibles() as $clave => $etiqueta): ?>
+            <button type="button" class="avatar-opcion<?= $miAvatar === $clave ? ' activo' : '' ?>"
+                    data-avatar="<?= h($clave) ?>" style="background:<?= h(color_mas_claro($miColor, 0.82)) ?>"
+                    title="<?= h($etiqueta) ?>">
+              <img src="assets/avatares/<?= h($clave) ?>.svg" alt="<?= h($etiqueta) ?>" loading="lazy">
+            </button>
+          <?php endforeach; ?>
+        </div>
+        <p class="avatar-error" id="avatarError" hidden></p>
+        <div class="modal-confirmar-btns">
+          <button type="button" class="btn gris" id="avatarCerrar">Cerrar</button>
         </div>
       </section>
       <div class="main">
@@ -471,6 +544,59 @@ function pie_dashboard(): void
             } else {
               grupo.classList.toggle('abierto');
             }
+          });
+        });
+      })();
+
+      // Elegir avatar (2026-12-25): clic en el círculo del pie del menú abre
+      // la galería; clic en una opción guarda altiro (fetch a
+      // perfil_avatar.php) y refleja el cambio en el propio círculo sin
+      // recargar la página.
+      (function () {
+        var btn = document.getElementById('btnCambiarAvatar');
+        var fondo = document.getElementById('avatarFondo');
+        var modal = document.getElementById('avatarModal');
+        var cerrar = document.getElementById('avatarCerrar');
+        var error = document.getElementById('avatarError');
+        if (!btn || !fondo || !modal) return;
+        var token = modal.querySelector('input[name="_token"]');
+
+        function cerrarModal() { fondo.hidden = modal.hidden = true; }
+        btn.addEventListener('click', function () { fondo.hidden = modal.hidden = false; });
+        cerrar.addEventListener('click', cerrarModal);
+        fondo.addEventListener('click', cerrarModal);
+        document.addEventListener('keydown', function (e) {
+          if (e.key === 'Escape' && !modal.hidden) cerrarModal();
+        });
+
+        modal.querySelectorAll('.avatar-opcion').forEach(function (op) {
+          op.addEventListener('click', function () {
+            error.hidden = true;
+            var clave = op.dataset.avatar || '';
+            var cuerpo = new URLSearchParams();
+            cuerpo.set('avatar', clave);
+            cuerpo.set('_token', token.value);
+            fetch('perfil_avatar.php', { method: 'POST', body: cuerpo, credentials: 'same-origin' })
+              .then(function (r) { return r.json(); })
+              .then(function (json) {
+                if (json.error) { error.textContent = json.error; error.hidden = false; return; }
+                modal.querySelectorAll('.avatar-opcion').forEach(function (o) { o.classList.remove('activo'); });
+                op.classList.add('activo');
+                // Refleja el cambio en el circulo del menu sin recargar: mismo
+                // fondo/contenido que ya arma avatar_fondo()/avatar_contenido()
+                // en PHP, pero calculado acá para no pedirle nada mas al servidor.
+                btn.style.background = op.style.background;
+                var punto = btn.querySelector('.avatar-punto'); // guardar ANTES de pisar innerHTML
+                btn.innerHTML = op.querySelector('img')
+                  ? '<img src="' + op.querySelector('img').src + '" alt="">'
+                  : op.textContent.trim();
+                if (punto) btn.appendChild(punto);
+                cerrarModal();
+              })
+              .catch(function () {
+                error.textContent = 'No se pudo guardar el avatar. Revisa tu conexión.';
+                error.hidden = false;
+              });
           });
         });
       })();
@@ -616,6 +742,64 @@ function color_mas_claro(string $hex, float $mezcla = 0.85): string
  * (ej. "Modificado por" en Productos, el listado de Usuarios). $titulo opcional
  * agrega un tooltip (ej. el nombre completo cuando $nombre viene acortado).
  */
+/**
+ * Avatares elegibles (2026-12-25): Microsoft Fluent Emoji, estilo "Color",
+ * licencia MIT (ver assets/avatares/LICENSE-fluentui-emoji.txt). La clave es
+ * el nombre de archivo sin extensión -- usuarios.avatar guarda exactamente
+ * esto. 15 animales + 15 personas (todas en el tono "Default" del propio
+ * set, para que la galería se vea de un solo estilo).
+ */
+function avatares_disponibles(): array
+{
+    return [
+        'animal_dog_face'    => 'Perro',
+        'animal_cat_face'    => 'Gato',
+        'animal_fox'         => 'Zorro',
+        'animal_lion'        => 'León',
+        'animal_panda'       => 'Panda',
+        'animal_koala'       => 'Koala',
+        'animal_rabbit_face' => 'Conejo',
+        'animal_bear'        => 'Oso',
+        'animal_tiger_face'  => 'Tigre',
+        'animal_monkey_face' => 'Mono',
+        'animal_pig_face'    => 'Chancho',
+        'animal_cow_face'    => 'Vaca',
+        'animal_frog'        => 'Rana',
+        'animal_owl'         => 'Búho',
+        'animal_penguin'     => 'Pingüino',
+        'animal_elephant'    => 'Elefante',
+        'animal_raccoon'     => 'Mapache',
+        'animal_hedgehog'    => 'Erizo',
+        'animal_turtle'      => 'Tortuga',
+        'animal_seal'        => 'Foca',
+        'animal_parrot'      => 'Loro',
+        'animal_flamingo'    => 'Flamenco',
+        'animal_dove'        => 'Paloma',
+        'animal_polar_bear'  => 'Oso polar',
+        'animal_crab'        => 'Cangrejo',
+        'animal_octopus'     => 'Pulpo',
+        'persona_man'               => 'Hombre',
+        'persona_woman'             => 'Mujer',
+    ];
+}
+
+/** Fondo del círculo del avatar: un pastel del color propio si hay imagen elegida, o el color sólido si sigue siendo la inicial. */
+function avatar_fondo(?string $avatar, ?string $color): string
+{
+    $color = $color ?: '#1565c0';
+    return ($avatar && isset(avatares_disponibles()[$avatar])) ? color_mas_claro($color, 0.82) : $color;
+}
+
+/** Contenido del círculo del avatar: la imagen elegida, o la inicial del nombre (default de siempre). */
+function avatar_contenido(string $nombre, ?string $avatar): string
+{
+    if ($avatar && isset(avatares_disponibles()[$avatar])) {
+        $etiqueta = avatares_disponibles()[$avatar];
+        return '<img src="assets/avatares/' . h($avatar) . '.svg" alt="' . h($etiqueta) . '" loading="lazy">';
+    }
+    return h(strtoupper(substr($nombre, 0, 1) ?: 'U'));
+}
+
 function chip_usuario(string $nombre, ?string $color, ?string $titulo = null): string
 {
     $color = $color ?: '#6b7280';

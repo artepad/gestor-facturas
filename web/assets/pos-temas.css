@@ -305,6 +305,19 @@ body[data-tema="oscuro"] .pos-estado-msg.pem-warn  .pem-txt   { color: var(--pos
 body[data-tema="oscuro"] .pos-estado-msg.pem-warn  .pem-punto { background: var(--pos-naranjo); }
 body[data-tema="oscuro"] .pos-estado-msg.pem-error .pem-txt   { color: var(--pos-rojo); }
 body[data-tema="oscuro"] .pos-estado-msg.pem-error .pem-punto { background: var(--pos-rojo); }
+
+/* Verificación de transferencias (Mercado Pago, ver web/CLAUDE.md) -- mismas
+   variables de color que el resto del tema oscuro. */
+body[data-tema="oscuro"] .mp-verif-estado.mp-info    .mp-verif-txt   { color: var(--pos-azul); }
+body[data-tema="oscuro"] .mp-verif-estado.mp-info    .mp-verif-punto { background: var(--pos-azul); }
+body[data-tema="oscuro"] .mp-verif-estado.mp-ok      .mp-verif-txt   { color: var(--pos-verde); }
+body[data-tema="oscuro"] .mp-verif-estado.mp-ok      .mp-verif-punto { background: var(--pos-verde); }
+body[data-tema="oscuro"] .mp-verif-estado.mp-warn    .mp-verif-txt,
+body[data-tema="oscuro"] .mp-verif-estado.mp-ambiguo .mp-verif-txt   { color: var(--pos-naranjo); }
+body[data-tema="oscuro"] .mp-verif-estado.mp-warn    .mp-verif-punto,
+body[data-tema="oscuro"] .mp-verif-estado.mp-ambiguo .mp-verif-punto { background: var(--pos-naranjo); }
+body[data-tema="oscuro"] .mp-verif-estado.mp-error   .mp-verif-txt   { color: var(--pos-rojo); }
+body[data-tema="oscuro"] .mp-verif-estado.mp-error   .mp-verif-punto { background: var(--pos-rojo); }
 body[data-tema="oscuro"] .pos-estado-sync.pes-ok   .pes-punto { background: var(--pos-verde); }
 body[data-tema="oscuro"] .pos-estado-sync.pes-off  .pes-punto { background: var(--pos-rojo); }
 body[data-tema="oscuro"] .pos-estado-sync.pes-pend .pes-punto { background: var(--pos-naranjo); }
@@ -325,8 +338,6 @@ body[data-tema="oscuro"] .pat-verde,
 body[data-tema="oscuro"] .pat-naranjo,
 body[data-tema="oscuro"] .pat-rojo,
 body[data-tema="oscuro"] .pat-morado { border-color: rgba(255,255,255,.14); }
-body[data-tema="oscuro"] .espera-fila.fila-pendiente { background: var(--pos-pat-amarillo-bg); }
-body[data-tema="oscuro"] .espera-fila.fila-pendiente .espera-info b { color: var(--pos-pat-amarillo-fg); }
 body[data-tema="oscuro"] .aviso-caja-larga,
 body[data-tema="oscuro"] .modal-confirmar-aviso,
 body[data-tema="oscuro"] .ventasdia-aviso-cerrada {
@@ -500,7 +511,6 @@ body[data-tema="alta_visibilidad"] .pos-cajero,
 body[data-tema="alta_visibilidad"] .pos-identidad { font-size: 14px; }
 body[data-tema="alta_visibilidad"] .pos-id-negocio, body[data-tema="alta_visibilidad"] .pos-id-caja { font-size: 13px; font-weight: 800; }
 body[data-tema="alta_visibilidad"] .pos-btn-top { font-size: 14px; padding: 8px 13px; }
-body[data-tema="alta_visibilidad"] .pos-chip { background: var(--pos-turquesa); font-size: 13px; }
 body[data-tema="alta_visibilidad"] .menu-pop .menu-item { font-size: 15.5px; padding: 11px 13px; }
 
 /* ---------- Campo de código de barras ----------
@@ -675,7 +685,6 @@ body[data-tema="alta_visibilidad"] .btn { font-size: 15px; padding: 10px 18px; }
 body[data-tema="alta_visibilidad"] .btn.sm { font-size: 13px; padding: 7px 13px; }
 body[data-tema="alta_visibilidad"] .btn-grande { font-size: 16px; padding: 13px 22px; }
 body[data-tema="alta_visibilidad"] .btn-pastilla { font-size: 14px; }
-body[data-tema="alta_visibilidad"] .btn-pastilla-turquesa { background: var(--pos-turquesa); }
 body[data-tema="alta_visibilidad"] .turno-cab-ic { width: 50px; height: 50px; }
 body[data-tema="alta_visibilidad"] .turno-cab-ic .ic { width: 25px; height: 25px; }
 body[data-tema="alta_visibilidad"] .turno-cab-tit h2 { font-size: 20px; }

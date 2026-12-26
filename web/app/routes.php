@@ -44,6 +44,7 @@ use App\Controllers\MiAsistenciaController;
 use App\Controllers\MigracionDepartamentosController;
 use App\Controllers\NegociosController;
 use App\Controllers\OfertasController;
+use App\Controllers\PerfilController;
 use App\Controllers\PortalProveedorController;
 use App\Controllers\PosApiController;
 use App\Controllers\PosController;
@@ -73,6 +74,7 @@ $ambos('/', function (): void {
 });
 $ambos('/login.php', [AuthController::class, 'login']);
 $ambos('/logout.php', [AuthController::class, 'logout']);
+$ambos('/perfil_avatar.php', [PerfilController::class, 'avatar']);
 $ambos('/home.php', [HomeController::class, 'index']);
 $ambos('/ver_pdf.php', [VerPdfController::class, 'index']);
 
@@ -108,6 +110,7 @@ $ambos('/aviso_form.php', [AvisosController::class, 'formulario']);
 $ambos('/fiados.php', [FiadosController::class, 'listado']);
 $ambos('/cliente_form.php', [FiadosController::class, 'formulario']);
 $ambos('/cliente.php', [FiadosController::class, 'ficha']);
+$ambos('/cliente_saldo.php', [FiadosController::class, 'saldoJson']);
 $ambos('/estado_cuenta_imprimir.php', [FiadosController::class, 'estadoCuenta']);
 
 // --- Gastos ---
@@ -125,6 +128,7 @@ $ambos('/herramienta_caja.php', [HerramientasController::class, 'caja']);
 $ambos('/productos.php', [ProductosController::class, 'listado']);
 $ambos('/herramienta_productos.php', [ProductosController::class, 'panel']);
 $ambos('/producto_form.php', [ProductosController::class, 'formulario']);
+$ambos('/producto_buscar_codigo.php', [ProductosController::class, 'buscarCodigoJson']);
 $ambos('/productos_proveedor_buscar.php', [ProductosController::class, 'buscarProveedorJson']);
 $ambos('/producto_proveedor_crear.php', [ProductosController::class, 'crearProveedorJson']);
 $ambos('/categorias_productos.php', [ProductosController::class, 'categorias']);

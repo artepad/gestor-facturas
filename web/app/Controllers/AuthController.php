@@ -16,11 +16,16 @@ use App\Core\View;
  * HAY sesión, se redirige a home.php en vez de exigirla). Toda la lógica de
  * autenticación real sigue en lib/auth.php (login(), cerrar_sesion(),
  * motivo_bloqueo_login()) — no se duplica.
+ *
+ * Perfiles recordados (2026-12-25): reemplazó por completo el cookie
+ * "recordar mi correo" de antes. Ahora es 100% client-side (localStorage,
+ * ver assets/cuentas-recordadas.js) -- el servidor no guarda ni lee ninguna
+ * cuenta recordada, solo entrega (vía Session::flash, un solo uso) los
+ * datos mínimos para que el navegador los guarde DESPUÉS de un login
+ * exitoso con el casillero marcado. Nunca contraseñas ni id de sesión.
  */
 final class AuthController
 {
-    private const COOKIE_RECORDAR = 'mm_recordar';
-
     public function login(array $parametros = []): void
     {
         require_once dirname(__DIR__, 2) . '/lib/auth.php';
@@ -30,42 +35,40 @@ final class AuthController
             \redirigir('home.php');
         }
 
-        $https = (!empty($_SERVER['HTTPS']) && strtolower($_SERVER['HTTPS']) !== 'off');
-
-        // "Usar otro correo": olvida el correo recordado y recarga limpio.
-        if (Request::get('olvidar') !== '') {
-            setcookie(self::COOKIE_RECORDAR, '', time() - 3600, '/', '', $https, true);
-            \redirigir('login.php');
-        }
-
         $error = '';
-        $emailPrefill = $_COOKIE[self::COOKIE_RECORDAR] ?? '';
 
         if (Request::metodo() === 'POST') {
             $email = Request::post('email');
             $clave = (string)($_POST['clave'] ?? ''); // nunca se trimea una clave
             $recordar = isset($_POST['recordar']);
 
-            // Recordar (u olvidar) el correo según el checkbox. Nunca se guarda la clave.
-            if ($recordar && $email !== '') {
-                setcookie(self::COOKIE_RECORDAR, $email, time() + 60 * 60 * 24 * 30, '/', '', $https, true);
-            } else {
-                setcookie(self::COOKIE_RECORDAR, '', time() - 3600, '/', '', $https, true);
-            }
-
             if ($motivo = \motivo_bloqueo_login($email)) {
                 $error = $motivo;
             } elseif (\login($email, $clave, $motivoInactiva)) {
+                if ($recordar) {
+                    $u = \usuario_actual();
+                    $perfil = \App\Core\Database::uno('SELECT nombre, color, avatar FROM usuarios WHERE id = ?', [$u['id']]) ?: [];
+                    // Session::flash() solo guarda string -- se codifica a JSON
+                    // acá y se decodifica en cabecera_dashboard() al leerlo.
+                    Session::flash('recordar_perfil', json_encode([
+                        'id' => $u['id'],
+                        'email' => $email,
+                        'nombre' => $perfil['nombre'] ?? $u['nombre'],
+                        'color' => $perfil['color'] ?? null,
+                        'avatar' => $perfil['avatar'] ?? null,
+                    ]));
+                }
                 \redirigir('home.php');
             } else {
                 $error = $motivoInactiva ?? 'Correo o contraseña incorrectos.';
             }
-            $emailPrefill = $email;
         }
 
-        $recordado = $emailPrefill !== '';
+        // Si el login falló, el navegador vuelve a mostrar el mini-formulario
+        // de ese correo (en vez del selector de perfiles) -- ver login.php.
+        $emailIntento = $error !== '' ? Request::post('email') : '';
 
-        View::render('auth/login', compact('error', 'emailPrefill', 'recordado'));
+        View::render('auth/login', compact('error', 'emailIntento'));
     }
 
     public function logout(array $parametros = []): void

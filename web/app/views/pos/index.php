@@ -281,9 +281,11 @@ $estadoSalida = estado_pendiente_salida($usuario);
         <button type="button" class="medio medio-transferencia" data-medio="transferencia">
             <?= icono('transferencia') ?><span>Transferencia</span>
         </button>
+        <?php if ($hayClientesFiado): ?>
         <button type="button" class="medio medio-credito" data-medio="credito">
             <?= icono('fiados') ?><span>Fiado</span>
         </button>
+        <?php endif; ?>
         <?php if (!$esExpress): ?>
         <button type="button" class="medio medio-mixto" data-medio="mixto">
             <?= icono('mixto') ?><span>Mixto</span>
@@ -322,8 +324,28 @@ $estadoSalida = estado_pendiente_salida($usuario);
             <div class="cliente-saldo" id="clienteSaldo"></div>
         </div>
 
-        <!-- Tarjeta / Transferencia: se cobra el total completo, sin pasos extra -->
+        <!-- Tarjeta / Transferencia: se cobra el total completo, sin pasos extra
+             (si el negocio no tiene Mercado Pago activado, Transferencia usa
+             este mismo texto -- cero cambio para quien no usa la verificación). -->
         <p class="cobrar-vacio" id="cobrarVacio" hidden>Confirma el pago con el cliente y presiona Cobrar.</p>
+
+        <?php if ($mpActivo): ?>
+        <!-- Transferencia con verificación automática (Mercado Pago, ver
+             web/CLAUDE.md "Verificación de transferencias"). Opcional: nunca
+             reemplaza la confirmación manual -- el botón Cobrar de abajo
+             siempre funciona igual, se haya verificado o no. -->
+        <div class="cobrar-transferencia-mp" id="bloqueTransferenciaMp" hidden>
+            <p class="cobrar-vacio" style="margin-bottom:10px;">Confirma el pago con el cliente y presiona Cobrar.</p>
+            <button type="button" class="btn mp-verif-btn" id="btnVerificarMp">
+                <?= icono('transferencia') ?><span id="btnVerificarMpTxt">Verificar transferencia</span>
+            </button>
+            <div class="mp-verif-estado" id="mpVerifEstado" hidden>
+                <span class="mp-verif-punto"></span>
+                <span class="mp-verif-txt" id="mpVerifTxt"></span>
+            </div>
+            <div class="mp-verif-candidatos" id="mpVerifCandidatos" hidden></div>
+        </div>
+        <?php endif; ?>
     </div>
 
     <div class="pos-modal-err" id="cobrarErr" hidden></div>
@@ -1008,6 +1030,10 @@ function pintarEstadoCatalogo() {
 
 var NEGOCIO_ID = <?= (int)$sesion['negocio_id'] ?>;
 var SESION_ID = <?= (int)$sesion['id'] ?>;
+// Verificación de transferencias (Mercado Pago, ver web/CLAUDE.md): si este
+// negocio no la activó, MP_ACTIVO queda en false y el bloque #bloqueTransferenciaMp
+// ni siquiera existe en el HTML (ver arriba) -- todo lo que sigue queda inerte.
+var MP_ACTIVO = <?= $mpActivo ? 'true' : 'false' ?>;
 // Identificador fijo de ESTA instalación (ver web/CLAUDE.md "Identificador de
 // instalación" / App\Models\Configuracion::instalacionId()): viaja en cada
 // venta para que el servidor nunca confunda una venta offline con la de otra
@@ -2294,8 +2320,15 @@ function elegirMedio(m) {
     var necesitaCliente = (m === 'credito');
     $('bloqueCliente').hidden = !necesitaCliente;
     if (necesitaCliente) cargarClientes();
-    // Tarjeta/Transferencia no piden ningún dato más: se cobra el total tal cual.
-    $('cobrarVacio').hidden = (m !== 'tarjeta' && m !== 'transferencia');
+    // Tarjeta/Transferencia no piden ningún dato más: se cobra el total tal
+    // cual -- salvo Transferencia con Mercado Pago activado, que además
+    // ofrece el botón de verificación (ver bloqueTransferenciaMp abajo).
+    var mostrarMp = (m === 'transferencia' && MP_ACTIVO);
+    $('cobrarVacio').hidden = !(m === 'tarjeta' || (m === 'transferencia' && !MP_ACTIVO));
+    if ($('bloqueTransferenciaMp')) {
+        $('bloqueTransferenciaMp').hidden = !mostrarMp;
+        if (!mostrarMp) resetMpVerif(); // cambiar de medio invalida cualquier verificación en curso
+    }
     if (m === 'mixto') {
         pintarResto();
         setTimeout(function () { $('mxEfectivo').focus(); $('mxEfectivo').select(); }, 30);
@@ -2439,6 +2472,27 @@ function cobrar() {
                 return errCobro('El monto recibido es menor que el total.');
             }
         }
+        // Verificación de transferencias (Mercado Pago): solo se adjunta la
+        // reserva si el monto sigue siendo EXACTAMENTE el que se verificó --
+        // si el carrito cambió después de verificar, se avisa y la venta
+        // sigue igual, solo que sin la marca de verificada automáticamente
+        // (nunca bloquea el cobro).
+        if (medio === 'transferencia' && mpVerif) {
+            // La reserva del servidor vence a los 15 minutos (ver
+            // web/CLAUDE.md "Verificación de transferencias") -- se avisa
+            // con margen (13 min) para no sorprender a la vendedora recién
+            // al intentar cobrar sin que nada lo explicara.
+            var minutosDesdeVerificar = (Date.now() - mpVerif.verificadoEn) / 60000;
+            if (minutosDesdeVerificar > 13) {
+                toast('Pasó mucho rato desde que se verificó: la transferencia se registrará sin verificar automáticamente.', true);
+                resetMpVerif();
+            } else if (Math.round(mpVerif.monto) === Math.round(t)) {
+                pagos[0].reserva_token = mpVerif.reservaToken;
+            } else {
+                toast('El monto cambió desde que se verificó: la transferencia se registrará sin verificar automáticamente.', true);
+                resetMpVerif();
+            }
+        }
     }
 
     // Si alguna parte va fiada hay que decir a quién.
@@ -2503,6 +2557,7 @@ function cobrar() {
             volverAlBlanco();             // el siguiente cliente parte con un ticket nuevo
             vaciar();
             cerrarModal();
+            resetMpVerif();
             toast('Venta N° ' + v.folio + ' cobrada' +
                   (v.vuelto > 0 ? ' · Cambio ' + clp(v.vuelto) : '') +
                   (v.fiado > 0 ? ' · Fiado ' + clp(v.fiado) : ''));
@@ -2526,6 +2581,97 @@ function cobrar() {
         })
         .then(function () { cobrando = false; $('btnCobrarOk').disabled = false; });
 }
+// ---------- Verificación de transferencias (Mercado Pago) ----------
+// Estado de la verificación EN CURSO para la venta actual (null = nada
+// verificado todavía). Se invalida solo: al cambiar de medio de pago
+// (elegirMedio), al cambiar el monto del carrito respecto al verificado
+// (cobrar()), y al terminar de cobrar (ok u offline). Nunca bloquea el
+// cobro -- es un dato de apoyo para la vendedora, no un candado.
+var mpVerif = null; // { reservaToken, monto, hora }
+
+function resetMpVerif() {
+    mpVerif = null;
+    if ($('mpVerifEstado')) {
+        $('mpVerifEstado').hidden = true;
+        $('mpVerifEstado').className = 'mp-verif-estado';
+    }
+    if ($('mpVerifCandidatos')) {
+        $('mpVerifCandidatos').hidden = true;
+        $('mpVerifCandidatos').innerHTML = '';
+    }
+    if ($('btnVerificarMp')) {
+        $('btnVerificarMp').disabled = false;
+        $('btnVerificarMpTxt').textContent = 'Verificar transferencia';
+    }
+}
+
+function pintarEstadoMp(clase, texto) {
+    var el = $('mpVerifEstado');
+    el.hidden = false;
+    el.className = 'mp-verif-estado ' + clase;
+    $('mpVerifTxt').textContent = texto;
+}
+
+function pintarCandidatosMp(candidatos, monto) {
+    var cont = $('mpVerifCandidatos');
+    cont.hidden = false;
+    cont.innerHTML = '';
+    candidatos.forEach(function (c) {
+        var b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'btn gris mp-verif-candidato';
+        b.textContent = 'Esta: transferencia de las ' + c.hora;
+        b.addEventListener('click', function () {
+            mpVerif = { reservaToken: c.reserva_token, monto: monto, hora: c.hora, verificadoEn: Date.now() };
+            pintarEstadoMp('mp-ok', '✓ Transferencia verificada: ' + clp(monto) + ' a las ' + c.hora + '.');
+            $('btnVerificarMpTxt').textContent = 'Verificado ✓';
+            $('btnVerificarMp').disabled = true;
+            cont.hidden = true;
+            cont.innerHTML = '';
+        });
+        cont.appendChild(b);
+    });
+}
+
+// Un clic dispara, del lado del servidor, hasta ~12s de reintentos cada 3s
+// (se corta apenas encuentra algo) -- ver PosApiController::index(), acción
+// 'verificar_transferencia'. Por eso este único fetch puede tardar varios
+// segundos: el botón queda deshabilitado con "Verificando…" mientras tanto.
+function iniciarVerificacionMp() {
+    if (!MP_ACTIVO || medio !== 'transferencia') return;
+    var monto = totalCarrito();
+    resetMpVerif();
+    $('btnVerificarMp').disabled = true;
+    $('btnVerificarMpTxt').textContent = 'Verificando…';
+    pintarEstadoMp('mp-info', 'Buscando la transferencia en Mercado Pago (puede tardar unos segundos)…');
+    api('verificar_transferencia', { monto: monto }).then(function (j) {
+        if (j.estado === 'verificada') {
+            mpVerif = { reservaToken: j.reserva_token, monto: monto, hora: j.hora, verificadoEn: Date.now() };
+            pintarEstadoMp('mp-ok', '✓ Transferencia verificada: ' + clp(j.monto) + ' a las ' + j.hora + '.');
+            $('btnVerificarMpTxt').textContent = 'Verificado ✓';
+            $('btnVerificarMp').disabled = true;
+        } else if (j.estado === 'ambiguo') {
+            pintarEstadoMp('mp-ambiguo', 'Hay ' + j.candidatos.length + ' transferencias de ese monto. Elige la que coincide con la hora que te muestra el cliente:');
+            $('btnVerificarMpTxt').textContent = 'Reintentar';
+            $('btnVerificarMp').disabled = false;
+            pintarCandidatosMp(j.candidatos, monto);
+        } else if (j.estado === 'no_encontrada' || j.estado === 'ocupada') {
+            pintarEstadoMp('mp-warn', j.mensaje || 'Todavía no aparece. Si el cliente ya transfirió, espera unos segundos y vuelve a intentar.');
+            $('btnVerificarMpTxt').textContent = 'Reintentar';
+            $('btnVerificarMp').disabled = false;
+        } else {
+            pintarEstadoMp('mp-error', j.mensaje || 'No se pudo verificar. Puedes seguir y confirmar manualmente.');
+            $('btnVerificarMpTxt').textContent = 'Reintentar';
+            $('btnVerificarMp').disabled = false;
+        }
+    }).catch(function () {
+        pintarEstadoMp('mp-error', 'No se pudo conectar con Mercado Pago. Puedes seguir y confirmar manualmente.');
+        $('btnVerificarMpTxt').textContent = 'Reintentar';
+        $('btnVerificarMp').disabled = false;
+    });
+}
+if ($('btnVerificarMp')) $('btnVerificarMp').addEventListener('click', iniciarVerificacionMp);
+
 $('btnCobrarOk').addEventListener('click', cobrar);
 // Si el escáner de cámara estuviera activo, se cierra ANTES de abrir el
 // modal de Cobrar (ver "Escáner de código de barras" más abajo) -- nunca

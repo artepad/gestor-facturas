@@ -86,6 +86,13 @@ final class Venta
         return \clientes_para_pos(Database::pdo(), $negocioId);
     }
 
+    /** ¿El negocio tiene al menos un cliente de fiado? (mostrar/ocultar el medio "Fiado" en Cobrar) */
+    public static function hayClientesFiado(int $negocioId): bool
+    {
+        self::cargar();
+        return \hay_clientes_fiado(Database::pdo(), $negocioId);
+    }
+
     public static function registrar(
         array $usuario, array $sesion, string $uuid, array $items, array $pagos,
         ?float $pagoCon, string $origen, string $nota, ?int $clienteId,

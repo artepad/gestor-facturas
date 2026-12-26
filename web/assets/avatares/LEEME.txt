@@ -1,0 +1,24 @@
+Avatares de usuario (2026-12-25, ampliado 2026-12-25)
+======================================================
+
+Origen: Microsoft Fluent Emoji (estilo "Color"), repositorio oficial
+https://github.com/microsoft/fluentui-emoji — licencia MIT (ver
+LICENSE-fluentui-emoji.txt en esta misma carpeta, copiada tal cual del
+repositorio al momento de descargarlos).
+
+Selección: 26 animales + 2 personas (Hombre/Mujer, en el tono de piel
+"Default" del propio set, para mantener un estilo uniforme entre todas).
+Archivos tal cual vienen del repositorio (mismo SVG, sin editar), solo
+renombrados con el prefijo "animal_"/"persona_" para que coincida con
+usuarios.avatar en la base de datos (ver app/Controllers/PerfilController.php
+y lib/ui.php::avatares_disponibles()).
+
+Se sacaron los avatares de niños/bebé y de personas de cuerpo completo
+(agricultor/a, científico/a, artista, astronauta, oficinista, persona
+genérica) a pedido del dueño: de "personas" solo quedan los rostros de
+Hombre y Mujer adultos; el resto se reemplazó por más animales (elefante,
+mapache, erizo, tortuga, foca, loro, flamenco, paloma, oso polar, cangrejo,
+pulpo), elegidos por el dueño de una galería de 44 candidatos mostrada
+antes de aplicar el cambio.
+
+No se suben más avatares sin revisar antes la licencia de origen.

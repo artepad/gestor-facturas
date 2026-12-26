@@ -80,6 +80,26 @@ terminado hasta que su documentación también lo está.
    tablas, revisar que el árbol de archivos liste lo que realmente existe)
    antes de darla por terminada — no asumir que sigue igual que la última vez.
 
+## Versionado (regla permanente, 2026-12-26)
+
+`lib/version.php::VERSION_WEB` sigue **SemVer** (`MAJOR.MINOR.PATCH`) desde la
+v1.1.0:
+
+- **PATCH** (ej. v1.1.1): correcciones de errores compatibles, sin
+  funcionalidad nueva.
+- **MINOR** (ej. v1.2.0): incorporación de funcionalidades nuevas,
+  compatibles con lo que ya existía.
+- **MAJOR** (ej. v2.0.0): cambios que rompen compatibilidad con versiones
+  anteriores (ej. una migración que ya no se puede aplicar sobre una
+  instalación vieja sin pasos manuales adicionales).
+
+**Antes de cada publicación**, se analizan los cambios desde la última
+versión publicada y se recomienda el número que corresponde según esta
+regla — nunca se bumpea "a ojo". El cambio de `VERSION_WEB`/
+`FECHA_VERSION_WEB` se hace en el mismo commit que el resto de la entrega, y
+el commit/tag en GitHub sigue requiriendo autorización previa del dueño
+(regla 6 de arriba).
+
 ## Contexto
 
 `admin.minimark.cl` es el **dashboard web** que centraliza las facturas de todos
@@ -443,15 +463,15 @@ agregar su línea en `app/routes.php` con `$ambos()`. No hace falta tocar el
 
 Definición canónica en `lib/esquema.sql`.
 
-> **Inventario completo verificado (2026-12-20): son 57 tablas** (56 hasta
-> la ronda anterior + `ventas_revision`, nueva — ver "Atribución de ventas
-> offline" más abajo). Esta lista existe porque la descripción módulo por
-> módulo de más abajo, aunque detallada, **nunca fue un inventario
-> exhaustivo** — varias tablas de apoyo (ej. `intentos_login`,
-> `producto_stock`, `aviso_horarios`) solo se mencionan de pasada o ni se
-> nombran en el texto. Si alguna vez una cuenta de tablas no da 57, es
-> señal de que el esquema cambió sin actualizar esta lista — a revisar
-> primero acá.
+> **Inventario completo verificado (2026-12-26): son 59 tablas** (57 hasta
+> la ronda anterior + `negocio_mercadopago` + `transferencia_reservas`, ver
+> "Verificación de transferencias (Mercado Pago)" más abajo). Esta lista
+> existe porque la descripción módulo por módulo de más abajo, aunque
+> detallada, **nunca fue un inventario exhaustivo** — varias tablas de
+> apoyo (ej. `intentos_login`, `producto_stock`, `aviso_horarios`) solo se
+> mencionan de pasada o ni se nombran en el texto. Si alguna vez una cuenta
+> de tablas no da 59, es señal de que el esquema cambió sin actualizar esta
+> lista — a revisar primero acá.
 >
 > | Módulo | Tablas |
 > |---|---|
@@ -470,6 +490,7 @@ Definición canónica en `lib/esquema.sql`.
 > | Reposición entre sucursales (4) | `reposicion_solicitudes`, `reposicion_items`, `reposicion_eventos`, `reposicion_evento_visto` |
 > | Configuración (1) | `configuracion` (fila única, id=1: IA, respaldos) |
 > | Asistencia (9) | `trabajadores`, `jornadas_contractuales`, `patrones_turno`, `turnos_programados`, `jornadas_trabajador`, `correcciones_asistencia`, `cierres_asistencia`, `cierre_asistencia_detalle`, `dispositivos_autorizados` |
+> | Mercado Pago (2) | `negocio_mercadopago`, `transferencia_reservas` |
 >
 > El detalle de cada tabla (columnas, relaciones, reglas de negocio) sigue
 > viviendo en la descripción de su módulo, más abajo en este documento — esta
@@ -4104,6 +4125,35 @@ lo implementado y verificado.
   Oscuro con los 3 botones legibles (fondo gris oscuro, texto blanco,
   íconos azul/rojo claros); Alta visibilidad y Clásico sin ningún cambio
   visual. `scripts/smoke.php` 76/76; `php -l` limpio.
+- **Aro de foco recortado en "Cobrar" (2026-12-25)**: el dueño reportó que
+  el borde azul de "Pagó con" se veía cortado en los extremos laterales al
+  enfocarlo. **Causa raíz, confirmada midiendo el DOM** (no un simple
+  "falta espacio"): `#cobrarDinamico` (`.cobrar-dinamico`, el panel que
+  cambia según la forma de pago elegida) tiene `overflow: auto` para su
+  propio scroll vertical, y sus campos (`#pagoCon`, los de "Mixto", el
+  `<select>` de Fiado) llegan exactamente hasta su borde izquierdo/derecho,
+  sin ningún margen propio. El aro de foco de accesibilidad de los 3 temas
+  (`body[data-tema] :focus-visible { outline: ...; outline-offset: 1px; }`,
+  `assets/pos-temas.css`) se pinta por fuera del borde del campo — sin
+  espacio donde hacerlo, el propio `overflow: auto` de `.cobrar-dinamico`
+  lo recorta ahí mismo. Afecta solo a este panel: el resto de los modales
+  del POS (Producto común, Movimiento de efectivo, Buscar, Dejar
+  pendiente, Anular venta, Ventas del día, Consultar precios) tienen sus
+  campos directamente dentro del padding de 22px de `.pos-modal`, con
+  espacio de sobra antes de cualquier borde que recorte.
+  **Corrección (una sola regla, compartida por las 3 cajas y los 3
+  temas)**: `.cobrar-dinamico` gana 6px de respiro a cada lado con el
+  truco margen negativo + padding que se cancelan entre sí
+  (`margin: 10px -6px 0; padding: 10px 6px 0;`) — el ancho visible de los
+  campos no cambia ni un píxel (confirmado midiendo `getBoundingClientRect`
+  antes/después), solo se corre 6px hacia afuera el límite donde este
+  panel empieza a recortar; cabe de sobra dentro del padding de 22px del
+  modal (`.pos-modal-cobrar` hereda el mismo padding, con su propio
+  `overflow: hidden` bastante más lejos). Probado en el navegador
+  (enfocando por teclado, no con clic, para que se active el aro de
+  `:focus-visible` real) en los 3 temas y en Caja Express móvil (375px):
+  `#pagoCon`, los dos campos de "Mixto" y el `<select>` de Fiado quedan
+  con el aro completo, sin ningún otro cambio visual.
 
 **Revisión de seguridad/rendimiento previa a producción (Etapa 4,
 2026-12-20)**: auditoría completa (autenticación, integridad de ventas,
@@ -4492,6 +4542,303 @@ vista/controlador en `instalar.php`.
   **no dejar el sistema sin ningún administrador** (al cambiar rol o eliminar).
   Migrado a capas (2026-11-09): `App\Controllers\UsuariosController` +
   `App\Models\Usuario`, SQL propio (sin equivalente previo en `lib/`).
+
+## Perfiles recordados + avatares de usuario (2026-12-25)
+
+Pensado para computadores compartidos entre trabajadoras (ej. la caja del
+local): facilita volver a entrar sin escribir el correo cada vez, y deja que
+cada quien personalice su avatar.
+
+- **Perfiles recordados, 100% client-side**: `login.php` arma su selector de
+  tarjetas (`app/views/auth/login.php`) enteramente desde `localStorage`
+  (clave `mm_cuentas_recordadas`, manejada por `assets/cuentas-recordadas.js`:
+  `listar()`/`guardar()`/`sincronizar()`/`quitar()`) — **el servidor nunca
+  guarda ni lee ninguna cuenta recordada**, y el navegador nunca guarda una
+  contraseña ni un identificador de sesión, solo `{id, email, nombre, avatar,
+  color}`. Sin cuentas recordadas (o tras "Usar otra cuenta"/"Quitar cuenta de
+  este dispositivo"), se ve el formulario de siempre (correo + contraseña).
+  Elegir una tarjeta pide solo la contraseña (el correo viaja oculto en el
+  mismo `<form>` de siempre, sin cambios en `AuthController::login()` más
+  allá de lo descrito abajo) — es el mismo POST de siempre, solo que la
+  mayoría de las veces no hace falta volver a escribir el correo.
+  - **Cómo se graba una cuenta nueva**: solo tras un login **exitoso** con el
+    casillero "Recordar mi cuenta en este dispositivo" marcado (reemplazó al
+    viejo "Recordar mi correo" + cookie `mm_recordar`, que se eliminó por
+    completo). `AuthController::login()` deja los datos mínimos del perfil en
+    un `Session::flash('recordar_perfil', ...)` (un solo uso, codificado a
+    JSON porque `Session::flash()` solo guarda strings) — `cabecera_dashboard()`
+    (`lib/ui.php`) lo lee en la primera página autenticada que se renderiza
+    después (típicamente `home.php`) y llama a `window.MMCuentas.guardar(...)`.
+  - **Se mantiene al día solo**: en **cada** página autenticada,
+    `cabecera_dashboard()` también llama a `window.MMCuentas.sincronizar(...)`
+    con los datos *actuales* del usuario — esa función solo actualiza una
+    cuenta que ya estaba en la lista (nunca agrega una sola), así que si
+    alguien cambia su avatar o nombre, la tarjeta recordada se actualiza sola
+    sin tener que volver a marcar el casillero.
+  - **Un intento fallido no te devuelve al selector**: si el login falla
+    estando en el mini-formulario de un perfil, `AuthController::login()`
+    manda `$emailIntento` de vuelta a la vista, que la reconoce contra la
+    lista de `localStorage` y vuelve a mostrar el mismo mini-formulario (con
+    el error) en vez de saltar al selector de tarjetas completo.
+- **Avatar personalizable**: columna nueva `usuarios.avatar` (`VARCHAR(40)
+  NULL` — una clave de archivo en `assets/avatares/`, ej. `"animal_fox"`;
+  `NULL` = sigue mostrando la inicial del nombre, el default de siempre).
+  - **28 ilustraciones de Microsoft Fluent Emoji** (26 animales + 2
+    personas — Hombre/Mujer adultos —, estilo "Color", licencia MIT —
+    `assets/avatares/LICENSE-fluentui-emoji.txt` guarda el aviso de
+    licencia tal como exige; `LEEME.txt` documenta la selección y de dónde
+    salió cada archivo), guardadas como SVG sueltos, sin ningún paso de
+    build. **Catálogo revisado el mismo día** (ver más abajo): el set
+    original tenía 15 animales + 15 personas; se sacaron 13 personas
+    (niños/bebé y los de cuerpo completo) y se agregaron 11 animales en
+    su lugar.
+  - `lib/ui.php::avatares_disponibles()` es el catálogo (clave → etiqueta en
+    español, para `alt`/tooltip); `avatar_fondo()`/`avatar_contenido()`
+    arman el fondo (pastel del color propio del usuario vía
+    `color_mas_claro()` si hay avatar elegido, o el color sólido de siempre
+    si sigue en la inicial) y el contenido (`<img>` o la inicial) del
+    círculo — los usan tanto el círculo del sidebar como cada opción de la
+    galería.
+  - **Galería**: clic en el círculo del pie del menú lateral (ahora un
+    `<button>`, `#btnCambiarAvatar`) abre un modal (`#avatarModal`, mismo
+    patrón visual `.modal-confirmar` que el resto del sitio) con las 30
+    opciones en círculos de fondo pastel, más una primera opción para volver
+    a la inicial. Elegir una **guarda al instante** (sin botón "Guardar"
+    aparte): `fetch('perfil_avatar.php', ...)` → si responde bien, actualiza
+    el círculo del sidebar en el momento (sin recargar la página) y cierra
+    el modal.
+  - **`perfil_avatar.php` → `PerfilController::avatar()`** (POST, JSON):
+    exige sesión (`exigirSesion()`, cualquier rol — es sobre la propia
+    cuenta, no depende de ningún permiso de módulo), valida CSRF a mano
+    (responde 403 JSON si falla, mismo criterio que
+    `ProductosController::crearProveedorJson()`), valida que la clave
+    recibida exista en `avatares_disponibles()` (o esté vacía, para volver a
+    la inicial) y llama a `App\Models\Usuario::actualizarAvatar()` —
+    **siempre sobre el id de la propia sesión**, nunca el de otro usuario.
+  - `cabecera_dashboard()` hace una consulta liviana propia
+    (`SELECT email, color, avatar FROM usuarios WHERE id = ?`) para tener
+    estos datos, porque `usuario_actual()`/`$_SESSION['usuario']` solo trae
+    `id`/`nombre`/`rol` (confirmado leyendo `lib/auth.php::login()` completo)
+    — mismo criterio que ya usa el indicador de asistencia un poco más abajo
+    en la misma función.
+- **Archivos tocados**: `lib/esquema.sql`/`migrar.php` (columna
+  `usuarios.avatar`), `lib/ui.php` (helpers de avatar + markup del sidebar y
+  del modal + su JS), `assets/estilo.css` (círculo-botón, galería, tarjetas
+  de perfil del login), `assets/cuentas-recordadas.js` (nuevo),
+  `app/Controllers/PerfilController.php` (nuevo) + ruta
+  `/perfil_avatar.php` en `app/routes.php`, `app/Models/Usuario.php`
+  (`actualizarAvatar()`), `app/Controllers/AuthController.php` (quita el
+  cookie `mm_recordar`, agrega el flash `recordar_perfil`),
+  `app/views/auth/login.php` (reescrita: selector de tarjetas + mini-login).
+- **Probado en el navegador** (ambiente local), escritorio y 375px: elegir
+  un avatar de la galería lo refleja al instante y persiste tras recargar
+  (confirmado también en la base de datos); volver a la inicial funciona;
+  login completo con "recordar" marcado deja la cuenta en `localStorage`;
+  el selector de tarjetas aparece en la siguiente visita; el mini-formulario
+  de contraseña con un intento fallido se queda en el mismo perfil en vez de
+  volver al selector; "Usar otra cuenta" y "Quitar cuenta de este
+  dispositivo" funcionan (quitar una cuenta nunca borra el usuario real,
+  solo la entrada de `localStorage`).
+- **Rediseño visual del selector de perfiles + bug de caché encontrado y
+  corregido (mismo día)**: la primera versión del selector se veía "sin
+  estilos" en el navegador real del dueño aunque el CSS ya estaba escrito —
+  causa raíz: `app/views/auth/login.php` enlazaba `assets/estilo.css` **sin**
+  el `?v=<?= filemtime(...) ?>` de cache-busting que sí usa
+  `cabecera_dashboard()` (`lib/ui.php`) en el resto del panel, así que el
+  navegador seguía sirviendo una copia vieja cacheada del CSS cada vez que
+  se editaba — nunca se había notado porque esta pantalla casi no cambiaba.
+  Corregido agregando el mismo patrón de versión en `login.php` (para
+  `estilo.css` y `cuentas-recordadas.js`). De paso se rediseñó el selector
+  con un lenguaje más parecido a Netflix/Google: tarjetas en fila
+  (`flex-wrap`, se acomodan solas en varias filas si hay muchas cuentas),
+  avatares circulares de 80px con fondo pastel, sin bordes de botón nativos
+  ni "X" visibles por defecto — la "X" para quitar una cuenta ahora solo
+  aparece en **modo "Administrar cuentas"** (botón con ícono de lápiz,
+  `#btnAdminCuentas`, alterna su propio texto a "Listo"), separado de "Usar
+  otra cuenta" (ahora un botón secundario, fondo blanco y borde suave, con
+  ícono "persona + signo +" nuevo en `icono()`: `'usuario_agregar'`). El
+  paso de contraseña pasó a un layout centrado al estilo Google "elige tu
+  cuenta → contraseña": avatar grande (96px), nombre debajo, "Cambiar de
+  cuenta" como link chico, sin la barra horizontal compacta de antes.
+  CSS nuevo en `assets/estilo.css`: `.login-card-perfiles`, `.perfiles-grid`,
+  `.perfil-card*`, `.btn-link-sutil`, `.btn-secundario`,
+  `.login-perfil-grande`/`.avatar-grande`/`.perfil-grande-nombre` (se
+  quitaron las reglas viejas y angostas de la primera versión). Probado de
+  nuevo en el navegador (escritorio y 375px) con 1 y con 4 cuentas
+  recordadas (para confirmar que se acomodan en varias filas) — capturas
+  entregadas al dueño.
+- **Catálogo de avatares revisado (mismo día)**: a pedido del dueño, varios
+  de los avatares de "personas" no se veían bien (niños/bebé y los de
+  cuerpo completo quedaban desproporcionados dentro del círculo). Antes de
+  tocar nada se armó una galería HTML numerada (fuera del sistema, un
+  archivo temporal en `assets/avatares/_candidatos/`, borrado al aplicar el
+  cambio) con 44 animales candidatos del mismo repositorio
+  (`microsoft/fluentui-emoji`, estilo Color) para que el dueño eligiera
+  personalmente cuáles incorporar, en vez de decidir el criterio de forma
+  automática.
+  - **Se sacaron 13 personas**: Bebé, Niño, Niña, Persona genérica,
+    Agricultor/a, Científico/a, Artista (x2), Astronauta (x2), Oficinista
+    — quedan solo **Hombre** y **Mujer** (rostros adultos) en la categoría
+    "personas".
+  - **Se agregaron 11 animales**, elegidos por el dueño de la galería:
+    Elefante, Mapache, Erizo, Tortuga, Foca, Loro, Flamenco, Paloma, Oso
+    polar, Cangrejo y Pulpo (`animal_elephant`, `animal_raccoon`,
+    `animal_hedgehog`, `animal_turtle`, `animal_seal`, `animal_parrot`,
+    `animal_flamingo`, `animal_dove`, `animal_polar_bear`, `animal_crab`,
+    `animal_octopus`) — mismo origen/licencia que el resto
+    (`assets/avatares/LICENSE-fluentui-emoji.txt`), sin editar el SVG.
+  - **Sin migración de datos necesaria**: `avatar_fondo()`/`avatar_contenido()`
+    (`lib/ui.php`) ya caían a la inicial del nombre si la clave guardada en
+    `usuarios.avatar` no está en `avatares_disponibles()` (`isset()` antes de
+    usarla) — un usuario que tuviera asignado uno de los 13 avatares
+    retirados simplemente vuelve a ver su inicial la próxima vez que entre,
+    sin ningún error ni necesidad de tocar la base de datos.
+  - Único archivo tocado: `lib/ui.php::avatares_disponibles()` (catálogo
+    clave→etiqueta) + los archivos SVG de `assets/avatares/` (11 nuevos, 13
+    borrados) + `assets/avatares/LEEME.txt`. Probado en el navegador
+    (escritorio y 375px): el modal de "Elegir avatar" muestra exactamente
+    las 28 opciones nuevas, sin rastro de las 13 retiradas.
+- **Nombre completo en las tarjetas del selector (mismo día)**: a pedido del
+  dueño, `.perfil-card-nombre` (`assets/estilo.css`) dejó de truncar con
+  "..." (`white-space:nowrap`/`text-overflow:ellipsis`) — ahora permite
+  salto de línea (`white-space:normal`/`overflow-wrap:break-word`) y el
+  nombre completo se acomoda en 2 o más líneas si hace falta, sin cambiar
+  el ancho de la tarjeta (92px) ni el resto del diseño. Pasó a peso
+  semi-negrita (`font-weight:600`, antes 400) con una pila tipográfica más
+  moderna (`'Segoe UI Semibold', 'Segoe UI', system-ui, sans-serif`).
+  Probado en el navegador (escritorio y 375px) con nombres reales e
+  inyectando vía `localStorage` un nombre largo de prueba ("Juan Pérez
+  Rodríguez González", 3 líneas) para confirmar el ajuste sin desbordes ni
+  solaparse con la fila siguiente.
+
+## Verificación de transferencias (Mercado Pago)
+
+Desarrollado a partir de una propuesta revisada y aprobada por el dueño
+(2026-12-25): botón **"Verificar transferencia"** en la ventana Cobrar del
+POS, que consulta la API de Mercado Pago para confirmar si una transferencia
+bancaria directa (sin Checkout/QR/link) ya llegó a la cuenta del negocio —
+**opcional, desactivada por defecto, nunca reemplaza el cobro manual**.
+Investigado y probado antes de implementar (fuera de este repo, en
+`C:\Users\del_a\vibecoding\mp-test-transferencias\`): la API sí detecta estas
+transferencias (`operation_type: account_fund`, `payment_type_id:
+bank_transfer`, `payment_method_id: tef`), con una demora de ~8 segundos
+entre acreditación y primera aparición en la API en la prueba real del
+dueño; el nombre del remitente viene vacío (no se puede usar para
+identificar al cliente).
+
+**Implementado localmente de punta a punta (2026-12-25); falta que el dueño
+configure credenciales reales y pruebe con una transferencia real antes de
+subir a producción.**
+
+- **Configuración por negocio** (`negocio_form.php`, sección nueva al
+  editar un negocio existente, solo admin): activar/desactivar, pegar
+  Access Token nuevo (validado ANTES de guardar — mismo criterio que
+  Configuración → IA, `App\Models\Configuracion::guardarApiKey()`: si la
+  prueba falla, el token anterior sigue intacto), ventana de búsqueda en
+  minutos (default 5), botón "Probar conexión", estado de la última
+  prueba. `App\Models\NegocioMercadoPago` (una fila por negocio, a
+  diferencia de `configuracion` que es global) cifra el token con el mismo
+  mecanismo AES-256-GCM de `lib/cifrado.php` — nunca en texto plano, nunca
+  visible desde el navegador. `NegociosController::mercadoPagoPost()`
+  maneja las 4 acciones (`activar_mp`/`desactivar_mp`/`guardar_mp_token`/
+  `guardar_mp_ventana`), cada una con su propio formulario en la misma
+  página (patrón idéntico a `configuracion/ia.php`), sin AJAX.
+- **`lib/mercadopago.php`** (nuevo, toda la lógica específica de Mercado
+  Pago aislada en un solo archivo a propósito — si el endpoint cambia
+  algún día, el impacto queda acotado acá): `mp_buscar_transferencia_coincidente()`
+  llama a `GET /v1/payments/search` (mismo patrón sin curl/Composer que
+  `lib/factura_ia.php`, `file_get_contents` + contexto HTTP) y filtra en
+  PHP por monto exacto + tipo transferencia + estado aprobado/acreditado +
+  ventana de tiempo (las fechas de Mercado Pago traen su propio offset
+  ISO-8601, se parsean con `DateTime` — no dependen de la zona horaria del
+  servidor). `mp_probar_conexion()` para el botón de prueba. Todas las
+  funciones aceptan un `$transporte` opcional (callable) para poder
+  simular la respuesta de Mercado Pago en pruebas, sin red ni credenciales
+  reales.
+- **Botón en la ventana Cobrar** (`app/views/pos/index.php`, dentro de
+  `#cobrarDinamico`, visible solo si `$mpActivo`): 5 estados (🔵
+  Verificando / 🟢 Verificada / 🟡 Aún no encontrada / 🟠 Varias
+  coincidencias — nunca se elige sola, la vendedora elige por hora / 🔴 No
+  se pudo verificar), reutilizando la paleta de colores que ya usa la
+  barra de estado del POS (`.pem-*`/`--pos-azul`/`--pos-verde`/
+  `--pos-naranjo`/`--pos-rojo`, compatible con los 3 temas desde el
+  primer día). Un clic dispara, del lado del **servidor**
+  (`PosApiController`, acción `verificar_transferencia`), hasta ~12s de
+  reintentos cada 3s, cortando apenas encuentra algo — nunca polling
+  continuo desde el navegador (evita cualquier problema de límite de
+  consultas y expone cero credenciales al cliente). El botón Cobrar
+  **siempre** sigue funcionando, haya o no verificación.
+- **Reservas = la traba real contra el doble uso** (tabla nueva
+  `transferencia_reservas`, `UNIQUE (negocio_id, mp_payment_id)` — mismo
+  criterio que `caja_movimientos.uuid`, ver "Integración Salidas de Caja
+  ↔ Gastos"): al verificar, el servidor reserva de inmediato cada
+  candidato que encuentra; el motor de la base de datos, no el código
+  PHP, es quien impide que dos cajas reserven la misma transferencia a la
+  vez. Una reserva sin consumir vence sola a los 15 minutos (se limpia en
+  el próximo intento sobre ese mismo pago, sin cron nuevo — mismo
+  criterio que `.respaldo_en_progreso`). Al cobrar, `registrar_venta()`
+  (`lib/pos.php`) consume la reserva **dentro de la misma transacción de
+  la venta** con un `UPDATE` condicionado por negocio+monto+vigencia; si
+  no calza (venció, ya la usó otra venta, o cambió el monto desde que se
+  verificó) la venta se registra **igual**, solo que esa línea queda como
+  transferencia manual (columna nueva `venta_pagos.verificado_automaticamente`,
+  para poder distinguir después qué se verificó solo y qué a mano — el
+  `id` de Mercado Pago queda en `venta_pagos.referencia`, columna que ya
+  existía). Al anular una venta (`anular_venta()`), la reserva se libera
+  de inmediato (no espera a vencer) para que la misma transferencia real
+  se pueda verificar de nuevo contra la venta correcta.
+- **Advertencia antes de cobrar si la verificación perdió validez**: el
+  navegador guarda el instante en que se verificó; si pasaron más de 13
+  minutos (la reserva vence a los 15) o si el monto del carrito cambió
+  desde entonces, al presionar Cobrar se avisa con un toast y la venta
+  sigue igual, solo que sin adjuntar la reserva (queda como transferencia
+  manual) — nunca bloquea el cobro.
+- **Seguridad**: el token nunca sale del servidor (cifrado en BD) ni llega
+  al navegador de la vendedora; la respuesta de `verificar_transferencia`
+  se arma a mano con solo monto/hora/id de reserva — nunca reenvía
+  `payer`/`transaction_details` de Mercado Pago tal cual (podrían traer
+  datos personales/bancarios).
+- **Compatibilidad**: Caja Principal/Secundaria/Express (el botón no
+  distingue tipo de caja, Express ya acepta transferencia) y los 3 temas
+  visuales, probados en el navegador (escritorio y 375px). Sin internet,
+  el botón de verificar directamente no se ofrece — el resto del POS
+  (incluida la venta offline) sigue exactamente igual que hoy; si se
+  verificó y DESPUÉS se pierde la conexión antes de cobrar, la venta
+  encolada sincroniza más tarde con la reserva ya vencida (se registra
+  igual, sin la marca de verificada).
+- **Alcance de esta primera versión, a propósito**: **"Mixto" no incluye
+  una verificación de transferencia** — hoy Mixto solo combina
+  efectivo+tarjeta (decisión de diseño anterior, con autocompletado entre
+  esos 2 campos); agregar transferencia ahí sería un tercer campo y
+  cambiaría esa lógica de autocompletado — se dejó pendiente de decisión
+  del dueño en vez de arriesgar esa parte ya probada sin pedido explícito.
+- **Pruebas realizadas**: 21 pruebas de escenario (`registrar_venta()`/
+  `anular_venta()`/reservas/cifrado/filtros de búsqueda/errores de
+  conexión), todas con una base de datos **temporal** (creada y borrada en
+  cada corrida, nunca la de desarrollo) y respuestas de Mercado Pago
+  **simuladas** (ningún token ni transferencia real) — encontraron y
+  corrigieron un error real antes de que llegara a usarse: liberar una
+  reserva al anular una venta dejaba la fila "disponible" pero sin
+  vencer, así que un segundo intento de reservar la MISMA transferencia
+  chocaba con el `UNIQUE` en vez de reutilizarla (arreglado adelantando
+  `expira_en` al liberar). Además, probado en el navegador local con una
+  llamada real (de solo lectura) a la API de Mercado Pago con un token
+  inválido a propósito: confirma que toda la cadena (servidor → HTTPS →
+  Mercado Pago → respuesta → pantalla) funciona de punta a punta, sin
+  exponer nada sensible.
+- **Archivos**: nuevo `lib/mercadopago.php`; nuevos
+  `App\Models\NegocioMercadoPago`/`App\Models\TransferenciaReserva`;
+  `lib/esquema.sql`/`migrar.php` (tablas `negocio_mercadopago`/
+  `transferencia_reservas` + columna `venta_pagos.verificado_automaticamente`);
+  `lib/pos.php` (`registrar_venta()`/`anular_venta()`);
+  `app/Controllers/PosApiController.php` (acción `verificar_transferencia`
+  + `reserva_token` en `cobrar`); `app/Controllers/PosController.php`
+  (pasa `$mpActivo`/`$mpVentanaMinutos` a la vista);
+  `app/Controllers/NegociosController.php` + `app/views/negocios/
+  formulario.php` (sección nueva); `app/views/pos/index.php` (HTML+JS del
+  botón); `assets/estilo.css`/`assets/pos-temas.css` (clases `.mp-verif-*`).
+  Sin permisos nuevos (`verificar` usa el ya existente `ventas`;
+  configurar usa el ya existente `negocios`, solo admin).
 
 ## Convenciones importantes
 

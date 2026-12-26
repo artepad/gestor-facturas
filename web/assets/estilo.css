@@ -52,10 +52,6 @@ body.repo-embebido { display: block; height: auto; overflow: visible; }
 .topbar-sub { font-size: 13px; font-weight: 400; opacity: .65;
   margin-left: 10px; padding-left: 10px;
   border-left: 1px solid rgba(255,255,255,.25); }
-/* Botón "Cerrar sesión" del portal de proveedor (Etapa 2 de Proveedores,
-   app/views/portal_proveedor/index.php): topbar sin sidebar ni reloj, así
-   que este es quien empuja el link a la derecha. */
-.topbar-salir { margin-left: auto; }
 /* Varios botones a la derecha del topbar sin sidebar (portal de proveedor:
    "Cambiar mi contraseña" + "Cerrar sesión") — envuelve si no entran junto
    al nombre del proveedor en una pantalla angosta, en vez de desbordar. */
@@ -112,6 +108,14 @@ body.repo-embebido { display: block; height: auto; overflow: visible; }
 
 .sidebar .nav { display: flex; flex-direction: column; gap: 4px;
   padding: 6px 12px 14px; flex: 1; overflow-y: auto; }
+/* Con todos los acordeones abiertos a la vez el contenido puede superar el
+   alto disponible: .nav ya tiene overflow-y:auto para eso, pero sin
+   flex-shrink:0 el navegador preferia achicar cada ítem/grupo (como flex
+   items de una columna con alto acotado) antes de mostrar el scroll --
+   quedaban comprimidos Y con scroll a la vez (2026-12-24). Los hijos
+   directos de .nav (los .nav-item sueltos y cada .nav-grupo) mantienen
+   siempre su tamaño real; el contenedor es el único que scrollea. */
+.sidebar .nav > .nav-item, .sidebar .nav > .nav-grupo { flex-shrink: 0; }
 .nav-item {
   display: flex; align-items: center; gap: 12px; text-decoration: none;
   color: #cfd6dd; font-size: 14px; font-weight: 600; padding: 11px 12px;
@@ -165,7 +169,15 @@ body.repo-embebido { display: block; height: auto; overflow: visible; }
   padding: 6px 8px; overflow: hidden; }
 .avatar { width: 34px; height: 34px; border-radius: 50%; flex-shrink: 0;
   background: var(--azul); color: #fff; display: flex; align-items: center;
-  justify-content: center; font-weight: 700; position: relative; }
+  justify-content: center; font-weight: 700; position: relative; overflow: hidden; }
+.avatar img { width: 100%; height: 100%; object-fit: cover; border-radius: 50%; }
+/* El avatar del pie del menú es además un botón que abre la galería (2026-12-25) */
+.avatar-btn { border: 0; padding: 0; cursor: pointer; font: inherit; }
+.avatar-btn:hover { box-shadow: 0 0 0 2px rgba(255,255,255,.35); }
+/* Ilustración 15% más chica que el círculo (2026-12-25, mismo criterio que
+   los avatares del login): el círculo de fondo no cambia, solo se achica la
+   imagen de adentro, centrada por el flex del propio .avatar. */
+.avatar-btn img { width: 85%; height: 85%; }
 .usuario-mini .txt { display: flex; flex-direction: column; line-height: 1.25;
   overflow: hidden; min-width: 0; }
 /* Indicador de asistencia (2026-12-17, solo vendedora -- ver $menuVendedor
@@ -253,8 +265,6 @@ body.repo-embebido { display: block; height: auto; overflow: visible; }
 }
 .negocio-card .acciones { display: flex; gap: 8px; flex-wrap: wrap; margin-top: auto; }
 .btn.sm { padding: 7px 12px; font-size: 13px; }
-.btn.turquesa { background: #0d9488; }
-.btn.turquesa:hover { background: #0b7d73; }
 .btn.verde { background: var(--verde-ok); }
 .btn.verde:hover { background: #1e8449; }
 .cab-acciones { display: flex; justify-content: space-between;
@@ -560,9 +570,6 @@ tr:hover td { background: #eef5ff; }
 .h-ic { width: 44px; height: 44px; border-radius: 10px; flex-shrink: 0;
   background: #e8f1fb; color: var(--azul); display: flex; align-items: center; justify-content: center; }
 .h-ic .ic { width: 24px; height: 24px; }
-.herramienta-card.proximo { opacity: .65; }
-.herramienta-card .h-badge { margin-top: 6px; align-self: flex-start; font-size: 11px;
-  color: var(--texto-sec); background: #eef1f4; padding: 3px 10px; border-radius: 10px; }
 
 /* ===== Módulo Herramientas — identidad visual compartida (2026-12-11) =====
    Línea distintiva azul bajo el título, igual criterio que .cab-modulo en
@@ -912,9 +919,75 @@ tr:hover td { background: #eef5ff; }
 .login-remember label { display: flex; align-items: center; gap: 8px;
   color: var(--texto-sec); cursor: pointer; }
 .login-remember input[type=checkbox] { width: 16px; height: 16px; accent-color: var(--azul); }
-.login-olvidar { color: var(--azul); text-decoration: none; }
-.login-olvidar:hover { text-decoration: underline; }
 .login-card .btn { width: 100%; padding: 12px; font-size: 15px; }
+
+/* Perfiles recordados (2026-12-25): selector de tarjetas estilo Netflix/Google
+   + mini-formulario de contraseña. Las cuentas vienen de localStorage, ver
+   cuentas-recordadas.js. La tarjeta del selector es más ancha que la del
+   login tradicional porque necesita espacio para varios avatares en fila. */
+.login-card-perfiles { width: 480px; padding: 36px 32px 28px; }
+
+.perfiles-grid { display: flex; flex-wrap: wrap; justify-content: center;
+  gap: 24px 20px; margin: 20px 0 22px; }
+.perfil-card { position: relative; }
+.perfil-card-elegir { width: 92px; border: 0; background: none; cursor: pointer;
+  display: flex; flex-direction: column; align-items: center; gap: 10px;
+  padding: 4px 2px; -webkit-tap-highlight-color: transparent; }
+.perfil-card-elegir:focus-visible { outline: 2px solid var(--azul); outline-offset: 4px;
+  border-radius: 10px; }
+.perfil-card-avatar-wrap { position: relative; display: inline-flex; border-radius: 50%; }
+.perfil-card-elegir .avatar { width: 80px; height: 80px; font-size: 28px; color: #fff;
+  transition: transform .15s ease, box-shadow .15s ease; }
+/* Ilustración 15% más chica que el círculo (pedido 2026-12-25): el círculo de
+   fondo no cambia, solo se achica la imagen de adentro, centrada por el
+   flex del propio .avatar -- deja un margen parejo alrededor. */
+.perfil-card-elegir .avatar img { width: 85%; height: 85%; }
+.perfil-card-elegir:hover .avatar, .perfil-card-elegir:focus-visible .avatar {
+  transform: scale(1.07); box-shadow: 0 6px 18px rgba(0,0,0,.18); }
+/* Nombre completo, sin recortes (pedido 2026-12-25): se permite el salto de
+   línea (hasta 2) en vez de truncar con "..." -- el ancho de la tarjeta
+   (.perfil-card-elegir, 92px) no cambia, el nombre se acomoda solo dentro. */
+.perfil-card-nombre { font-family: 'Segoe UI Semibold', 'Segoe UI', system-ui, sans-serif;
+  font-size: 13.5px; font-weight: 600; color: var(--texto); text-align: center;
+  white-space: normal; overflow-wrap: break-word; line-height: 1.25;
+  max-width: 100%; }
+/* La "X" para quitar una cuenta solo existe en modo "Administrar cuentas"
+   (.perfiles-grid.modo-edicion) -- a pedido explícito del dueño, para que el
+   selector normal quede limpio, sin controles de borrado a la vista. */
+.perfil-card-quitar { display: none; position: absolute; top: -4px; right: -4px;
+  border: 2px solid #fff; background: var(--texto-sec); color: #fff; border-radius: 50%;
+  width: 22px; height: 22px; line-height: 18px; text-align: center; cursor: pointer;
+  box-shadow: 0 1px 4px rgba(0,0,0,.25); font-size: 14px; }
+.perfil-card-quitar:hover { background: var(--rojo); }
+.perfiles-grid.modo-edicion .perfil-card-quitar { display: block; }
+.perfiles-grid.modo-edicion .perfil-card-elegir { cursor: default; }
+.perfiles-grid.modo-edicion .perfil-card-elegir:hover .avatar { transform: none; box-shadow: none; }
+
+.login-acciones-selector { display: flex; flex-wrap: wrap; align-items: center;
+  justify-content: center; gap: 10px 16px; }
+.btn-link-sutil { display: inline-flex; align-items: center; gap: 6px; border: 0;
+  background: none; color: var(--texto-sec); font-size: 13px; cursor: pointer; padding: 6px 2px; }
+.btn-link-sutil .ic { width: 15px; height: 15px; }
+.btn-link-sutil:hover { color: var(--texto); }
+.btn-secundario { display: inline-flex; align-items: center; gap: 7px; border: 1px solid var(--borde);
+  background: #fff; color: var(--texto-sec); font-size: 13px; font-weight: 600;
+  padding: 9px 16px; border-radius: 8px; cursor: pointer; }
+.btn-secundario .ic { width: 16px; height: 16px; }
+.btn-secundario:hover { background: var(--fondo); border-color: #c7cdd4; }
+
+/* Paso de contraseña con un perfil ya elegido: avatar grande centrado,
+   nombre debajo y "Cambiar de cuenta" como link chico, todo apilado --
+   reemplaza el encabezado "Minimark" normal mientras dura este paso. */
+.login-perfil-grande { display: flex; flex-direction: column; align-items: center;
+  gap: 4px; margin: 0 0 22px; }
+.login-perfil-grande .avatar-grande { width: 96px; height: 96px; font-size: 34px;
+  color: #fff; margin-bottom: 10px; box-shadow: 0 6px 20px rgba(0,0,0,.15); }
+/* Misma reducción del 15% que en las tarjetas del selector, ver arriba. */
+.login-perfil-grande .avatar-grande img { width: 85%; height: 85%; }
+.perfil-grande-nombre { font-weight: 700; font-size: 18px; color: var(--texto); }
+.login-cambiar { border: 0; background: none; color: var(--azul); font-size: 13px;
+  cursor: pointer; padding: 2px; }
+.login-cambiar:hover { text-decoration: underline; }
 .error {
   background: #fdecea; color: var(--rojo); border: 1px solid #f5c6cb;
   border-radius: 6px; padding: 10px 12px; font-size: 13px; margin-bottom: 16px;
@@ -925,7 +998,6 @@ tr:hover td { background: #eef5ff; }
 /* ===== Inicio (home) ===== */
 .saludo { margin-top: 0; }
 .saludo-sub { color: var(--texto-sec); margin-top: -6px; }
-.grid-stats { margin-top: 18px; }
 .stat-label { font-size: 13px; color: var(--texto-sec); }
 .stat-valor { font-size: 30px; font-weight: 700; }
 .acciones-rapidas { display: flex; gap: 10px; flex-wrap: wrap; }
@@ -955,6 +1027,10 @@ tr:hover td { background: #eef5ff; }
 .saludo-cab { margin-bottom: 20px; }
 .dash-titulo { font-size: 15px; margin: 4px 2px 12px; color: var(--texto); }
 .dash-titulo .ic { width: 17px; height: 17px; color: #8a5a00; vertical-align: -3px; margin-right: 4px; }
+/* "Mi asistencia" (2026-12-24): los 3 íconos de apartado (Mi asistencia/
+   Reportes/Solicitar corrección) hacen juego con el celeste del módulo
+   (.modulo-celeste, #3498db) en vez del ámbar genérico de .dash-titulo. */
+.contenido-mi-asistencia .dash-titulo .ic { color: #3498db; }
 /* Tarjetas de estado por negocio */
 .negocios-resumen { display: grid; gap: 14px; margin-bottom: 20px;
   grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); }
@@ -997,6 +1073,7 @@ tr:hover td { background: #eef5ff; }
   cursor: pointer; font: inherit; color: var(--texto); text-decoration: none; }
 .menu-pop .menu-item .ic { width: 16px; height: 16px; color: var(--texto-sec); flex-shrink: 0; }
 .menu-pop .menu-item:hover { background: #f0f1f4; }
+.menu-pop .menu-item:disabled { opacity: .5; cursor: not-allowed; background: none; }
 .menu-pop .menu-sep { height: 1px; background: var(--borde); margin: 5px 6px; flex-shrink: 0; }
 /* Accesos que solo aparecen en el menú Opciones del POS en Caja Express en
    celular vertical (ver app/views/pos/index.php y el @media al final de la
@@ -1175,8 +1252,103 @@ tr:hover td { background: #eef5ff; }
    nombre en una columna angosta (el resto de las tablas del sistema siguen
    sin scroll propio en escritorio). */
 .tabla-wrap.tabla-productos { overflow-x: auto; }
-.tabla-productos th:nth-child(2), .tabla-productos td:nth-child(2) { min-width: 220px; }
-.tabla-productos th:nth-child(3), .tabla-productos td:nth-child(3) { min-width: 0; } /* Departamento: cede espacio al nombre */
+/* Ancho de columna estable (2026-12-22, corregido 2026-12-24): la causa real
+   era que la tabla seguía con table-layout automático -- un "width" en una
+   celda ahí es solo una sugerencia, no una regla, así que un nombre/
+   categoría distinto (ej. al ordenar por "últimos modificados" aparecen
+   productos distintos a los de siempre, o con/sin chip en "Modificado por")
+   igual podía recalcular todas las columnas y empujar "Acciones" fuera de
+   la vista. Con table-layout:fixed el ancho de cada columna queda fijo de
+   verdad, siempre igual, sin importar qué filas estén cargadas ni el orden
+   elegido. Anchos en px (no %) a propósito, para no apretar los encabezados
+   en una ventana angosta -- si no caben todas, la tabla se desliza
+   horizontal (.tabla-wrap.tabla-productos ya tiene overflow-x:auto), mismo
+   criterio ya documentado más arriba para "Producto". */
+.tabla-productos table { table-layout: fixed; width: 100%; min-width: 980px; }
+.tabla-productos th:nth-child(1), .tabla-productos td:nth-child(1) { width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } /* Código */
+.tabla-productos th:nth-child(2), .tabla-productos td:nth-child(2) { width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } /* Producto */
+.tabla-productos th:nth-child(3), .tabla-productos td:nth-child(3) { width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } /* Categoría */
+.tabla-productos th:nth-child(4), .tabla-productos td:nth-child(4) { width: 85px; } /* Venta */
+.tabla-productos th:nth-child(5), .tabla-productos td:nth-child(5) { width: 95px; } /* Últ. cambio */
+.tabla-productos th:nth-child(6), .tabla-productos td:nth-child(6) { width: 100px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } /* Modificado por */
+.tabla-productos th:nth-child(7), .tabla-productos td:nth-child(7) { width: 80px; } /* Vendidos */
+.tabla-productos th:nth-child(8), .tabla-productos td:nth-child(8) { width: 90px; } /* Últ. venta */
+.tabla-productos th:nth-child(9), .tabla-productos td:nth-child(9) { width: 70px; white-space: nowrap; } /* Acciones */
+/* En móvil "Categoría" y "Modificado por" desaparecen (.col-ocultar-movil,
+   más abajo en este archivo) -- quedan 7 columnas más angostas, para que la
+   tabla necesite el mínimo scroll horizontal posible en un celular. */
+@media (max-width: 768px) {
+  .tabla-productos table { min-width: 0; }
+  .tabla-productos th:nth-child(1), .tabla-productos td:nth-child(1) { width: 90px; }
+  .tabla-productos th:nth-child(2), .tabla-productos td:nth-child(2) { width: 160px; }
+  .tabla-productos th:nth-child(4), .tabla-productos td:nth-child(4) { width: 70px; }
+  .tabla-productos th:nth-child(5), .tabla-productos td:nth-child(5) { width: 80px; }
+  .tabla-productos th:nth-child(7), .tabla-productos td:nth-child(7) { width: 60px; }
+  .tabla-productos th:nth-child(8), .tabla-productos td:nth-child(8) { width: 75px; }
+  .tabla-productos th:nth-child(9), .tabla-productos td:nth-child(9) { width: 55px; }
+}
+
+/* Scroll independiente (2026-12-22): a diferencia del resto del sitio
+   (donde .main-scroll, ver lib/ui.php, scrollea toda la página), acá solo
+   #tablaProductosWrap scrollea -- encabezado de módulo, filtros y "Ordenar
+   por" quedan siempre a la vista. .contenido-productos reparte el alto
+   real de .main-scroll en columna: todo lo de arriba ocupa su alto natural
+   (flex-shrink:0) y la tabla se lleva el resto. */
+.contenido-productos { display: flex; flex-direction: column; height: 100%; }
+.contenido-productos > * { flex-shrink: 0; }
+.contenido-productos .tabla-wrap.tabla-productos {
+  flex: 1 1 0; min-height: 240px; overflow-y: auto; margin-bottom: 0;
+}
+/* El encabezado de columnas queda fijo DENTRO de ese scroll propio (ya no
+   relativo a .main-scroll) -- mismo mecanismo que .pos-tabla thead th. */
+.tabla-productos thead th { position: sticky; top: 0; z-index: 2; background: var(--header); }
+.cargando-mas { text-align: center; color: var(--texto-sec); font-size: 13px; padding: 14px 0; margin: 0; flex-shrink: 0; }
+
+/* Fila completa clickeable para editar (2026-12-22, reemplaza el ícono de lápiz) */
+.tabla-productos tbody tr.fila-clickeable { cursor: pointer; }
+.tabla-productos tbody tr.fila-clickeable:hover td { background: #eaf7ef; } /* verde muy suave, color del módulo */
+
+/* "Ordenar por" junto al resumen de resultados */
+.resumen-con-orden { display: flex; align-items: center; justify-content: space-between;
+  flex-wrap: wrap; gap: 8px 16px; }
+.orden-select { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--texto-sec); }
+.orden-select select { padding: 6px 10px; border-radius: 6px; border: 1px solid var(--borde); font: inherit; }
+
+/* "Modificar producto": modal compacto (2026-12-22, rediseño) -- campo con
+   ícono de código de barras + botón cuadrado de cámara al lado, mismo alto.
+   La cámara en sí reusa el patrón híbrido BarcodeDetector/ZXing de Caja
+   Express, con clases propias porque este modal no vive dentro de
+   body[data-caja="express"]. */
+.mp-modal { position: relative; }
+.mp-cerrar-x { position: absolute; top: 14px; right: 14px; width: 28px; height: 28px;
+  border: 0; border-radius: 50%; background: none; color: var(--texto-sec);
+  font-size: 20px; line-height: 1; cursor: pointer; display: flex;
+  align-items: center; justify-content: center; }
+.mp-cerrar-x:hover { background: #f1f1f4; color: var(--texto); }
+.mp-campo-fila { display: flex; gap: 8px; align-items: stretch; text-align: left; }
+.mp-input-wrap { position: relative; flex: 1; min-width: 0; }
+.mp-input-wrap .ic { position: absolute; left: 11px; top: 50%; transform: translateY(-50%);
+  width: 17px; height: 17px; color: var(--texto-sec); pointer-events: none; }
+.mp-input-wrap input { width: 100%; height: 100%; box-sizing: border-box;
+  padding: 8px 10px 8px 34px; border: 1px solid var(--borde); border-radius: 8px; font: inherit; }
+.mp-input-wrap input:focus { outline: none; border-color: var(--verde-ok); }
+.mp-btn-camara { flex-shrink: 0; width: 44px; border: 0; border-radius: 8px;
+  background: var(--texto-sec); color: #fff; display: flex; align-items: center;
+  justify-content: center; cursor: pointer; }
+.mp-btn-camara:hover { background: #5a6268; }
+.mp-btn-camara .ic { width: 19px; height: 19px; }
+.mp-scanner { position: relative; margin: 14px 0; border-radius: 10px; overflow: hidden;
+  background: #000; aspect-ratio: 4 / 3; }
+.mp-scanner video { width: 100%; height: 100%; object-fit: cover; display: block; }
+.mp-marco { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+  width: 78%; height: 32%; border: 3px solid #fff; border-radius: 10px; pointer-events: none; }
+.mp-estado { position: absolute; left: 0; right: 0; bottom: 10px; text-align: center;
+  color: #fff; font-size: 13px; font-weight: 600; text-shadow: 0 1px 3px rgba(0,0,0,.6); }
+.mp-error { color: var(--rojo); font-size: 13.5px; margin: 10px 0 0; text-align: left; }
+
+@media (max-width: 480px) {
+  .contenido-productos .tabla-wrap.tabla-productos { min-height: 180px; }
+}
 
 /* Aviso de error fuera de un modal (ej. "editar" falló la validación) */
 .aviso-pagina { margin: 0 0 20px; }
@@ -1255,25 +1427,17 @@ tr:hover td { background: #eef5ff; }
 .detalle-grid { display: grid; gap: 14px 24px;
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
 .dg-item { display: flex; flex-direction: column; gap: 3px; }
-.dg-item.dg-ancho { grid-column: 1 / -1; }
 .dg-label { font-size: 12px; font-weight: 600; color: var(--texto-sec);
   text-transform: uppercase; letter-spacing: .4px; }
 .dg-valor { font-size: 15px; color: var(--texto); }
-/* Variante con los valores en negrita (ej. cabecera del detalle de un corte) */
-.detalle-grid.dg-bold .dg-valor { font-weight: 700; }
 /* Detalle de un corte: Datos del corte / Dinero en caja / Ventas por medio de
    pago en tres tarjetas parejas (mismo criterio que .ingresos-stats). */
 .cortes-detalle-grid { display: grid; gap: 18px;
   grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); grid-auto-rows: 1fr; }
 
-/* Datos de contacto: dos columnas, valores en negrita */
-.contacto-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 24px; }
-.contacto-grid .dg-valor { font-weight: 600; }
 .acciones-rapidas.centrado { justify-content: center; }
-@media (max-width: 768px) { .contacto-grid { grid-template-columns: 1fr; } }
 
 /* ===== Fiados: saldo del cliente / deudas ===== */
-.saldo-label { font-size: 21px; font-weight: 700; color: var(--texto); }
 .saldo-monto { font-size: 30px; font-weight: 700; }
 .saldo-deuda { color: var(--rojo); }
 .saldo-ok { color: var(--verde-ok); }
@@ -1302,6 +1466,33 @@ details.bloque[open] > summary { border-bottom: 1px solid var(--borde); }
 .acciones-cc summary::-webkit-details-marker { display: none; }
 .acciones-cc .form-cc { margin-top: 12px; }
 .acciones-cc .form-cc .campo input { width: 100%; min-width: 0; }
+.acciones-cc .accion-cc summary.btn { display: inline-flex; align-items: center;
+  justify-content: center; gap: 7px; }
+.acciones-cc .accion-cc summary .ic { width: 16px; height: 16px; flex-shrink: 0; }
+
+/* ===== Ficha de cliente (Fiados): encabezado responsive + compartir saldo ===== */
+.cc-volver, .cc-saldo-movil, .cc-opciones-movil { display: none; }
+.cc-btn-desktop.js-compartir-saldo { display: inline-flex; align-items: center; gap: 7px; }
+.cc-btn-desktop.js-compartir-saldo .ic { width: 16px; height: 16px; flex-shrink: 0; }
+.cc-cabecera .cc-opciones-movil .menu-pop { left: auto; right: 0; }
+@media (max-width: 700px) {
+  .cc-cabecera { flex-wrap: nowrap; justify-content: flex-start; align-items: center;
+    gap: 10px; padding-bottom: 12px; }
+  .cc-cabecera .cc-volver { display: inline-flex; align-items: center; justify-content: center;
+    width: 34px; height: 34px; border-radius: 8px; background: #f1f1f4; color: var(--texto);
+    flex-shrink: 0; }
+  .cc-cabecera .cc-volver .ic { width: 19px; height: 19px; }
+  .cc-cabecera .cab-modulo-tit { flex: 1 1 auto; min-width: 0; }
+  .cc-cabecera .modulo-badge, .cc-cabecera .cc-badge-desktop, .cc-cabecera .cc-btn-desktop { display: none; }
+  .cc-cabecera h2 { font-size: 18px; }
+  .cc-nombre-saldo { display: flex; flex-direction: column; gap: 3px; }
+  .cc-cabecera .cc-saldo-movil { display: block; font-size: 22px; }
+  .cc-cabecera .cab-modulo-der { margin-left: auto; flex: 0 0 auto; }
+  .cc-cabecera .cc-opciones-movil { display: block; }
+  .acciones-cc-cliente { flex-wrap: nowrap; gap: 8px; }
+  .acciones-cc-cliente .accion-cc { min-width: 0; flex: 1 1 0; }
+  .acciones-cc-cliente summary { font-size: 14px; padding: 11px 6px; }
+}
 
 /* Movimientos: insignia de tipo y montos con signo */
 .mov-badge { display: inline-block; padding: 2px 9px; border-radius: 20px;
@@ -1346,10 +1537,7 @@ details.bloque[open] > summary { border-bottom: 1px solid var(--borde); }
 .fc-anio { display: block; font-size: 11px; color: var(--texto-sec); }
 
 /* ===== Módulo Ingresos (cortes de Eleventa) ===== */
-/* Comparativa del período en las tarjetas resumen */
 .stat-comp { font-size: 12.5px; font-weight: 600; margin-top: 4px; }
-.comp-sube { color: var(--verde-ok); }
-.comp-baja { color: var(--rojo); }
 /* Texto secundario inline (ej. usuario web junto al cajero) */
 .texto-sec { color: var(--texto-sec); font-size: 12.5px; }
 /* Gráfico de barras simple (SVG server-rendered) */
@@ -1411,19 +1599,6 @@ details.bloque > p, details.bloque > pre { padding: 0 18px 14px; }
   transition: box-shadow .15s ease, transform .15s ease, border-color .15s ease; }
 .stat-card.stat-link:hover { box-shadow: 0 4px 14px rgba(0,0,0,.10); transform: translateY(-2px); }
 .stat-card.stat-link:focus-visible { outline: 2px solid var(--azul); outline-offset: 2px; }
-/* Home del vendedor (Fase 1, ver web/CLAUDE.md): ícono chico arriba a la
-   derecha de cada tarjeta -- el position:relative queda adentro de este
-   contenedor nuevo para no afectar los demás .stat-card del sitio
-   (Facturas, Ingresos, Gastos, Home de administrador, etc.). */
-.stats-con-icono .stat-card { position: relative; }
-.stat-card-ic { position: absolute; top: 14px; right: 14px;
-  display: inline-flex; align-items: center; justify-content: center;
-  width: 30px; height: 30px; border-radius: 8px; }
-.stat-card-ic .ic { width: 16px; height: 16px; }
-.stat-card.t-azul    .stat-card-ic { background: rgba(21,101,192,.12); color: var(--azul); }
-.stat-card.t-naranjo .stat-card-ic { background: rgba(230,126,34,.12); color: #e67e22; }
-.stat-card.t-verde   .stat-card-ic { background: rgba(39,174,96,.12); color: var(--verde-ok); }
-.stat-card.t-morado  .stat-card-ic { background: rgba(142,68,173,.12); color: #8e44ad; }
 
 /* Home del vendedor: "Mi actividad" con fondo de color completo por tarjeta
    (a diferencia de .stat-card, que solo colorea el borde superior) -- grid
@@ -1538,7 +1713,6 @@ a.act-card { text-decoration: none; }
   padding: 7px 11px; border-radius: 8px; white-space: nowrap;
   box-shadow: 0 4px 14px rgba(0,0,0,.18); transition: opacity .1s ease; }
 /* Home del vendedor (Fase 3): récords personales + reconocimientos */
-.stat-card.t-amarillo .stat-card-ic { background: rgba(138,90,0,.12); color: #8a5a00; }
 /* Reconocimientos automáticos: una entrada suave y escalonada por tarjeta
    (no un parpadeo continuo -- "pequeñas animaciones, sin sobrecargar"). */
 .reconocimientos { display: flex; flex-direction: column; gap: 10px; margin-bottom: 20px; }
@@ -1630,9 +1804,6 @@ a.act-card { text-decoration: none; }
 .cat-relleno.cat-azul    { background: var(--azul); }
 .cat-relleno.cat-naranjo { background: #e67e22; }
 .cat-monto { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
-/* Etiqueta "fijo" junto a un gasto generado desde una plantilla */
-.mini-tag { display: inline-block; font-size: 10.5px; font-weight: 600; vertical-align: middle;
-  padding: 1px 7px; border-radius: 20px; background: #eef1f6; color: var(--texto-sec); }
 @media (max-width: 600px) {
   .cat-fila { grid-template-columns: 100px 1fr auto; gap: 8px; }
   .cat-nombre { font-size: 12.5px; }
@@ -1654,16 +1825,7 @@ a.act-card { text-decoration: none; }
 th.col-num { text-align: right; }
 /* Columna centrada (ej. Departamento en Productos) */
 .col-centro { text-align: center; }
-/* Aviso plegable de correos sin procesar (mismo patrón details.bloque) */
-.bloque-aviso { border-color: #f5c6cb; background: #fdf3f4; }
-.bloque-aviso > summary { color: var(--rojo); }
-.bloque-aviso > summary .ic { width: 16px; height: 16px; }
-.bloque-aviso .aviso-hint { font-weight: 400; color: var(--texto-sec); }
-.bloque-aviso[open] > summary { border-bottom-color: #f5c6cb; }
 .texto-ayuda { font-size: 13px; color: var(--texto-sec); margin: 0 0 12px; }
-/* Etiqueta de monto sobre cada barra del gráfico */
-.grafico-barras .barra-monto { font-size: 9.5px; fill: var(--texto-sec);
-  font-variant-numeric: tabular-nums; }
 
 /* ===== Vista móvil ===== */
 @media (max-width: 768px) {
@@ -1902,8 +2064,6 @@ th.col-num { text-align: right; }
 .pos-opciones > summary .ic { width: 15px; height: 15px; }
 .pos-opciones > summary .ic.chevron-opciones { width: 12px; height: 12px; }
 .pos-opciones .menu-pop { left: auto; right: 0; }
-.pos-chip { background: #0d9488; border-radius: 9px; padding: 1px 7px;
-  font-size: 12px; font-weight: 700; }
 
 /* --- Campo de codigo (el lector escribe aca) --- */
 .pos-barra { display: flex; align-items: center; gap: 10px;
@@ -1967,12 +2127,11 @@ th.col-num { text-align: right; }
   padding: 10px 14px; background: #fff; border-top: 1px solid var(--borde); }
 .pos-ultima { font-size: 12.5px; color: var(--texto-sec); }
 .pos-ultima-tit { display: block; font-weight: 700; color: var(--texto); }
-.pos-ultima-datos { display: flex; gap: 14px; flex-wrap: wrap; }
-.pos-ultima-datos b { color: var(--texto); }
 .pos-cuenta { flex: 1; font-size: 13px; color: var(--texto-sec); min-width: 140px; }
 .pos-total-caja { text-align: right; }
 .pos-total-lbl { display: block; font-size: 12px; color: var(--texto-sec); text-align: left; }
-.pos-total { font-size: 38px; font-weight: 800; line-height: 1; color: var(--azul); }
+.pos-total { display: block; font-size: 38px; font-weight: 800; line-height: 1;
+  color: var(--azul); text-align: center; } /* 2026-12-24: el monto va centrado, solo la etiqueta "Total" queda a la izquierda */
 .pos-cobrar { background: var(--verde-ok); color: #fff; border: 0; border-radius: 10px;
   padding: 16px 26px; font-size: 19px; font-weight: 700; cursor: pointer;
   display: inline-flex; align-items: center; gap: 10px; }
@@ -2090,11 +2249,47 @@ th.col-num { text-align: right; }
 
 /* Contenido que cambia según la forma de pago: ocupa siempre el resto del
    alto disponible de la ventana (tamaño ya fijo), así el total, las formas
-   de pago y los botones de abajo quedan siempre en la misma posición. */
-.cobrar-dinamico { flex: 1; min-height: 0; overflow: auto; margin-top: 10px;
-  padding-top: 10px; border-top: 1px solid var(--borde); }
+   de pago y los botones de abajo quedan siempre en la misma posición.
+   Causa raíz de los campos con el foco recortado (2026-12-25): este panel
+   tiene "overflow: auto" para su propio scroll vertical, y sus campos
+   (#pagoCon, los de "Mixto", el <select> de Fiado) llegan exactamente hasta
+   su borde izquierdo/derecho, sin ningún margen -- el aro de foco de
+   accesibilidad (ver "body[data-tema] :focus-visible" en pos-temas.css,
+   que se pinta por fuera del borde con outline-offset) queda sin espacio
+   donde pintarse y el propio "overflow: auto" se lo recorta ahí mismo.
+   Se le da un respiro de 6px a cada lado con el truco margen
+   negativo/padding (se cancelan entre sí: el ancho visible de los campos
+   no cambia ni un píxel, solo se corre 6px hacia afuera el límite donde
+   este panel empieza a recortar) -- cabe de sobra dentro del padding de
+   22px del modal (.pos-modal), así que tampoco lo recorta ESE borde. */
+.cobrar-dinamico { flex: 1; min-height: 0; overflow: auto; margin: 10px -6px 0;
+  padding: 10px 6px 0; border-top: 1px solid var(--borde); }
 .cobrar-vacio { margin: 14px 0 0; text-align: center; font-size: 13.5px; color: var(--texto-sec); }
 .cobrar-efectivo label, .cobrar-mixto label, .cobrar-cliente label { margin-top: 0; }
+
+/* Verificación de transferencias (Mercado Pago, ver web/CLAUDE.md). Misma
+   paleta que ya usa la barra de estado inferior del POS (.pem-ok/.pem-warn/
+   .pem-error, "pos-estado-msg") para que los colores signifiquen lo mismo
+   en todo el POS; se agrega "mp-info"/"mp-ambiguo" porque esos dos estados
+   no existían ahí. */
+.cobrar-transferencia-mp { margin-top: 8px; text-align: center; }
+.mp-verif-btn { display: inline-flex; align-items: center; gap: 8px; margin: 0 auto; }
+.mp-verif-btn:disabled { opacity: .7; cursor: default; }
+.mp-verif-estado { margin-top: 12px; display: flex; align-items: flex-start; justify-content: center;
+  gap: 7px; font-size: 13.5px; text-align: left; max-width: 100%; }
+.mp-verif-punto { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; margin-top: 4px; background: #5b7fa6; }
+.mp-verif-estado.mp-info    .mp-verif-punto { background: #2f6fed; }
+.mp-verif-estado.mp-info    .mp-verif-txt   { color: #2f6fed; }
+.mp-verif-estado.mp-ok      .mp-verif-punto { background: #1e8449; }
+.mp-verif-estado.mp-ok      .mp-verif-txt   { color: #1e8449; font-weight: 600; }
+.mp-verif-estado.mp-warn    .mp-verif-punto { background: #c0780c; }
+.mp-verif-estado.mp-warn    .mp-verif-txt   { color: #a9650c; }
+.mp-verif-estado.mp-ambiguo .mp-verif-punto { background: #d4690a; }
+.mp-verif-estado.mp-ambiguo .mp-verif-txt   { color: #d4690a; }
+.mp-verif-estado.mp-error   .mp-verif-punto { background: #c0392b; }
+.mp-verif-estado.mp-error   .mp-verif-txt   { color: #c0392b; }
+.mp-verif-candidatos { margin-top: 10px; display: flex; flex-direction: column; gap: 6px; align-items: center; }
+.mp-verif-candidato { font-size: 13px; padding: 6px 14px; }
 .cobrar-efectivo input { text-align: left; font-weight: 700; }
 .cobrar-vuelto { margin-top: 8px; font-size: 17px; }
 .cobrar-vuelto b { font-size: 23px; color: var(--verde-ok); }
@@ -2138,15 +2333,6 @@ th.col-num { text-align: right; }
 .buscar-item.sel { background: #dbeafe; }
 .bi-cod { color: var(--texto-sec); font-size: 12.5px; }
 .bi-pre { font-weight: 700; white-space: nowrap; }
-
-/* Listas de tickets en espera y ventas del turno */
-.espera-lista { margin-top: 10px; max-height: 52vh; overflow: auto; }
-.espera-fila { display: flex; align-items: center; gap: 10px; padding: 11px 6px;
-  border-bottom: 1px solid var(--borde); }
-.espera-info { flex: 1; display: flex; flex-direction: column; min-width: 0; }
-.espera-info b { font-size: 14.5px; }
-.espera-info span { font-size: 12.5px; color: var(--texto-sec); }
-.espera-monto { font-weight: 700; white-space: nowrap; }
 
 /* Aviso flotante */
 .pos-toast { position: fixed; left: 50%; bottom: 96px; transform: translateX(-50%);
@@ -2686,10 +2872,7 @@ th.col-num { text-align: right; }
 /* ===== Anulacion de ventas (Etapa 2C) ===== */
 .anular-aviso { background: #fdecea; color: #a93226; border-radius: 8px;
   padding: 10px 12px; font-size: 13px; margin-top: 10px; }
-/* Venta anulada en el listado del turno */
-.espera-fila.fila-anulada { opacity: .6; }
-.espera-fila.fila-anulada .espera-monto { text-decoration: line-through; }
-/* Misma idea, pero para una fila de <table> (Ventas del día, más abajo) */
+/* Venta anulada en una fila de <table> (Ventas del día, más abajo) */
 .pos-tabla tbody tr.fila-anulada { opacity: .55; }
 .pos-tabla tbody tr.fila-anulada td { text-decoration: line-through; }
 
@@ -2957,9 +3140,6 @@ th.col-num { text-align: right; }
 .pos-pendientes { background: #e67e22; color: #fff; border: 0; border-radius: 7px;
   padding: 6px 12px; font-size: 12.5px; font-weight: 700; cursor: pointer; }
 .pos-pendientes:hover { background: #d35400; }
-/* Venta guardada que todavia no llega al servidor */
-.espera-fila.fila-pendiente { background: #fdf3e3; }
-.espera-fila.fila-pendiente .espera-info b { color: #8a5a10; }
 
 /* ===== Cerrojo de la caja (Etapa 3D) ===== */
 .pos-cerrojo { position: fixed; inset: 0; z-index: 90; background: #22313f;
@@ -3043,19 +3223,6 @@ a.stat-card:hover { box-shadow: 0 4px 14px rgba(0,0,0,.09); transform: translate
    peso pisaba el espacio reservado al $ y tapaba los primeros dígitos. */
 .campo-peso input,
 .campo-peso input[type=text] { width: 100%; padding-left: 46px; }
-
-/* El monto es el dato crítico del formulario: se destaca en verde y con
-   número grande para que la vendedora lo revise antes de registrar. */
-.campo-peso-destacado input,
-.campo-peso-destacado input[type=text] {
-  border-color: #2f9e63; background: #f2fbf6;
-  font-size: 20px; font-weight: 700; color: #14603c;
-  padding: 9px 12px 9px 46px;
-}
-.campo-peso-destacado input:focus { border-color: #1b7a4b; outline-color: #1b7a4b; }
-.campo-peso-destacado .campo-peso-signo {
-  background: #2f9e63; color: #fff; border-right-color: #2f9e63; font-size: 18px;
-}
 
 /* ---------- Pop-up de confirmación (reemplaza a confirm() nativo) ----------
    Mismo lenguaje visual que los .pos-modal de la caja, pero sin depender de
@@ -3163,8 +3330,6 @@ a.stat-card:hover { box-shadow: 0 4px 14px rgba(0,0,0,.09); transform: translate
 .btn-pastilla-rojo:hover { background: #a93226; }
 .btn-pastilla-azul { background: var(--azul); box-shadow: 0 2px 6px rgba(21,101,192,.35); }
 .btn-pastilla-azul:hover { background: #0e4a95; }
-.btn-pastilla-turquesa { background: #0d9488; box-shadow: 0 2px 6px rgba(13,148,136,.35); }
-.btn-pastilla-turquesa:hover { background: #0b7d72; }
 .btn-pastilla-celeste { background: #3498db; box-shadow: 0 2px 6px rgba(52,152,219,.35); }   /* Asistencia */
 .btn-pastilla-celeste:hover { background: #2980b9; }
 .btn-pastilla-verde { background: var(--verde-ok); box-shadow: 0 2px 6px rgba(39,174,96,.35); }
@@ -3255,6 +3420,23 @@ a.stat-card:hover { box-shadow: 0 4px 14px rgba(0,0,0,.09); transform: translate
 .modal-confirmar-ancho .modal-confirmar-icono,
 .modal-confirmar-ancho h2,
 .modal-confirmar-ancho .modal-confirmar-ayuda { text-align: center; }
+
+/* Galería de avatares (2026-12-25): círculos de 56px con fondo pastel, en
+   grilla que se acomoda sola al ancho disponible -- misma cantidad de
+   columnas en escritorio y celular, solo cambia cuántas entran por fila. */
+.avatar-galeria { display: grid; grid-template-columns: repeat(auto-fill, 56px);
+  justify-content: center; gap: 12px; margin: 18px 0 6px; max-height: 60vh; overflow-y: auto; }
+.avatar-opcion { width: 56px; height: 56px; border-radius: 50%; border: 3px solid transparent;
+  padding: 0; cursor: pointer; display: flex; align-items: center; justify-content: center;
+  overflow: hidden; font-weight: 700; font-size: 18px; color: #1f2937; }
+/* Ilustración 15% más chica que el círculo (2026-12-25, mismo criterio que
+   el resto de los avatares del sistema): el círculo de fondo no cambia,
+   solo se achica la imagen de adentro, centrada por el flex de .avatar-opcion. */
+.avatar-opcion img { width: 85%; height: 85%; object-fit: cover; }
+.avatar-opcion:hover { transform: scale(1.06); }
+.avatar-opcion.activo { border-color: var(--azul); }
+.avatar-opcion-inicial { color: #fff; }
+.avatar-error { color: var(--rojo); font-size: 13.5px; text-align: center; margin: 8px 0 0; }
 
 /* Variante aún más ancha (Caja, 2026-12-04): el cierre de caja física mete
    el contador de billetes/monedas (dos tablas lado a lado) dentro del

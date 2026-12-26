@@ -8,6 +8,7 @@ use App\Core\Session;
 use App\Core\View;
 use App\Models\CajaSesion;
 use App\Models\Configuracion;
+use App\Models\NegocioMercadoPago;
 use App\Models\Promocion;
 use App\Models\Reposicion;
 use App\Models\Venta;
@@ -52,6 +53,18 @@ final class PosController extends BaseController
         // rechazo real vive en el servidor (PosApiController/lib/pos.php).
         $esExpress = ($sesion['tipo'] ?? 'fisica') === 'express';
 
+        // Medio de pago "Fiado": oculto si este negocio no tiene ningún
+        // cliente registrado en Fiados (2026-12-24, ver web/CLAUDE.md). Se
+        // recalcula en cada carga de pos.php, así que en cuanto se registre
+        // un primer cliente, el botón aparece solo sin tocar nada más.
+        $hayClientesFiado = Venta::hayClientesFiado((int)$sesion['negocio_id']);
+
+        // Verificación de transferencias (Mercado Pago, ver web/CLAUDE.md):
+        // el botón "Verificar transferencia" solo aparece si este negocio lo
+        // tiene activado Y configurado -- para el resto, cero cambio visual.
+        $mpActivo = NegocioMercadoPago::activadoPara((int)$sesion['negocio_id']);
+        $mpVentanaMinutos = $mpActivo ? NegocioMercadoPago::ventanaMinutos((int)$sesion['negocio_id']) : 5;
+
         // Fase 6A: notificaciones/contadores de Reposición dentro del POS
         // (ventana principal: ver assets/reposicion_notificaciones.js).
         $contadorReposicion = Reposicion::contadorAccion([(int)$sesion['negocio_id']]);
@@ -76,7 +89,7 @@ final class PosController extends BaseController
         View::render('pos/index', compact(
             'usuario', 'sesion', 'pinHash', 'temaPos', 'espera', 'ultima', 'resumen',
             'avisoLarga', 'promos', 'csrfToken', 'esExpress', 'contadorReposicion',
-            'puedeGasto', 'instalacionId'
+            'puedeGasto', 'instalacionId', 'hayClientesFiado', 'mpActivo', 'mpVentanaMinutos'
         ));
     }
 }

@@ -35,8 +35,14 @@ Fases 19-21, para el detalle de esos dos cambios.
 1. cPanel → **Copia de seguridad** → *Descargar una copia de seguridad completa
    de la cuenta* (o al menos un respaldo de la base por phpMyAdmin:
    **Exportar**, formato SQL).
-2. En el repo, etiqueta la versión que vas a publicar:
-   `git tag go-live-AAAA-MM-DD && git push --tags`.
+2. Confirma que `lib/version.php::VERSION_WEB` ya quedó con el número
+   correspondiente (SemVer — ver `web/CLAUDE.md` → «Versionado») antes de
+   etiquetar: la versión que ve "Configuración → Información del sistema"
+   tiene que coincidir con el tag.
+3. En el repo, etiqueta la versión que vas a publicar:
+   `git tag vX.Y.Z && git push --tags` (reemplaza el antiguo
+   `go-live-AAAA-MM-DD`/`respaldo-AAAA-MM-DD` — ver «Versionado» en
+   `web/CLAUDE.md`).
 
 ## 2. Qué subir
 
@@ -209,6 +215,13 @@ token ni PC con la app de Python instalada.
 - **Configuración → Inteligencia artificial**: activa la lectura de
   facturas con IA y guarda la clave de la API (se valida contra la API real
   antes de cifrarla y guardarla — ver `docs/SEGURIDAD.md`).
+- **Administración → Negocios → Editar negocio → Verificación de
+  transferencias (Mercado Pago)** (opcional, desactivada por defecto): pega
+  el Access Token del negocio, "Probar y guardar" (se valida contra la API
+  real antes de cifrarlo y guardarlo, igual criterio que la clave de IA) y
+  recién ahí "Activar". Sin esto, "Transferencia" en Cobrar se comporta
+  exactamente igual que siempre (sin ningún botón de verificar). Ver
+  `web/CLAUDE.md` → «Verificación de transferencias (Mercado Pago)».
 
 ## 10. Cron jobs
 

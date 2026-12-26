@@ -2,13 +2,18 @@
 /**
  * Vista de app/Controllers/ProductosController::listado() — puerta de
  * entrada del módulo Productos (productos.php).
- * Variables disponibles: $usuario, $negocios, $filtros, $pagina, $porPag,
- * $total, $paginas, $filas, $deptos, $error, $msg.
+ * Variables disponibles: $usuario, $negocios, $filtros, $porPag,
+ * $total, $filas, $hayMas, $deptos, $error, $msg.
  *
  * Cada fila trae, además de los campos de siempre, "editor" (quién la editó
  * por última vez), "unidades_vendidas" y "ultima_venta" (resumen de ventas
  * ya filtrado por negocio si corresponde) — todo calculado en
  * App\Models\Producto::listado(), sin tocar ninguna tabla del POS.
+ *
+ * Scroll infinito (2026-12-22): ya no hay paginación con "p" en la URL —
+ * esta vista siempre pinta la página 1 (porPag filas) y el <script> de más
+ * abajo pide el resto con fetch() a medida que se llega al final del
+ * contenido, reusando las mismas filas (app/views/productos/_filas.php).
  */
 
 require_once dirname(__DIR__, 3) . '/lib/ui.php';
@@ -23,13 +28,6 @@ $dirActual    = strtoupper($filtros['dir'] ?: 'ASC') === 'ASC' ? 'ASC' : 'DESC';
 
 $filtrosActivos = $q !== '' || $fDepto !== '' || $fEstado !== '' || $fMovimiento !== '' || $fNegocio !== 0;
 
-/** Arma la URL de la página N conservando los filtros y el orden activos. */
-function url_pagina_producto(int $n): string
-{
-    $p = $_GET; $p['p'] = $n;
-    return 'productos.php?' . http_build_query($p);
-}
-
 /** Arma la URL para ordenar por una columna (invierte la dirección si ya estaba activa). */
 $urlOrden = function (string $campo) use ($ordenActual, $dirActual): string {
     $nuevaDir = ($ordenActual === $campo && $dirActual === 'ASC') ? 'DESC' : 'ASC';
@@ -42,29 +40,16 @@ $flecha = function (string $campo) use ($ordenActual, $dirActual): string {
     return $dirActual === 'ASC' ? ' ▲' : ' ▼';
 };
 
-/** Unidades vendidas, sin ceros decimales de sobra (los productos a granel venden fracciones de kilo). */
-$fmtUnidades = function ($v): string {
-    $n = (float)$v;
-    if ($n == 0) return '0';
-    $txt = number_format($n, 2, ',', '.');
-    return rtrim(rtrim($txt, '0'), ',');
+/** Selector "Ordenar por": URL con una combinación fija de columna+dirección (no invierte, a diferencia de $urlOrden). */
+$urlOrdenFijo = function (string $campo, string $dir): string {
+    $p = $_GET; $p['orden'] = $campo; $p['dir'] = $dir;
+    return 'productos.php?' . http_build_query($p);
 };
-
-/** Solo el primer nombre, para que "Modificado por" ocupe menos espacio en esta tabla. */
-$primerNombre = function (string $nombre): string {
-    $partes = preg_split('/\s+/', trim($nombre));
-    return $partes[0] !== '' ? $partes[0] : $nombre;
-};
-
-/** El Excel de Eleventa deja literalmente "- Sin Departamento -" en vez de vacío; acá se achica a un simple "-". */
-$fmtDepto = function (?string $d): string {
-    $d = trim((string)$d);
-    return ($d === '' || $d === '- Sin Departamento -') ? '—' : $d;
-};
+$ordenSeleccionado = $ordenActual . '_' . $dirActual;
 ?>
 <?php cabecera_dashboard($usuario, 'productos', 'Productos'); ?>
 
-    <div class="contenido">
+    <div class="contenido contenido-productos">
         <div class="cab-modulo modulo-verde">
             <div class="cab-modulo-tit">
                 <span class="modulo-badge"><?= icono('productos') ?></span>
@@ -76,6 +61,7 @@ $fmtDepto = function (?string $d): string {
                         <?= icono('herramientas') ?> Opciones <?= icono('chevron', 'chevron-opciones') ?>
                     </summary>
                     <div class="menu-pop">
+                        <button type="button" class="menu-item" id="btnModificarProducto"><?= icono('camara') ?> Modificar producto</button>
                         <a class="menu-item" href="historial_productos.php"><?= icono('reloj') ?> Historial</a>
                         <a class="menu-item" href="categorias_productos.php"><?= icono('categorias') ?> Categorías</a>
                         <div class="menu-sep"></div>
@@ -174,11 +160,18 @@ $fmtDepto = function (?string $d): string {
             </p>
         <?php endif; ?>
 
-        <div class="resumen">
-            <?= $total ?> producto(s)<?= $paginas > 1 ? " · página $pagina de $paginas" : '' ?>
+        <div class="resumen resumen-con-orden">
+            <span><?= $total ?> producto(s)</span>
+            <label class="orden-select">
+                Ordenar por
+                <select onchange="location.href=this.value">
+                    <option value="<?= h($urlOrdenFijo('nombre', 'ASC')) ?>" <?= $ordenSeleccionado === 'nombre_ASC' ? 'selected' : '' ?>>Nombre (A-Z)</option>
+                    <option value="<?= h($urlOrdenFijo('actualizado_en', 'DESC')) ?>" <?= $ordenSeleccionado === 'actualizado_en_DESC' ? 'selected' : '' ?>>Últimos modificados primero</option>
+                </select>
+            </label>
         </div>
 
-        <div class="tabla-wrap tabla-productos">
+        <div class="tabla-wrap tabla-productos" id="tablaProductosWrap">
             <table>
                 <thead>
                     <tr>
@@ -193,62 +186,47 @@ $fmtDepto = function (?string $d): string {
                         <th></th>
                     </tr>
                 </thead>
-                <tbody>
+                <tbody id="tbodyProductos">
                 <?php if (!$filas): ?>
                     <tr><td class="vacio" colspan="9">No hay productos con esos filtros.</td></tr>
-                <?php else: foreach ($filas as $p): ?>
-                    <tr<?= $p['activo'] ? '' : ' class="fila-inactiva"' ?>>
-                        <td><?= h($p['codigo']) ?></td>
-                        <td>
-                            <?= h($p['nombre']) ?>
-                            <?php if (!$p['activo']): ?><span class="badge-inactivo">Inactivo</span><?php endif; ?>
-                        </td>
-                        <td class="col-ocultar-movil col-nowrap col-centro"><?= h($fmtDepto($p['departamento'])) ?></td>
-                        <td class="col-num col-precio"><?= clp($p['precio_venta']) ?></td>
-                        <td class="col-nowrap">
-                            <?= $p['actualizado_en'] ? h(date('d-m-Y', strtotime($p['actualizado_en']))) : '—' ?>
-                        </td>
-                        <td class="col-ocultar-movil col-nowrap">
-                            <?php if ($p['editor']): ?>
-                                <?= chip_usuario($primerNombre($p['editor']), $p['editor_color'], $p['editor']) ?>
-                            <?php else: ?><span class="texto-tenue">—</span><?php endif; ?>
-                        </td>
-                        <td class="col-num"><span class="chip-vendidos"><?= h($fmtUnidades($p['unidades_vendidas'])) ?></span></td>
-                        <td class="col-nowrap col-venta"><?= punto_venta($p['ultima_venta']) ?></td>
-                        <td>
-                            <span class="acciones-fila">
-                                <a class="btn-icono" href="producto_form.php?id=<?= (int)$p['id'] ?>"
-                                   title="Editar" aria-label="Editar"><?= icono('lapiz') ?></a>
-                                <a class="btn-icono" href="historial_productos.php?q=<?= urlencode($p['codigo']) ?>"
-                                   title="Historial de cambios" aria-label="Historial de cambios"><?= icono('reloj') ?></a>
-                                <form method="post" class="inline-form">
-                                    <?= campo_csrf() ?>
-                                    <input type="hidden" name="accion" value="toggle_activo">
-                                    <input type="hidden" name="id" value="<?= (int)$p['id'] ?>">
-                                    <input type="hidden" name="nuevo" value="<?= $p['activo'] ? '0' : '1' ?>">
-                                    <button class="btn-icono" type="submit"
-                                            title="<?= $p['activo'] ? 'Marcar inactivo' : 'Reactivar' ?>"
-                                            aria-label="<?= $p['activo'] ? 'Marcar inactivo' : 'Reactivar' ?>"><?= icono('activar') ?></button>
-                                </form>
-                            </span>
-                        </td>
-                    </tr>
-                <?php endforeach; endif; ?>
+                <?php else: include __DIR__ . '/_filas.php';
+                endif; ?>
                 </tbody>
             </table>
+            <p class="cargando-mas" id="cargandoMas" <?= $hayMas ? '' : 'hidden' ?>>Cargando más productos…</p>
         </div>
+    </div>
 
-        <?php if ($paginas > 1): ?>
-            <div class="paginacion">
-                <?php if ($pagina > 1): ?>
-                    <a class="btn gris sm" href="<?= h(url_pagina_producto($pagina - 1)) ?>">← Anteriores</a>
-                <?php endif; ?>
-                <span class="texto-tenue">Página <?= $pagina ?> de <?= $paginas ?></span>
-                <?php if ($pagina < $paginas): ?>
-                    <a class="btn gris sm" href="<?= h(url_pagina_producto($pagina + 1)) ?>">Siguientes →</a>
-                <?php endif; ?>
+    <!-- "Modificar producto": código manual / lector físico / cámara (reusa el mismo
+         hibrido BarcodeDetector+ZXing de Caja Express -- ver app/views/pos/index.php). -->
+    <div class="modal-fondo" id="mpFondo" hidden></div>
+    <div class="modal-confirmar mp-modal" id="mpModal" hidden>
+        <button type="button" class="mp-cerrar-x" id="btnMpCerrarX" aria-label="Cerrar">&times;</button>
+        <h2>Modificar producto</h2>
+        <p class="modal-confirmar-ayuda">Ingresa el código con el lector, escríbelo o usa la cámara.</p>
+        <form id="mpForm">
+            <div class="mp-campo-fila">
+                <div class="mp-input-wrap">
+                    <?= icono('codigo_barras') ?>
+                    <input type="text" id="mpCodigo" inputmode="numeric" autocomplete="off"
+                           placeholder="Código de barras" autofocus>
+                </div>
+                <button type="button" class="mp-btn-camara" id="btnMpCamara" title="Usar cámara" aria-label="Usar cámara">
+                    <?= icono('camara') ?>
+                </button>
             </div>
-        <?php endif; ?>
+            <p class="mp-error" id="mpError" hidden></p>
+            <div class="mp-scanner" id="mpScanner" hidden>
+                <video id="mpVideo" playsinline muted></video>
+                <canvas id="mpCanvas" hidden></canvas>
+                <div class="mp-marco" id="mpMarco"></div>
+                <span class="mp-estado" id="mpEstado">Iniciando cámara…</span>
+            </div>
+            <div class="modal-confirmar-btns">
+                <button type="button" class="btn gris" id="btnMpCerrar">Cancelar</button>
+                <button type="submit" class="btn verde">Buscar</button>
+            </div>
+        </form>
     </div>
     <script>
       // Panel de Filtros: plegable para aprovechar espacio (mismo patrón que Facturas/Gastos/Ingresos).
@@ -268,6 +246,229 @@ $fmtDepto = function (?string $d): string {
         if (!menu) return;
         document.addEventListener('click', function (e) {
           if (menu.open && !menu.contains(e.target)) menu.open = false;
+        });
+      })();
+
+      // Scroll infinito (2026-12-22): agrega la página siguiente al llegar
+      // cerca del final de #tablaProductosWrap -- este contenedor es el que
+      // scrollea (no la página completa: encabezado/filtros/orden quedan
+      // fijos, ver .contenido-productos en assets/estilo.css).
+      (function () {
+        var tbody = document.getElementById('tbodyProductos');
+        var indicador = document.getElementById('cargandoMas');
+        var scrollEl = document.getElementById('tablaProductosWrap');
+        if (!tbody || !scrollEl) return;
+
+        var hayMas = <?= $hayMas ? 'true' : 'false' ?>;
+        var pagina = 1, cargando = false;
+        if (!hayMas) return;
+
+        function urlSiguiente() {
+          var params = new URLSearchParams(window.location.search);
+          params.set('ajax', '1');
+          params.set('pagina', String(pagina));
+          return 'productos.php?' + params.toString();
+        }
+
+        function cargarSiguiente() {
+          if (cargando || !hayMas) return;
+          cargando = true;
+          pagina += 1;
+          fetch(urlSiguiente(), { credentials: 'same-origin' })
+            .then(function (resp) {
+              hayMas = resp.headers.get('X-Hay-Mas') === '1';
+              return resp.text();
+            })
+            .then(function (html) { tbody.insertAdjacentHTML('beforeend', html); })
+            .catch(function () { pagina -= 1; })
+            .finally(function () {
+              cargando = false;
+              if (indicador) indicador.hidden = !hayMas;
+            });
+        }
+
+        scrollEl.addEventListener('scroll', function () {
+          var faltan = scrollEl.scrollHeight - scrollEl.scrollTop - scrollEl.clientHeight;
+          if (faltan < 400) cargarSiguiente();
+        });
+      })();
+
+      // Click/tap en cualquier parte de la fila abre "Editar" (2026-12-22) --
+      // delegado en el tbody, así funciona igual en las filas agregadas por
+      // el scroll infinito. Ignora clics sobre un link/botón/form real de la
+      // fila (historial, activar/desactivar) para no competir con ellos.
+      (function () {
+        var tbody = document.getElementById('tbodyProductos');
+        if (!tbody) return;
+        tbody.addEventListener('click', function (e) {
+          if (e.target.closest('a, button, form')) return;
+          var fila = e.target.closest('tr[data-href]');
+          if (fila) window.location.href = fila.dataset.href;
+        });
+      })();
+
+      // "Modificar producto" (menú Opciones): código manual/lector físico (el
+      // mismo input, el lector es un teclado que escribe y presiona Enter) o
+      // cámara -- mismo patrón híbrido BarcodeDetector/ZXing que Caja Express
+      // (app/views/pos/index.php), simplificado: se detiene en la primera
+      // lectura válida y va directo a editar ese producto.
+      (function () {
+        var btnAbrir = document.getElementById('btnModificarProducto');
+        var fondo = document.getElementById('mpFondo'), modal = document.getElementById('mpModal');
+        var form = document.getElementById('mpForm'), input = document.getElementById('mpCodigo');
+        var error = document.getElementById('mpError');
+        var btnCamara = document.getElementById('btnMpCamara'), btnCerrar = document.getElementById('btnMpCerrar');
+        var btnCerrarX = document.getElementById('btnMpCerrarX');
+        var panel = document.getElementById('mpScanner'), video = document.getElementById('mpVideo'),
+            marco = document.getElementById('mpMarco'), estado = document.getElementById('mpEstado'),
+            canvas = document.getElementById('mpCanvas');
+        if (!btnAbrir || !modal) return;
+
+        var FORMATOS = ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'itf'];
+        var sc = { stream: null, reader: null, detector: null, activo: false, ctx: null };
+        var buscando = false;
+
+        function mostrarError(msg) { error.textContent = msg; error.hidden = false; }
+        function limpiarError() { error.hidden = true; }
+
+        function abrirModal() {
+          fondo.hidden = false; modal.hidden = false;
+          limpiarError();
+          input.value = '';
+          setTimeout(function () { input.focus(); }, 50);
+        }
+
+        function detenerCamara() {
+          sc.activo = false;
+          if (sc.reader) { try { sc.reader.reset(); } catch (e) {} sc.reader = null; }
+          if (sc.stream) { sc.stream.getTracks().forEach(function (t) { t.stop(); }); sc.stream = null; }
+          panel.hidden = true;
+          video.srcObject = null;
+        }
+
+        function cerrarModal() {
+          detenerCamara();
+          fondo.hidden = true; modal.hidden = true;
+        }
+
+        function buscarCodigo(codigo) {
+          codigo = (codigo || '').trim();
+          if (!codigo || buscando) return;
+          buscando = true;
+          limpiarError();
+          fetch('producto_buscar_codigo.php?codigo=' + encodeURIComponent(codigo), { credentials: 'same-origin' })
+            .then(function (r) { return r.json(); })
+            .then(function (json) {
+              if (json.encontrado) {
+                window.location.href = 'producto_form.php?id=' + json.id;
+              } else {
+                buscando = false;
+                mostrarError('No se encontró ningún producto con ese código.');
+                input.value = ''; input.focus();
+              }
+            })
+            .catch(function () {
+              buscando = false;
+              mostrarError('No se pudo consultar el catálogo. Revisa tu conexión.');
+            });
+        }
+
+        function dibujarRecorte() {
+          var vw = video.videoWidth, vh = video.videoHeight;
+          var cw = Math.round(vw * 0.78), ch = Math.round(vh * 0.32);
+          var cx = Math.round((vw - cw) / 2), cy = Math.round((vh - ch) / 2);
+          canvas.width = cw; canvas.height = ch;
+          if (!sc.ctx) sc.ctx = canvas.getContext('2d');
+          sc.ctx.drawImage(video, cx, cy, cw, ch, 0, 0, cw, ch);
+        }
+
+        function elegirBackend() {
+          if (!('BarcodeDetector' in window)) return Promise.resolve(false);
+          return BarcodeDetector.getSupportedFormats().then(function (soportados) {
+            var utiles = FORMATOS.filter(function (f) { return soportados.indexOf(f) >= 0; });
+            if (!utiles.length) return false;
+            sc.detector = new BarcodeDetector({ formats: utiles });
+            return true;
+          }).catch(function () { return false; });
+        }
+
+        function loopNativo() {
+          if (!sc.activo) return;
+          if (video.videoWidth > 0) {
+            dibujarRecorte();
+            sc.detector.detect(canvas).then(function (codigos) {
+              if (codigos && codigos.length) { sc.activo = false; buscarCodigo(codigos[0].rawValue); detenerCamara(); }
+            }).catch(function () {});
+          }
+          if (sc.activo) requestAnimationFrame(loopNativo);
+        }
+
+        function iniciarNativo() {
+          return navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } }).then(function (stream) {
+            sc.stream = stream; video.srcObject = stream;
+            return video.play();
+          }).then(function () {
+            sc.activo = true;
+            estado.textContent = 'Apunta al código de barras';
+            loopNativo();
+          });
+        }
+
+        function cargarZxing() {
+          if (window.ZXing) return Promise.resolve();
+          return new Promise(function (resolve, reject) {
+            var s = document.createElement('script');
+            s.src = 'assets/zxing.min.js';
+            s.onload = resolve;
+            s.onerror = function () { reject(new Error('No se pudo cargar el lector.')); };
+            document.head.appendChild(s);
+          });
+        }
+
+        function iniciarZxing() {
+          return cargarZxing().then(function () {
+            sc.reader = new ZXing.BrowserMultiFormatReader();
+            return sc.reader.listVideoInputDevices();
+          }).then(function (devs) {
+            var trasera = devs.filter(function (d) { return /back|rear|environ|tras/i.test(d.label); })[0]
+                        || devs[devs.length - 1];
+            return sc.reader.decodeFromVideoDevice(trasera ? trasera.deviceId : undefined, video, function (resultado) {
+              if (resultado && sc.activo) { sc.activo = false; buscarCodigo(resultado.getText()); detenerCamara(); }
+            }).then(function () {
+              sc.activo = true;
+              estado.textContent = 'Apunta al código de barras';
+            });
+          });
+        }
+
+        function abrirCamara() {
+          if (!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)) {
+            mostrarError('Este navegador no permite usar la cámara.');
+            return;
+          }
+          panel.hidden = false;
+          marco.classList.remove('mp-error');
+          estado.textContent = 'Iniciando cámara…';
+          elegirBackend().then(function (usarNativo) {
+            return usarNativo ? iniciarNativo() : iniciarZxing();
+          }).catch(function () {
+            mostrarError('No se pudo abrir la cámara (revisa el permiso del navegador).');
+            detenerCamara();
+          });
+        }
+
+        btnAbrir.addEventListener('click', function () {
+          var menu = btnAbrir.closest('.menu-acciones');
+          if (menu) menu.open = false;
+          abrirModal();
+        });
+        form.addEventListener('submit', function (e) { e.preventDefault(); buscarCodigo(input.value); });
+        btnCamara.addEventListener('click', abrirCamara);
+        btnCerrar.addEventListener('click', cerrarModal);
+        btnCerrarX.addEventListener('click', cerrarModal);
+        fondo.addEventListener('click', cerrarModal);
+        document.addEventListener('keydown', function (e) {
+          if (e.key === 'Escape' && !modal.hidden) cerrarModal();
         });
       })();
     </script>
