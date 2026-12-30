@@ -24,6 +24,10 @@
 
 require_once dirname(__DIR__, 3) . '/lib/ui.php';
 
+// Si algo no se entendió, lo escrito vuelve a la pantalla para corregirlo.
+$previo = $error !== '' ? $_POST : [];
+$previoDe = fn(string $accion, int $pid) => ($previo['accion'] ?? '') === $accion && (int)($previo['producto_id'] ?? 0) === $pid ? $previo : [];
+
 function n3inv($v) { return rtrim(rtrim(number_format((float)$v, 3, ',', '.'), '0'), ','); }
 
 const KARDEX_ETIQUETAS_VISTA = [
@@ -70,8 +74,8 @@ foreach ($negocios as $n) { if ((int)$n['id'] === $negocioId) { $negocioActual =
             </div>
         </div>
 
-        <?php if ($error): ?><div class="error"><?= e($error) ?></div><?php endif; ?>
-        <?php if ($aviso): ?><div class="panel exito"><p><?= e($aviso) ?></p></div><?php endif; ?>
+        <?php if ($error): ?><div class="aviso-flash flash-error"><?= e($error) ?></div><?php endif; ?>
+        <?php if ($aviso): ?><div class="aviso-flash flash-ok"><?= e($aviso) ?></div><?php endif; ?>
 
         <?php if (!$controla): ?>
             <!-- ================= Apagado ================= -->
@@ -108,13 +112,14 @@ foreach ($negocios as $n) { if ((int)$n['id'] === $negocioId) { $negocioActual =
                     <span class="stat-comp texto-tenue">de <?= (int)$resumen['total_catalogo'] ?> del catálogo</span>
                 </div>
                 <div class="stat-card t-verde">
-                    <span class="stat-label">Valor a precio de costo</span>
+                    <span class="stat-label">Valor a costo neto</span>
                     <span class="stat-valor"><?= clp($resumen['valor_costo']) ?: '$0' ?></span>
-                    <span class="stat-comp texto-tenue">lo que tienes invertido</span>
+                    <span class="stat-comp texto-tenue">sin IVA<?= (int)$resumen['sin_costo'] ? ' · faltan ' . (int)$resumen['sin_costo'] . ' sin costo' : '' ?></span>
                 </div>
                 <div class="stat-card">
                     <span class="stat-label">Valor a precio de venta</span>
                     <span class="stat-valor"><?= clp($resumen['valor_venta']) ?: '$0' ?></span>
+                    <span class="stat-comp texto-tenue">con IVA: no se compara directo con el costo</span>
                 </div>
                 <a class="stat-card <?= (int)$resumen['bajos'] ? 't-naranjo' : '' ?>"
                    href="inventario.php?negocio_id=<?= $negocioId ?>&solo=bajos">
@@ -190,7 +195,7 @@ foreach ($negocios as $n) { if ((int)$n['id'] === $negocioId) { $negocioActual =
                             <thead><tr>
                                 <th>Código</th><th>Producto</th><th class="col-ocultar-movil">Categoría</th>
                                 <th class="col-num">Stock</th><th class="col-num col-ocultar-movil">Mínimo</th>
-                                <th class="col-num col-ocultar-movil">Valor costo</th><th></th>
+                                <th class="col-num col-ocultar-movil">Valor a costo neto</th><th></th>
                             </tr></thead>
                             <tbody>
                             <?php foreach ($lista as $p): ?>
@@ -208,13 +213,14 @@ foreach ($negocios as $n) { if ((int)$n['id'] === $negocioId) { $negocioActual =
                                         </span>
                                     </td>
                                     <td class="col-num texto-tenue col-ocultar-movil"><?= $p['stock_minimo'] !== null ? n3inv($p['stock_minimo']) : '—' ?></td>
-                                    <td class="col-num texto-tenue col-ocultar-movil"><?= $p['precio_costo'] !== null ? clp((float)$p['stock'] * (float)$p['precio_costo']) : '—' ?></td>
+                                    <td class="col-num texto-tenue col-ocultar-movil"><?= (float)$p['precio_costo'] > 0 ? clp((float)$p['stock'] * (float)$p['precio_costo']) : '—' ?></td>
                                     <td>
                                         <a class="btn sm gris" href="inventario.php?negocio_id=<?= $negocioId ?>&q=<?= urlencode($q) ?>&kardex=<?= (int)$p['id'] ?>">Movimientos</a>
                                     </td>
                                 </tr>
                                 <tr class="fila-acciones">
                                     <td colspan="7">
+                                        <?php $ant = $previoDe('ajuste', (int)$p['id']); $antMin = $previoDe('minimo', (int)$p['id']); ?>
                                         <div class="fila-acciones-grupo">
                                             <span class="fila-acciones-etiqueta">Ajustar stock</span>
                                             <form method="post" class="filtros filtros-compacto">
@@ -225,21 +231,21 @@ foreach ($negocios as $n) { if ((int)$n['id'] === $negocioId) { $negocioActual =
                                                 <div class="campo">
                                                     <select name="tipo">
                                                         <option value="ajuste">Ajuste</option>
-                                                        <option value="merma">Merma (se perdió)</option>
+                                                        <option value="merma"<?= ($ant['tipo'] ?? '') === 'merma' ? ' selected' : '' ?>>Merma (se perdió)</option>
                                                     </select>
                                                 </div>
                                                 <div class="campo">
                                                     <select name="modo">
                                                         <option value="sumar">Sumar/restar</option>
-                                                        <option value="dejar_en">Dejar en</option>
+                                                        <option value="dejar_en"<?= ($ant['modo'] ?? '') === 'dejar_en' ? ' selected' : '' ?>>Dejar en</option>
                                                     </select>
                                                 </div>
                                                 <div class="campo">
-                                                    <input type="text" name="cantidad" inputmode="decimal"
+                                                    <input type="text" name="cantidad" inputmode="decimal" value="<?= e($ant['cantidad'] ?? '') ?>"
                                                            placeholder="cantidad" required style="width:100px">
                                                 </div>
                                                 <div class="campo" style="flex:1 1 180px">
-                                                    <input type="text" name="motivo" placeholder="Motivo *" required style="width:100%">
+                                                    <input type="text" name="motivo" value="<?= e($ant['motivo'] ?? '') ?>" placeholder="Motivo *" required style="width:100%">
                                                 </div>
                                                 <div class="campo">
                                                     <button class="btn sm" type="submit">Aplicar</button>
@@ -256,7 +262,7 @@ foreach ($negocios as $n) { if ((int)$n['id'] === $negocioId) { $negocioActual =
                                                 <input type="hidden" name="q" value="<?= e($q) ?>">
                                                 <div class="campo">
                                                     <input type="text" name="minimo" inputmode="decimal" style="width:110px"
-                                                           value="<?= $p['stock_minimo'] !== null ? e(n3inv($p['stock_minimo'])) : '' ?>"
+                                                           value="<?= e($antMin['minimo'] ?? ($p['stock_minimo'] !== null ? str_replace('.', '', n3inv($p['stock_minimo'])) : '')) ?>"
                                                            placeholder="avisar bajo">
                                                 </div>
                                                 <div class="campo">
@@ -313,13 +319,13 @@ foreach ($negocios as $n) { if ((int)$n['id'] === $negocioId) { $negocioActual =
             <?php endif; ?>
 
             <!-- ================= Conteo inicial ================= -->
-            <details class="bloque">
+            <details class="bloque"<?= ($previo['accion'] ?? '') === 'conteo' ? ' open' : '' ?>>
                 <summary><?= icono('subir') ?> Cargar un conteo</summary>
                 <div class="bloque-cuerpo">
                     <p class="texto-ayuda">
                         Para la toma de inventario: pega una línea por producto con el
                         <strong>código y la cantidad contada</strong>. El sistema deja el stock
-                        exactamente en esa cantidad.
+                        exactamente en esa cantidad. Para decimales puedes usar coma o punto: 1,5 kilos.
                     </p>
                     <form method="post">
                         <?= campo_csrf() ?>
@@ -329,7 +335,7 @@ foreach ($negocios as $n) { if ((int)$n['id'] === $negocioId) { $negocioActual =
                             <label>Conteo (código y cantidad por línea)</label>
                             <textarea name="conteo" rows="8" style="width:100%;font-family:monospace" placeholder="7801234567890 24
 1100000100 8,5
-7802820331530 12"></textarea>
+7802820331530 12"><?= e($previo['conteo'] ?? '') ?></textarea>
                         </div>
                         <div class="form-acciones">
                             <button class="btn" type="submit">Cargar conteo</button>

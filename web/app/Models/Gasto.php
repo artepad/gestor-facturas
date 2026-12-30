@@ -83,17 +83,6 @@ final class Gasto
 
     // ---- Gastos (CRUD directo; sin equivalente previo en lib/gastos.php) ----
 
-    /** [total, cantidad] del período, con filtro de categoría opcional. */
-    public static function totalYCantidad(array $ids, string $desde, string $hasta, int $categoriaId = 0): array
-    {
-        if (!$ids) return [0.0, 0];
-        [$cond, $par] = self::condicionPeriodo('negocio_id', $ids, $desde, $hasta, $categoriaId);
-        $st = Database::pdo()->prepare("SELECT COALESCE(SUM(monto),0), COUNT(*) FROM gastos WHERE $cond");
-        $st->execute($par);
-        [$total, $n] = array_values($st->fetch(PDO::FETCH_NUM));
-        return [(float)$total, (int)$n];
-    }
-
     public static function listado(
         array $ids, string $desde, string $hasta, int $categoriaId = 0, int $pagina = 1, int $porPag = 20,
         int $creadoPor = 0

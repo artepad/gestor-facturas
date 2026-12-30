@@ -1833,4 +1833,233 @@ echo "  ~ tabla transferencia_reservas lista\n";
 
 agregar_columna($pdo, 'venta_pagos', 'verificado_automaticamente', "TINYINT(1) NOT NULL DEFAULT 0");
 
+echo "\n[Cobro con tarjeta por Mercado Pago Point (2026-12-27)]\n";
+// Ver web/CLAUDE.md "Mercado Pago Point". Reutiliza el Access Token ya
+// guardado en negocio_mercadopago (point_activado es un interruptor
+// independiente del de transferencias). mp_point_terminal cachea
+// localmente lo que devuelve GET /terminals/v1/list. caja_terminal_predeterminada
+// guarda que maquina usa cada caja por defecto. mp_point_orden es el
+// equivalente de transferencia_reservas para ordenes de cobro: el UNIQUE
+// (negocio_id, external_reference) -- external_reference es el "intento_id"
+// que genera el navegador en cada clic de "Enviar a maquina" (NUNCA la uuid
+// de la venta, corregido 2026-12-28 -- ver App\Models\MpPointOrden) -- es
+// la traba real contra doble clic/doble F12 sobre un mismo intento y contra
+// dos cajas mandando el mismo intento dos veces.
+agregar_columna($pdo, 'negocio_mercadopago', 'point_activado', "TINYINT(1) NOT NULL DEFAULT 0");
+agregar_columna($pdo, 'negocio_mercadopago', 'point_webhook_secret_cifrado', "TEXT NULL");
+agregar_columna($pdo, 'negocio_mercadopago', 'point_webhook_secret_iv', "VARCHAR(32) NULL");
+agregar_columna($pdo, 'negocio_mercadopago', 'point_webhook_secret_tag', "VARCHAR(32) NULL");
+agregar_columna($pdo, 'negocio_mercadopago', 'point_ultima_prueba_en', "TIMESTAMP NULL");
+agregar_columna($pdo, 'negocio_mercadopago', 'point_ultima_prueba_ok', "TINYINT(1) NULL");
+agregar_columna($pdo, 'negocio_mercadopago', 'point_ultima_prueba_detalle', "VARCHAR(255) NULL");
+
+$pdo->exec("CREATE TABLE IF NOT EXISTS mp_point_terminal (
+    id                   INT AUTO_INCREMENT PRIMARY KEY,
+    negocio_id           INT NOT NULL,
+    terminal_id          VARCHAR(80) NOT NULL,
+    pos_id               VARCHAR(40) NULL,
+    store_id             VARCHAR(40) NULL,
+    external_pos_id      VARCHAR(80) NULL,
+    operating_mode       VARCHAR(20) NULL,
+    nombre_personalizado VARCHAR(60) NULL,
+    habilitada           TINYINT(1) NOT NULL DEFAULT 1,
+    actualizado_en       TIMESTAMP NULL,
+    UNIQUE KEY uq_point_terminal (negocio_id, terminal_id),
+    FOREIGN KEY (negocio_id) REFERENCES negocios(id) ON DELETE CASCADE
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+echo "  ~ tabla mp_point_terminal lista\n";
+
+$pdo->exec("CREATE TABLE IF NOT EXISTS caja_terminal_predeterminada (
+    negocio_id   INT NOT NULL,
+    caja         VARCHAR(40) NOT NULL,
+    terminal_id  VARCHAR(80) NULL,
+    actualizado_en TIMESTAMP NULL,
+    PRIMARY KEY (negocio_id, caja),
+    FOREIGN KEY (negocio_id) REFERENCES negocios(id) ON DELETE CASCADE
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+echo "  ~ tabla caja_terminal_predeterminada lista\n";
+
+$pdo->exec("CREATE TABLE IF NOT EXISTS mp_point_orden (
+    id               INT AUTO_INCREMENT PRIMARY KEY,
+    negocio_id       INT NOT NULL,
+    caja_sesion_id   INT NULL,
+    usuario_id       INT NULL,
+    terminal_id      VARCHAR(80) NOT NULL,
+    external_reference VARCHAR(64) NOT NULL,
+    order_id         VARCHAR(40) NULL,
+    payment_id       VARCHAR(40) NULL,
+    monto            DECIMAL(14,2) NOT NULL,
+    estado           VARCHAR(20) NOT NULL DEFAULT 'creando',
+    mp_status        VARCHAR(30) NULL,
+    mp_status_detail VARCHAR(40) NULL,
+    mensaje_error    VARCHAR(255) NULL,
+    venta_id         INT NULL,
+    idempotency_key  VARCHAR(64) NOT NULL,
+    creado_en        TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    actualizado_en   TIMESTAMP NULL,
+    consumida_en     DATETIME NULL,
+    UNIQUE KEY uq_point_orden_ref (negocio_id, external_reference),
+    FOREIGN KEY (negocio_id) REFERENCES negocios(id) ON DELETE CASCADE,
+    FOREIGN KEY (caja_sesion_id) REFERENCES caja_sesiones(id) ON DELETE SET NULL,
+    FOREIGN KEY (usuario_id) REFERENCES usuarios(id) ON DELETE SET NULL,
+    FOREIGN KEY (venta_id) REFERENCES ventas(id) ON DELETE SET NULL,
+    INDEX idx_point_orden_venta (venta_id),
+    INDEX idx_point_orden_orderid (order_id)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+echo "  ~ tabla mp_point_orden lista\n";
+
+agregar_columna($pdo, 'venta_pagos', 'mp_terminal_id', "VARCHAR(80) NULL");
+
+// 2026-12-29: validación del medio de pago real (ver App\Models\MpPointOrden,
+// web/CLAUDE.md "Mercado Pago Point" -- bug real encontrado en pruebas
+// físicas: la terminal reporta la orden como "processed" aunque el cliente
+// haya pagado en efectivo o QR en vez de tarjeta). mp_payment_method_tipo/
+// _id son el valor crudo de transactions.payments[0].payment_method de la
+// API (type/id); mp_payment_monto es el monto que la API reporta para esa
+// transacción, para poder compararlo con el monto esperado antes de dar por
+// válido un cobro con tarjeta.
+agregar_columna($pdo, 'mp_point_orden', 'mp_payment_method_tipo', "VARCHAR(30) NULL");
+agregar_columna($pdo, 'mp_point_orden', 'mp_payment_method_id', "VARCHAR(30) NULL");
+agregar_columna($pdo, 'mp_point_orden', 'mp_payment_monto', "DECIMAL(14,2) NULL");
+
+echo "\n[Mercado Pago Point -- Etapa 2: efectivo + IVA seleccionable]\n";
+// Ver web/CLAUDE.md "Mercado Pago Point". 3 interruptores nuevos en
+// negocio_mercadopago (cada uno independiente, mismo criterio que
+// point_activado): activar cobro en efectivo vía Point, permitir elegir
+// Afecta/Exenta desde el POS, e imprimir automáticamente el comprobante del
+// vendedor (antes esto estaba fijo en 'no_ticket', sin ningún interruptor).
+agregar_columna($pdo, 'negocio_mercadopago', 'point_cash_activado', "TINYINT(1) NOT NULL DEFAULT 0");
+agregar_columna($pdo, 'negocio_mercadopago', 'point_iva_seleccionable', "TINYINT(1) NOT NULL DEFAULT 0");
+agregar_columna($pdo, 'negocio_mercadopago', 'point_print_automatico', "TINYINT(1) NOT NULL DEFAULT 0");
+// "medio" distingue tarjeta/efectivo en una orden de Point; "condicion_tributaria"
+// es lo que se le pidió a la máquina (payer_condition), guardado antes de
+// mandar la orden para que una recuperación de cobro huérfano sepa qué se
+// había pedido.
+agregar_columna($pdo, 'mp_point_orden', 'medio', "VARCHAR(10) NOT NULL DEFAULT 'tarjeta'");
+agregar_columna($pdo, 'mp_point_orden', 'condicion_tributaria', "VARCHAR(10) NULL");
+// Qué condición tributaria quedó registrada en esa línea de pago (NULL para
+// transferencia/crédito y para quien no usa esta función).
+agregar_columna($pdo, 'venta_pagos', 'condicion_tributaria', "VARCHAR(10) NULL");
+
+echo "\n[Ventana Cobrar: cada cobro recuerda su venta (2026-12-30)]\n";
+// Ver web/CLAUDE.md "Ventana Cobrar". La venta queda guardada junto al cobro
+// ANTES de enviarlo a la máquina: si el pago se aprueba y la página se cierra,
+// se puede registrar esa misma venta sin cobrar otra vez.
+agregar_columna($pdo, 'mp_point_orden', 'venta_uuid', "VARCHAR(36) NULL");
+agregar_columna($pdo, 'mp_point_orden', 'venta_datos', "MEDIUMTEXT NULL");
+if (!$pdo->query("SHOW INDEX FROM mp_point_orden WHERE Key_name = 'idx_point_orden_venta_uuid'")->fetch()) {
+    $pdo->exec('ALTER TABLE mp_point_orden ADD INDEX idx_point_orden_venta_uuid (venta_uuid)');
+    echo "  + índice mp_point_orden.venta_uuid\n";
+}
+
+echo "\n[Protección de las ventas pendientes (2026-12-29)]\n";
+// Ver web/CLAUDE.md "Protección de las ventas pendientes". Solo agrega columnas
+// a ventas_revision; las filas existentes quedan como tipo 'bloqueada', que es
+// lo que ya eran.
+agregar_columna($pdo, 'ventas_revision', 'tipo', "VARCHAR(20) NOT NULL DEFAULT 'bloqueada'");
+agregar_columna($pdo, 'ventas_revision', 'venta_id', "INT NULL");
+agregar_columna($pdo, 'ventas_revision', 'intentos', "INT NOT NULL DEFAULT 0");
+agregar_columna($pdo, 'ventas_revision', 'ultimo_intento_en', "DATETIME NULL");
+agregar_columna($pdo, 'ventas_revision', 'ultimo_error', "VARCHAR(255) NULL");
+
+echo "\n[Ventas fuera de cierre (2026-12-30)]\n";
+// Ver web/CLAUDE.md "Ventas fuera de cierre". Tabla aparte: los cortes y los
+// turnos ya cerrados no se tocan. Los nombres se copian para que el historial
+// sobreviva aunque después se elimine la cuenta.
+agregar_columna($pdo, 'ventas_revision', 'responsable_nombre', "VARCHAR(150) NULL");
+agregar_columna($pdo, 'ventas_revision', 'vendedora_nombre', "VARCHAR(150) NULL");
+$pdo->exec("UPDATE ventas_revision r JOIN usuarios u ON u.id = r.resuelto_por
+               SET r.responsable_nombre = u.nombre WHERE r.responsable_nombre IS NULL");
+$pdo->exec("UPDATE ventas_revision r JOIN usuarios u ON u.id = r.usuario_id
+               SET r.vendedora_nombre = u.nombre WHERE r.vendedora_nombre IS NULL");
+$pdo->exec("CREATE TABLE IF NOT EXISTS ventas_fuera_cierre (
+  venta_id            INT PRIMARY KEY,
+  revision_id         INT NULL,
+  negocio_id          INT NOT NULL,
+  caja_sesion_id      INT NULL,
+  corte_id            INT NULL,
+  efectivo            DECIMAL(14,2) NOT NULL DEFAULT 0,
+  posterior_cierre    TINYINT(1) NOT NULL DEFAULT 0,
+  inventario_omitido  VARCHAR(255) NULL,
+  regularizada_en     DATETIME NOT NULL,
+  regularizada_por    INT NULL,
+  regularizada_nombre VARCHAR(150) NOT NULL,
+  conciliacion        VARCHAR(20) NOT NULL DEFAULT 'pendiente',
+  conciliacion_nota   VARCHAR(255) NULL,
+  conciliada_en       DATETIME NULL,
+  conciliada_por      INT NULL,
+  conciliada_nombre   VARCHAR(150) NULL,
+  FOREIGN KEY (venta_id)         REFERENCES ventas(id)        ON DELETE CASCADE,
+  FOREIGN KEY (negocio_id)       REFERENCES negocios(id)      ON DELETE CASCADE,
+  FOREIGN KEY (caja_sesion_id)   REFERENCES caja_sesiones(id) ON DELETE SET NULL,
+  FOREIGN KEY (corte_id)         REFERENCES cortes(id)        ON DELETE SET NULL,
+  FOREIGN KEY (regularizada_por) REFERENCES usuarios(id)      ON DELETE SET NULL,
+  FOREIGN KEY (conciliada_por)   REFERENCES usuarios(id)      ON DELETE SET NULL,
+  INDEX idx_vfc_corte (corte_id),
+  INDEX idx_vfc_sesion (caja_sesion_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+echo "  ~ tabla ventas_fuera_cierre lista\n";
+
+echo "\n[Facturas: lectura con IA en tres estados (2026-12-30)]\n";
+// JSON con lo que leyo la IA, lo que se corrigio a mano y los datos que no tienen
+// columna propia (receptor, vencimiento, neto, IVA...). Las facturas ya guardadas
+// quedan en NULL. Ver web/CLAUDE.md "Facturas: lectura con IA en tres estados".
+// Una sola vez, junto con esa columna: quien tenia guardado el modelo anterior pasa al
+// predeterminado (lib/ia_modelos.php). Si despues se elige el anterior, se respeta.
+if (!tiene_columna($pdo, 'facturas', 'lectura_ia')) {
+    $pdo->exec("UPDATE configuracion SET ia_modelo = NULL WHERE ia_modelo LIKE 'claude-haiku-4-5%'");
+}
+agregar_columna($pdo, 'facturas', 'lectura_ia', "TEXT NULL AFTER notas");
+
+echo "\n[Reportes y sugerencias (2026-12-30)]\n";
+// Ver web/CLAUDE.md "Reportes y sugerencias". Tres tablas nuevas; no toca ninguna existente.
+$pdo->exec("CREATE TABLE IF NOT EXISTS reportes (
+  id              INT AUTO_INCREMENT PRIMARY KEY,
+  solicitud       CHAR(32) NOT NULL UNIQUE,
+  tipo            VARCHAR(10) NOT NULL,
+  modulo          VARCHAR(20) NOT NULL,
+  descripcion     TEXT NOT NULL,
+  estado          VARCHAR(12) NOT NULL DEFAULT 'pendiente',
+  prioridad       TINYINT NOT NULL DEFAULT 3,
+  usuario_id      INT NULL,
+  usuario_nombre  VARCHAR(150) NOT NULL,
+  negocio_id      INT NULL,
+  negocio_nombre  VARCHAR(150) NULL,
+  caja            VARCHAR(80) NULL,
+  pagina          VARCHAR(80) NULL,
+  dispositivo     VARCHAR(20) NULL,
+  sistema         VARCHAR(40) NULL,
+  navegador       VARCHAR(40) NULL,
+  resolucion      VARCHAR(40) NULL,
+  version         VARCHAR(20) NULL,
+  respuesta       TEXT NULL,
+  notas_privadas  TEXT NULL,
+  creado_en       DATETIME NOT NULL,
+  actualizado_en  DATETIME NOT NULL,
+  FOREIGN KEY (usuario_id) REFERENCES usuarios(id) ON DELETE SET NULL,
+  FOREIGN KEY (negocio_id) REFERENCES negocios(id) ON DELETE SET NULL,
+  INDEX idx_reporte_estado (estado, prioridad),
+  INDEX idx_reporte_fecha (creado_en)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+$pdo->exec("CREATE TABLE IF NOT EXISTS reporte_imagenes (
+  id          INT AUTO_INCREMENT PRIMARY KEY,
+  reporte_id  INT NOT NULL,
+  archivo     VARCHAR(60) NOT NULL,
+  ancho       INT NOT NULL,
+  alto        INT NOT NULL,
+  FOREIGN KEY (reporte_id) REFERENCES reportes(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+$pdo->exec("CREATE TABLE IF NOT EXISTS reporte_historial (
+  id              INT AUTO_INCREMENT PRIMARY KEY,
+  reporte_id      INT NOT NULL,
+  usuario_id      INT NULL,
+  usuario_nombre  VARCHAR(150) NOT NULL,
+  accion          VARCHAR(20) NOT NULL,
+  detalle         TEXT NULL,
+  creado_en       DATETIME NOT NULL,
+  FOREIGN KEY (reporte_id) REFERENCES reportes(id) ON DELETE CASCADE,
+  FOREIGN KEY (usuario_id) REFERENCES usuarios(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+echo "  ~ tablas reportes, reporte_imagenes y reporte_historial listas\n";
+
 echo "\nListo. Migraciones aplicadas.\n";

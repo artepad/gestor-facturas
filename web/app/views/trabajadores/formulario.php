@@ -19,7 +19,7 @@ require_once dirname(__DIR__, 3) . '/lib/ui.php';
                 <a class="btn gris" href="<?= $id ? 'trabajador.php?id=' . $id : 'trabajadores.php' ?>">Volver</a>
             </div>
 
-            <?php if ($error): ?><div class="error"><?= e($error) ?></div><?php endif; ?>
+            <?php if ($error): ?><div class="aviso-flash flash-error"><?= e($error) ?></div><?php endif; ?>
 
             <div class="panel">
             <form method="post" autocomplete="off">

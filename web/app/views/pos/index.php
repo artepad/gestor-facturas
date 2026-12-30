@@ -32,6 +32,8 @@ $estadoSalida = estado_pendiente_salida($usuario);
 <!-- Temas visuales del POS (menú Opciones -> Temas). Hoja aparte para no
      mezclar colores por tema con la estructura base de estilo.css. -->
 <link rel="stylesheet" href="assets/pos-temas.css?v=<?= @filemtime($rutaWeb . '/assets/pos-temas.css') ?>">
+<link rel="stylesheet" href="assets/reportes.css?v=<?= @filemtime($rutaWeb . '/assets/reportes.css') ?>">
+<link rel="stylesheet" href="assets/pos-cobrar.css?v=<?= @filemtime($rutaWeb . '/assets/pos-cobrar.css') ?>">
 <!-- La caja se puede "instalar" como aplicación: abre en su propia ventana,
      sin barra de direcciones. Ver docs/INSTALAR_POS.md -->
 <link rel="manifest" href="manifest.webmanifest">
@@ -39,6 +41,12 @@ $estadoSalida = estado_pendiente_salida($usuario);
 <link rel="icon" type="image/svg+xml" href="assets/pos-icono.svg">
 <script>window.AVISO_SALIDA = <?= json_encode($estadoSalida) ?>;</script>
 <script src="assets/aviso_salida.js?v=<?= @filemtime($rutaWeb . '/assets/aviso_salida.js') ?>"></script>
+<!-- Cola de ventas sin subir + comunicación con el servidor (compartido con
+     caja.php). Va DENTRO de la página, no como archivo aparte: así la copia que
+     se abre sin internet nunca puede quedar sin esta pieza. -->
+<script>
+<?php readfile($rutaWeb . '/assets/pos-pendientes.js'); ?>
+</script>
 </head>
 <body class="pos-body" data-tema="<?= h($temaPos) ?>" data-caja="<?= $esExpress ? 'express' : 'normal' ?>">
 
@@ -81,8 +89,6 @@ $estadoSalida = estado_pendiente_salida($usuario);
                 <?= icono('reloj') ?> Caja sin cerrar
             </a>
         <?php endif; ?>
-        <span class="pos-conexion" id="posConexion" hidden>Sin conexión</span>
-        <button type="button" class="pos-pendientes" id="posPendientes" hidden></button>
         <details class="menu-acciones pos-opciones">
             <summary class="pos-btn-top">
                 <?= icono('herramientas') ?> Opciones <?= icono('chevron', 'chevron-opciones') ?>
@@ -101,6 +107,10 @@ $estadoSalida = estado_pendiente_salida($usuario);
                     <button type="button" class="menu-item" id="btnBloquear"><?= icono('candado') ?> Bloquear</button>
                 <?php endif; ?>
                 <button type="button" class="menu-item" id="btnTemas"><?= icono('tema') ?> Temas</button>
+                <?php /* Oculto hasta que cargue assets/reportes.js: si ese archivo falla, el POS sigue igual. */ ?>
+                <?php if (puede($usuario, 'reportes_crear')): ?>
+                <button type="button" class="menu-item" id="btnReportes" hidden><?= icono('reportes') ?> Reportes y sugerencias</button>
+                <?php endif; ?>
                 <a class="menu-item" id="btnIrCaja" href="caja.php"><?= icono('caja') ?> Caja</a>
                 <a class="menu-item" id="btnSalir" href="home.php"><?= icono('salir') ?> Salir</a>
             </div>
@@ -242,13 +252,14 @@ $estadoSalida = estado_pendiente_salida($usuario);
         <span class="pem-txt" id="posEstadoTxt">Listo para vender.</span>
     </span>
     <span class="pos-estado-der">
-        <span class="pos-estado-catalogo" id="avisoCatalogo" hidden>
-            <span class="pec-punto"></span>
-            <span id="avisoCatalogoTxt"></span>
-        </span>
-        <span class="pos-estado-sync pes-ok" id="posEstadoSync">
+        <!-- Los tres indicadores: el catálogo y las ventas pendientes solo existen
+             en pantalla cuando hay algo que atender; ocultos no ocupan espacio.
+             Ver web/CLAUDE.md "Indicadores del POS". -->
+        <button type="button" class="pos-aviso-est" id="avisoCatalogo" hidden></button>
+        <button type="button" class="pos-aviso-est" id="posPendientes" hidden></button>
+        <span class="pos-estado-sync pes-ok" id="posEstadoSync" role="status">
             <span class="pes-punto"></span>
-            <span id="posSyncTxt">Conectado</span>
+            <span id="posSyncTxt">Conectado</span><span class="pes-largo" id="posSyncLargo"></span>
         </span>
         <span class="pos-estado-reloj">
             <?= icono('reloj') ?>
@@ -263,103 +274,50 @@ $estadoSalida = estado_pendiente_salida($usuario);
 <!-- ===================== Modales ===================== -->
 <div class="pos-modal-fondo" id="modalFondo" hidden></div>
 
-<!-- Cobrar -->
-<section class="pos-modal pos-modal-cobrar" id="modalCobrar" hidden aria-label="Cobrar">
-    <h2>Cobrar</h2>
-    <div class="cobrar-total" id="cobrarTotal">$0</div>
-    <!-- Forma de pago: ícono arriba + nombre debajo, las 5 en una sola fila
-         (en Caja Express solo se ofrecen las permitidas — ver $esExpress). -->
-    <div class="cobrar-medios">
-        <?php if (!$esExpress): ?>
-        <button type="button" class="medio medio-efectivo activo" data-medio="efectivo">
-            <?= icono('efectivo') ?><span>Efectivo</span>
-        </button>
-        <?php endif; ?>
-        <button type="button" class="medio medio-tarjeta<?= $esExpress ? ' activo' : '' ?>" data-medio="tarjeta">
-            <?= icono('tarjeta') ?><span>Tarjeta</span>
-        </button>
-        <button type="button" class="medio medio-transferencia" data-medio="transferencia">
-            <?= icono('transferencia') ?><span>Transferencia</span>
-        </button>
-        <?php if ($hayClientesFiado): ?>
-        <button type="button" class="medio medio-credito" data-medio="credito">
-            <?= icono('fiados') ?><span>Fiado</span>
-        </button>
-        <?php endif; ?>
-        <?php if (!$esExpress): ?>
-        <button type="button" class="medio medio-mixto" data-medio="mixto">
-            <?= icono('mixto') ?><span>Mixto</span>
-        </button>
-        <?php endif; ?>
-    </div>
+<!-- Cobrar (ver CLAUDE.md, "Ventana Cobrar"): la dibuja assets/pos-cobrar.js. No usa
+     la clase .pos-modal a propósito: tiene su propio estilo, el de Reportes. -->
+<section class="cob rp-dialogo" id="modalCobrar" role="dialog" aria-modal="true" aria-labelledby="cobTitulo" hidden>
+    <div class="rp-dialogo-cab"><h2 id="cobTitulo">Cobrar</h2><button type="button" class="cob-x" id="cobX" aria-label="Cerrar la ventana de cobro" title="Cerrar">×</button></div>
+    <div class="cob-total" id="cobTotal"></div>
+    <div class="cob-medios" id="cobMedios" role="radiogroup" aria-label="Forma de pago"></div>
+    <div class="cob-cuerpo">
+        <div class="cob-iva" id="cobIva" role="radiogroup" aria-label="Condición de la venta"></div>
 
-    <!-- Contenido que cambia según la forma de pago elegida: el bloque ocupa
-         siempre el mismo alto (ver .cobrar-dinamico en estilo.css), así el
-         total, las formas de pago y los botones de abajo no se mueven. -->
-    <div class="cobrar-dinamico" id="cobrarDinamico">
-        <div class="cobrar-efectivo" id="bloqueEfectivo" <?= $esExpress ? 'hidden' : '' ?>>
-            <label for="pagoCon">Pagó con</label>
-            <input type="text" id="pagoCon" inputmode="numeric" autocomplete="off" placeholder="0">
-            <div class="cobrar-vuelto">Su cambio: <b id="vuelto">$0</b></div>
+        <div class="cob-dos" id="cobBEfectivo">
+            <div class="rp-campo"><label class="rp-lbl" for="cobPago">Pagó con</label><span class="cob-monto"><span>$</span><input id="cobPago" type="text" inputmode="numeric" autocomplete="off"></span></div>
+            <div class="rp-campo" id="cobCajaCambio"><span class="rp-lbl" id="cobLblCambio">Su cambio</span><output class="cob-cambio" id="cobCambio" for="cobPago"></output></div>
         </div>
 
-        <!-- Pago mixto: solo efectivo + tarjeta; cada campo completa el otro solo -->
-        <div class="cobrar-mixto" id="bloqueMixto" hidden>
-            <p class="pos-modal-ayuda">Reparte el total entre efectivo y tarjeta.</p>
-            <div class="mixto-fila">
-                <label for="mxEfectivo"><?= icono('efectivo') ?> Efectivo</label>
-                <input type="text" id="mxEfectivo" class="mx" data-medio="efectivo" inputmode="numeric" placeholder="0">
+        <div id="cobBMixto" class="cob-cuerpo">
+            <div class="cob-dos">
+                <div class="rp-campo" data-m="efectivo"><label class="rp-lbl cob-lbl-ic" for="cobMxE"><i data-ic="efectivo"></i>Efectivo</label><span class="cob-monto"><span>$</span><input id="cobMxE" type="text" inputmode="numeric" autocomplete="off" placeholder="0"></span></div>
+                <div class="rp-campo" data-m="tarjeta"><label class="rp-lbl cob-lbl-ic" for="cobMxT"><i data-ic="tarjeta"></i>Tarjeta</label><span class="cob-monto"><span>$</span><input id="cobMxT" type="text" inputmode="numeric" autocomplete="off" placeholder="0"></span></div>
             </div>
-            <div class="mixto-fila">
-                <label for="mxTarjeta"><?= icono('tarjeta') ?> Tarjeta</label>
-                <input type="text" id="mxTarjeta" class="mx" data-medio="tarjeta" inputmode="numeric" placeholder="0">
-            </div>
-            <div class="mixto-resto" id="mixtoResto"></div>
+            <div class="cob-reparto"><div class="cob-barra" aria-hidden="true"><i id="cobBaE"></i><i id="cobBaT"></i></div><div class="cob-resto" id="cobResto" aria-live="polite"></div></div>
         </div>
 
-        <!-- A quién se le fía (fiado completo, no en mixto) -->
-        <div class="cobrar-cliente" id="bloqueCliente" hidden>
-            <label for="clienteFiado">¿A quién se le fía?</label>
-            <select id="clienteFiado"><option value="">— Elige un cliente —</option></select>
-            <div class="cliente-saldo" id="clienteSaldo"></div>
+        <div id="cobBFiado" class="cob-cuerpo">
+            <div class="rp-campo" id="cobBuscador"><label class="rp-lbl" for="cobBusca">¿A quién se le fía?</label><span class="cob-buscar"><i data-ic="buscar"></i><input id="cobBusca" type="text" autocomplete="off" placeholder="Escribe el nombre"></span></div>
+            <div class="cob-clientes" id="cobClientes"></div>
+            <div class="cob-cliente" id="cobElegido"></div>
         </div>
 
-        <!-- Tarjeta / Transferencia: se cobra el total completo, sin pasos extra
-             (si el negocio no tiene Mercado Pago activado, Transferencia usa
-             este mismo texto -- cero cambio para quien no usa la verificación). -->
-        <p class="cobrar-vacio" id="cobrarVacio" hidden>Confirma el pago con el cliente y presiona Cobrar.</p>
-
-        <?php if ($mpActivo): ?>
-        <!-- Transferencia con verificación automática (Mercado Pago, ver
-             web/CLAUDE.md "Verificación de transferencias"). Opcional: nunca
-             reemplaza la confirmación manual -- el botón Cobrar de abajo
-             siempre funciona igual, se haya verificado o no. -->
-        <div class="cobrar-transferencia-mp" id="bloqueTransferenciaMp" hidden>
-            <p class="cobrar-vacio" style="margin-bottom:10px;">Confirma el pago con el cliente y presiona Cobrar.</p>
-            <button type="button" class="btn mp-verif-btn" id="btnVerificarMp">
-                <?= icono('transferencia') ?><span id="btnVerificarMpTxt">Verificar transferencia</span>
-            </button>
-            <div class="mp-verif-estado" id="mpVerifEstado" hidden>
-                <span class="mp-verif-punto"></span>
-                <span class="mp-verif-txt" id="mpVerifTxt"></span>
-            </div>
-            <div class="mp-verif-candidatos" id="mpVerifCandidatos" hidden></div>
+        <div id="cobBMaquina" class="cob-maq-fila">
+            <div class="rp-campo"><label class="rp-lbl" for="cobMaq" id="cobLblMaq">Máquina</label><select id="cobMaq"></select></div>
+            <button type="button" class="rp-btn cob-verificar" id="cobEnviarMx"></button>
         </div>
-        <?php endif; ?>
+
+        <div id="cobInfo" class="cob-cuerpo" aria-live="polite"></div>
+        <div class="aviso-err" id="cobErr" role="alert"></div>
     </div>
-
-    <div class="pos-modal-err" id="cobrarErr" hidden></div>
-    <div class="pos-modal-btns cobrar-btns">
-        <button type="button" class="btn verde grande" id="btnCobrarOk">Cobrar <span>F2</span></button>
-        <button type="button" class="btn gris" data-cerrar>Cancelar (Esc)</button>
-    </div>
+    <div class="cob-pie" id="cobPie"></div>
 </section>
 
 <!-- Producto común -->
 <section class="pos-modal pos-modal-comun" id="modalComun" hidden aria-label="Producto común">
     <h2>Producto común</h2>
-    <p class="pos-modal-ayuda">Para lo que no tiene código: pan, verduras, granel…</p>
-    <label for="comunNombre">Descripción</label>
+    <p class="pos-modal-ayuda">Para productos sin código de barras.</p>
+    <label for="comunNombre">Descripción (opcional)</label>
     <input type="text" id="comunNombre" autocomplete="off">
     <label for="comunPrecio">Precio</label>
     <input type="text" id="comunPrecio" inputmode="numeric" autocomplete="off">
@@ -414,6 +372,18 @@ $estadoSalida = estado_pendiente_salida($usuario);
 </section>
 
 <!-- Descartar un ticket en espera (reemplaza el confirm() nativo del navegador) -->
+<!-- Ventas pendientes de sincronización o que requieren revisión -->
+<section class="pos-modal pos-modal-pendientes" id="modalPendientesSync" hidden aria-label="Ventas pendientes">
+    <h2>Ventas pendientes</h2>
+    <p class="pv-intro" id="pvIntro"></p>
+    <div class="pv-lista" id="pvLista"></div>
+    <div class="pos-modal-btns">
+        <button type="button" class="btn gris" data-cerrar>Cerrar (Esc)</button>
+        <a class="btn gris" id="pvAuditoria" href="configuracion_auditoria.php?tab=pendientes" hidden>Revisar en Auditoría</a>
+        <button type="button" class="btn verde" id="pvReintentar">Reintentar ahora</button>
+    </div>
+</section>
+
 <section class="pos-modal" id="modalDescartarTicket" hidden aria-label="Descartar venta en espera">
     <h2>Descartar venta en espera</h2>
     <p class="pos-modal-ayuda" id="descartarQue"></p>
@@ -638,6 +608,15 @@ $estadoSalida = estado_pendiente_salida($usuario);
     </div>
 </section>
 
+<!-- Confirmaciones de Cobrar: una capa propia ENCIMA de esa ventana, que sigue
+     actualizándose detrás (si el pago se resuelve, esta se cierra sola). -->
+<div class="cob-conf-fondo" id="cobConfFondo" hidden></div>
+<div class="cob cob-conf rp-dialogo" id="cobConf" role="alertdialog" aria-modal="true" aria-labelledby="cobConfT" hidden>
+    <div class="cob-seg-ic c-ambar" data-ic="alerta"></div>
+    <h3 id="cobConfT"></h3><p><b id="cobConfDatos"></b></p><p id="cobConfTexto"></p>
+    <div class="cob-dos"><button type="button" class="rp-btn" id="cobConfNo"></button><button type="button" class="rp-btn si" id="cobConfSi"></button></div>
+</div>
+
 <div class="pos-toast" id="toast" hidden></div>
 
 <script>
@@ -652,12 +631,14 @@ var ES_EXPRESS = <?= $esExpress ? 'true' : 'false' ?>;
 var ICONO_BASURERO = <?= json_encode(icono('basurero'), JSON_UNESCAPED_SLASHES) ?>;   // papelera del botón de quitar línea
 var carrito = [];          // líneas de la venta actual
 var sel = -1;              // índice de la línea seleccionada (para Supr)
-var medio = ES_EXPRESS ? 'tarjeta' : 'efectivo';
-var cobrando = false;      // evita cobrar dos veces con doble clic/tecla
 var ticketNum = 1;         // número del ticket en curso (solo visual, como Eleventa)
 var ticketEtiqueta = '';   // nombre del ticket en curso, si vino de "F6 Pendiente" o de retomar uno con nombre
 var cambiandoTicket = false;  // true mientras se aparca el carrito activo y se abre otro (evita doble clic)
 var clientes = null;       // clientes de fiado (se cargan al elegir Fiado o Mixto)
+// Identidad de la venta en curso: nace con el primer producto y se conserva en
+// todos los reintentos de cobrarla, así el servidor nunca la registra dos veces.
+// No es la referencia del cobro en la máquina: cada envío usa la suya.
+var ventaUuidActual = null;
 var espera = <?= json_encode($espera, JSON_UNESCAPED_UNICODE) ?>;
 // Posición fija de la pestaña activa, igual que una pestaña de navegador: no
 // cambia al pasar de activa a pendiente ni al revés. La posición 0 es
@@ -815,142 +796,198 @@ function pintarEstado(texto, tipo) {
 // escanear sea instantáneo y para poder vender aunque se caiga internet.
 // Ver docs/POS_DISENO.md (Etapa 3).
 
-var DB_NOMBRE = 'minimark-pos', DB_VERSION = 2;
+var P = window.MMPendientes;   // cola de ventas + red (assets/pos-pendientes.js)
+var abrirDB = P.abrirDB;
 var catalogo = [];          // productos en memoria (búsqueda instantánea)
 var porCodigo = {};         // índice código -> producto
+var porId = {};             // índice producto_id -> producto
 var catalogoFecha = null;   // cuándo se bajó esta copia
 
-function abrirDB() {
-    return new Promise(function (ok, err) {
-        var r = indexedDB.open(DB_NOMBRE, DB_VERSION);
-        r.onupgradeneeded = function (e) {
-            var db = e.target.result;
-            if (!db.objectStoreNames.contains('productos')) {
-                db.createObjectStore('productos', { keyPath: 'codigo' });
-            }
-            if (!db.objectStoreNames.contains('meta')) {
-                db.createObjectStore('meta', { keyPath: 'k' });
-            }
-            // Cola de ventas hechas sin internet, esperando subir.
-            if (!db.objectStoreNames.contains('cola')) {
-                db.createObjectStore('cola', { keyPath: 'uuid' });
-            }
-        };
-        r.onsuccess = function () { ok(r.result); };
-        r.onerror = function () { err(r.error); };
+/** Abre la base local, ejecuta `fn(transacción)` y la cierra. Se resuelve con lo
+ *  que deje `fn` en el objeto que recibe, cuando todo quedó escrito. */
+function enBase(almacenes, modo, fn) {
+    return abrirDB().then(function (db) {
+        return new Promise(function (ok, err) {
+            var t = db.transaction(almacenes, modo), res = {};
+            t.oncomplete = function () { db.close(); ok(res); };
+            t.onerror = t.onabort = function () { db.close(); err(t.error || new Error('Base local')); };
+            fn(t, res);
+        });
     });
 }
 
 /** Lee un valor suelto del almacén 'meta'. */
 function leerMeta(clave) {
-    return abrirDB().then(function (db) {
-        return new Promise(function (ok) {
-            var p = db.transaction('meta', 'readonly').objectStore('meta').get(clave);
-            p.onsuccess = function () { ok(p.result ? p.result.v : null); };
-            p.onerror = function () { ok(null); };
-        });
-    }).catch(function () { return null; });
+    return enBase('meta', 'readonly', function (t, res) {
+        var p = t.objectStore('meta').get(clave);
+        p.onsuccess = function () { res.v = p.result ? p.result.v : null; };
+    }).then(function (r) { return r.v; }).catch(function () { return null; });
 }
 
 function guardarMeta(clave, valor) {
-    return abrirDB().then(function (db) {
-        return new Promise(function (ok) {
-            var t = db.transaction('meta', 'readwrite');
-            t.objectStore('meta').put({ k: clave, v: valor });
-            t.oncomplete = function () { ok(true); };
-            t.onerror = function () { ok(false); };
-        });
-    }).catch(function () { return false; });
+    return enBase('meta', 'readwrite', function (t) {
+        t.objectStore('meta').put({ k: clave, v: valor });
+    }).then(function () { return true; }).catch(function () { return false; });
 }
 
-/** Guarda el catálogo completo (reemplaza el anterior). */
-function guardarCatalogo(productos) {
-    return abrirDB().then(function (db) {
-        return new Promise(function (ok, err) {
-            var t = db.transaction('productos', 'readwrite');
-            var st = t.objectStore('productos');
-            st.clear();
-            productos.forEach(function (p) { st.put(p); });
-            t.oncomplete = function () { ok(true); };
-            t.onerror = function () { err(t.error); };
-        });
+// ---------- La copia del catálogo en este equipo ----------
+// 'cat_estado' = { firma, fecha, instalacion }: describe EXACTAMENTE los productos
+// guardados, porque los dos se escriben en la misma transacción (o todo o nada).
+// 'cat_promos_<negocio>' = { promos, ts }: ts es la última comprobación válida
+// con el servidor hecha por cualquier pestaña de ese negocio.
+var firmaCatalogo = null;                       // firma de lo que ESTA pestaña tiene en memoria
+var catalogoUltimaComprobacion = null;          // Date de la última comprobación válida
+var catalogoCargado = false;                    // ya se leyó la copia local (haya o no productos)
+var CLAVE_PROMOS = 'cat_promos_<?= (int)$sesion['negocio_id'] ?>';
+var CATALOGO_CADA = 60000;                      // comprobación periódica
+var CATALOGO_VIGENCIA = 900000;                 // 15 min sin verificar = avisar
+var CATALOGO_REINTENTOS = [10000, 30000, 60000];
+
+/** Milisegundos desde la última comprobación válida. */
+function edadCatalogo() {
+    var e = catalogoUltimaComprobacion ? Date.now() - catalogoUltimaComprobacion.getTime() : Infinity;
+    return e < 0 ? Infinity : e;      // atrasaron el reloj del equipo: no se confía en esa hora
+}
+
+/** Reemplaza productos y su descripción de una sola vez. */
+function guardarCatalogo(productos, estado) {
+    return enBase(['productos', 'meta'], 'readwrite', function (t) {
+        var st = t.objectStore('productos');
+        st.clear();
+        productos.forEach(function (p) { st.put(p); });
+        t.objectStore('meta').put({ k: 'cat_estado', v: estado });
     });
 }
 
-/** Lee el catálogo guardado a memoria. */
-function cargarCatalogoLocal() {
-    return abrirDB().then(function (db) {
-        return new Promise(function (ok) {
-            var p = db.transaction('productos', 'readonly').objectStore('productos').getAll();
-            p.onsuccess = function () { ok(p.result || []); };
-            p.onerror = function () { ok([]); };
-        });
-    }).catch(function () { return []; });
+/** Lee productos + descripción, consistentes entre sí. `soloSi(estado)` permite
+ *  no cargar los miles de productos si no hace falta. */
+function leerCatalogoLocal(soloSi) {
+    return enBase(['productos', 'meta'], 'readonly', function (t, res) {
+        var m = t.objectStore('meta'), e = m.get('cat_estado'), pr = m.get(CLAVE_PROMOS);
+        pr.onsuccess = function () { res.promos = pr.result ? pr.result.v : null; };
+        e.onsuccess = function () {
+            res.estado = e.result ? e.result.v : null;
+            if (soloSi && !soloSi(res.estado)) return;
+            var p = t.objectStore('productos').getAll();
+            p.onsuccess = function () { res.productos = p.result || []; };
+        };
+    }).catch(function () { return {}; });
 }
+
+function claveCodigo(c) { return String(c).trim().toLowerCase(); }
 
 function indexarCatalogo(lista) {
     catalogo = lista || [];
     porCodigo = {};
-    catalogo.forEach(function (p) { porCodigo[String(p.codigo)] = p; });
+    porId = {};
+    catalogo.forEach(function (p) {
+        delete p.costo_unitario;      // copias de versiones anteriores lo traían
+        delete p.proveedor;
+        porCodigo[claveCodigo(p.codigo)] = p;
+        porId[p.producto_id] = p;
+    });
 }
 
-/** Detecta si el servidor es de una instalación distinta a la que este
- *  navegador tenía guardada (ver web/CLAUDE.md "Identificador de
- *  instalación"): si es así, el catálogo local ya no sirve de verdad (es de
- *  otra base de datos), así que se vacía y se borra la firma guardada --
- *  la próxima comprobación baja el catálogo completo de cero. Nunca mezcla
- *  catálogos de dos instalaciones distintas. */
-function compararInstalacion(idServidor) {
-    if (!idServidor) return Promise.resolve(false);
-    return leerMeta('instalacion_id').then(function (idGuardado) {
-        if (!idGuardado) return guardarMeta('instalacion_id', idServidor).then(function () { return false; });
-        if (idGuardado === idServidor) return false;
-        return guardarCatalogo([])
-            .then(function () { return guardarMeta('firma', null); })
-            .then(function () { return guardarMeta('instalacion_id', idServidor); })
-            .then(function () { indexarCatalogo([]); return true; });
-    }).catch(function () { return false; });
+/** Lo que respondió el buscador del servidor es más nuevo que la copia local:
+ *  se incorpora al toque, así escanear y F10 muestran siempre lo mismo. */
+function incorporarProductos(lista) {
+    var cambio = false;
+    lista.forEach(function (p) {
+        var v = porId[p.producto_id];
+        if (v && v.precio_unitario === p.precio_unitario && v.nombre === p.nombre
+            && String(v.codigo) === String(p.codigo) && v.departamento === p.departamento) return;
+        cambio = true;
+        if (v) {
+            delete porCodigo[claveCodigo(v.codigo)];
+            catalogo[catalogo.indexOf(v)] = p;
+        } else {
+            catalogo.push(p);
+        }
+        porId[p.producto_id] = p;
+        porCodigo[claveCodigo(p.codigo)] = p;
+    });
+    if (cambio) { alCambiarCatalogo(); sincronizarCatalogo(true); }
+}
+
+/** Los precios o promociones cambiaron: el ticket NO se toca, solo se vuelve a
+ *  pintar para mostrar el aviso en las líneas afectadas (ver avisoDeLinea()). */
+function alCambiarCatalogo() {
+    if (!carrito.length) return;
+    var antes = carrito.filter(function (l) { return l._aviso; }).length;
+    pintarCarrito();
+    var ahora = carrito.filter(function (l) { return l._aviso; }).length;
+    if (ahora > antes) pintarEstado('Cambió un producto de este ticket. Se mantiene su precio.', 'warn');
+}
+
+function aplicarPromos(nuevas) {
+    if (!nuevas || JSON.stringify(nuevas) === JSON.stringify(promos)) return false;
+    promos = nuevas;
+    return true;
+}
+
+/** Toma de la base local lo que haya dejado otra pestaña, si es más nuevo. */
+function tomarDeOtraPestana() {
+    return leerCatalogoLocal(function (e) {
+        return e && e.firma !== firmaCatalogo && (!catalogoFecha || new Date(e.fecha) > catalogoFecha);
+    }).then(function (r) {
+        var cambio = false;
+        if (r.productos && r.productos.length) {
+            indexarCatalogo(r.productos);
+            firmaCatalogo = r.estado.firma;
+            catalogoFecha = new Date(r.estado.fecha);
+            cambio = true;
+        }
+        // Las promociones y la hora valen solo si describen el catálogo que
+        // esta pestaña tiene en memoria.
+        if (r.promos && r.estado && r.estado.firma === firmaCatalogo
+            && (!catalogoUltimaComprobacion || r.promos.ts > catalogoUltimaComprobacion.getTime())) {
+            cambio = aplicarPromos(r.promos.promos) || cambio;
+            catalogoUltimaComprobacion = new Date(r.promos.ts);
+        }
+        if (cambio) alCambiarCatalogo();
+        return cambio;
+    });
+}
+
+/** ¿La descarga llegó entera y tiene sentido? */
+function descargaValida(j, aceptarVacia) {
+    if (!Array.isArray(j.productos) || !j.firma) return false;
+    if (typeof j.total === 'number' && j.total !== j.productos.length) return false;
+    if (!j.productos.length) return aceptarVacia || !catalogo.length;
+    return j.productos.every(function (p) {
+        return p && p.codigo !== undefined && p.codigo !== null && p.nombre && typeof p.precio_unitario === 'number';
+    });
 }
 
 var consultandoCatalogo = false;   // candado: nunca dos consultas en vuelo
-var catalogoUltimaComprobacion = null;  // Date de la última consulta exitosa (hubo o no cambios)
-var catalogoUltimoError = false;        // la última consulta intentada falló de verdad (no por estar offline)
+var catalogoFallos = 0;            // comprobaciones fallidas seguidas
+var relojCatalogo = null;          // reintento programado
+var canalCatalogo = 'BroadcastChannel' in window ? new BroadcastChannel('minimark-catalogo') : null;
+if (canalCatalogo) canalCatalogo.onmessage = function () { tomarDeOtraPestana().then(pintarEstadoCatalogo); };
 
 /**
- * Comprueba si el catálogo cambió y lo baja solo si corresponde. Manda la
- * firma que ya tenemos: si el servidor responde "sin cambios", no viaja ni
- * un producto. Nunca interrumpe la venta: corre en segundo plano y, si
- * falla, el POS sigue con la última copia local válida.
+ * Comprueba si el catálogo cambió y lo baja solo si corresponde: manda la firma
+ * de lo que tiene en memoria y, si no cambió nada, no viaja ningún producto.
+ * Corre en segundo plano y nunca interrumpe la venta: si falla, se sigue con la
+ * última copia válida. Entre varias pestañas consulta una sola; las demás toman
+ * el resultado. `forzar`: comprobar aunque se haya hecho recién.
  */
-function sincronizarCatalogo() {
-    if (consultandoCatalogo) return Promise.resolve(false);
-    if (!navigator.onLine) { pintarEstadoCatalogo(); return Promise.resolve(false); }
+function sincronizarCatalogo(forzar) {
+    if (consultandoCatalogo || !servidorDisponible()) return Promise.resolve(false);
     consultandoCatalogo = true;
-    pintarEstadoCatalogo();
-    return leerMeta('firma').then(function (firma) {
-        return api('catalogo' + (firma ? '&firma=' + encodeURIComponent(firma) : ''), null, 'GET');
-    }).then(function (j) {
-        return compararInstalacion(j.instalacion_id).then(function (renovado) {
-            catalogoUltimoError = false;
-            catalogoUltimaComprobacion = new Date();
-            return guardarMeta('ultima_comprobacion', catalogoUltimaComprobacion.toISOString()).then(function () {
-                if (renovado) {
-                    pintarEstado('Se detectó una instalación distinta: se renovó el catálogo.', 'warn');
-                }
-                if (j.sin_cambios) return false;
-                return guardarCatalogo(j.productos)
-                    .then(function () { return guardarMeta('firma', j.firma); })
-                    .then(function () { return guardarMeta('fecha', new Date().toISOString()); })
-                    .then(function () {
-                        indexarCatalogo(j.productos);
-                        if (j.promos) promos = j.promos;
-                        catalogoFecha = new Date();
-                        return true;
-                    });
-            });
-        });
+    clearTimeout(relojCatalogo); relojCatalogo = null;
+    var hace = edadCatalogo();
+    // Si otra pestaña lleva mucho rato con el turno (quedó congelada), no se espera más.
+    var trabajo = hace > 180000
+        ? comprobarCatalogo(forzar)
+        : P.conCandado('minimark-catalogo', function () { return comprobarCatalogo(forzar); }, true);
+    return trabajo.then(function (cambio) {
+        if (cambio !== null) catalogoFallos = 0;   // null = lo está haciendo otra pestaña
+        return !!cambio;
     }).catch(function () {
-        catalogoUltimoError = true;    // hubo conexión pero el servidor falló (o respuesta inválida)
+        relojCatalogo = setTimeout(function () { relojCatalogo = null; sincronizarCatalogo(true); },
+            CATALOGO_REINTENTOS[Math.min(catalogoFallos, CATALOGO_REINTENTOS.length - 1)]);
+        catalogoFallos++;
         return false;
     }).then(function (cambio) {
         consultandoCatalogo = false;
@@ -959,63 +996,101 @@ function sincronizarCatalogo() {
     });
 }
 
+function comprobarCatalogo(forzar) {
+    return tomarDeOtraPestana().then(function (cambio) {
+        // Otra pestaña acaba de comprobar: su resultado vale también acá.
+        if (!forzar && edadCatalogo() < CATALOGO_CADA) return cambio;
+        return api('catalogo' + (firmaCatalogo ? '&firma=' + encodeURIComponent(firmaCatalogo) : ''), null, 'GET')
+            .then(function (j) {
+                return leerMeta('instalacion_id').then(function (guardada) {
+                    // Servidor de otra instalación (otra base de datos): esta copia
+                    // no sirve y se reemplaza entera, nunca se mezclan. Ver
+                    // web/CLAUDE.md "Identificador de instalación".
+                    var renovado = !!(guardada && j.instalacion_id && guardada !== j.instalacion_id);
+                    if (!j.sin_cambios && !descargaValida(j, renovado)) {
+                        throw P.crearError('servidor', 'La lista de productos llegó incompleta.', 200, j);
+                    }
+                    if (j.instalacion_id && guardada !== j.instalacion_id) guardarMeta('instalacion_id', j.instalacion_id);
+                    if (renovado) pintarEstado('Se detectó una instalación distinta: se renovó el catálogo.', 'warn');
+                    return aplicarCatalogo(j);
+                });
+            });
+    });
+}
+
+function aplicarCatalogo(j) {
+    var ahora = new Date(), cambio = false, guardado = Promise.resolve();
+    if (!j.sin_cambios) {
+        indexarCatalogo(j.productos);
+        firmaCatalogo = j.firma;
+        catalogoFecha = ahora;
+        cambio = true;
+        // Si no se puede guardar, igual se vende con lo que está en memoria y la
+        // copia anterior del equipo queda intacta.
+        guardado = guardarCatalogo(j.productos, { firma: j.firma, fecha: ahora.toISOString(), instalacion: j.instalacion_id })
+            .catch(function () {});
+    }
+    cambio = aplicarPromos(j.promos) || cambio;
+    catalogoUltimaComprobacion = ahora;
+    if (typeof j.en_revision === 'number') { enRevision = j.en_revision; pintarPendientes(); }
+    if (cambio) alCambiarCatalogo();
+    return guardado.then(function () {
+        return guardarMeta(CLAVE_PROMOS, { promos: promos, ts: ahora.getTime() });
+    }).then(function () {
+        if (canalCatalogo) canalCatalogo.postMessage('listo');
+        return cambio;
+    });
+}
+
 /** Busca en la copia local: por código exacto, o por nombre/código parcial. */
 function buscarLocal(q) {
     q = String(q || '').trim();
     if (!q) return [];
-    if (porCodigo[q]) return [porCodigo[q]];
     var t = q.toLowerCase(), out = [];
+    if (porCodigo[t]) return [porCodigo[t]];
     for (var i = 0; i < catalogo.length && out.length < 20; i++) {
         var p = catalogo[i];
-        if (String(p.codigo).indexOf(q) === 0 || p.nombre.toLowerCase().indexOf(t) >= 0) {
+        if (claveCodigo(p.codigo).indexOf(t) === 0 || p.nombre.toLowerCase().indexOf(t) >= 0) {
             out.push(p);
         }
     }
     return out;
 }
 
-/** "hace N min/horas/días", o la fecha si ya pasó más de una semana. */
-function formatoRelativo(fecha) {
-    var seg = Math.floor((Date.now() - fecha.getTime()) / 1000);
-    if (seg < 60) return 'recién';
-    var min = Math.floor(seg / 60);
-    if (min < 60) return 'hace ' + min + (min === 1 ? ' minuto' : ' minutos');
-    var horas = Math.floor(min / 60);
-    if (horas < 24) return 'hace ' + horas + (horas === 1 ? ' hora' : ' horas');
-    var dias = Math.floor(horas / 24);
-    if (dias < 7) return 'hace ' + dias + (dias === 1 ? ' día' : ' días');
-    return fecha.toLocaleDateString('es-CL', { day: 'numeric', month: 'long' });
+/** "14:30", o "ayer 14:30" / "27/12 14:30" si no es de hoy. */
+function horaCorta(fecha) {
+    function dos(n) { return (n < 10 ? '0' : '') + n; }
+    var hoy = new Date(), h = dos(fecha.getHours()) + ':' + dos(fecha.getMinutes());
+    if (fecha.toDateString() === hoy.toDateString()) return h;
+    if (fecha.toDateString() === new Date(hoy.getTime() - 86400000).toDateString()) return 'ayer ' + h;
+    return dos(fecha.getDate()) + '/' + dos(fecha.getMonth() + 1) + ' ' + h;
 }
 
-function tituloCatalogo() {
-    return 'Última comprobación: ' + (catalogoUltimaComprobacion ? formatoRelativo(catalogoUltimaComprobacion) : 'nunca')
-        + ' · Última descarga: ' + (catalogoFecha ? formatoRelativo(catalogoFecha) : 'nunca');
-}
-
-/** Indicador permanente (barra de estado inferior) de si el catálogo está al
- *  día -- antes era una franja arriba, que ahora ocupa la cola de avisos (ver
- *  más abajo). Representa la última COMPROBACIÓN real con el servidor, no
- *  solo la conexión ni la antigüedad de la descarga (esas fechas quedan en
- *  el tooltip). Precedencia: verificando > error > sin verificar/offline >
- *  actualizado. */
+/** Indicador del catálogo: OCULTO mientras todo funcione (actualizado,
+ *  comprobando o con un tropiezo momentáneo). Solo aparece si no hay lista de
+ *  productos, o si pasaron más de 15 minutos sin poder verificarla estando
+ *  conectados. Sin conexión lo cuenta el indicador de conexión, no este. */
 function pintarEstadoCatalogo() {
-    var el = $('avisoCatalogo'), clase, texto;
-    var pasaronMasDe10Min = !catalogoUltimaComprobacion
-        || (Date.now() - catalogoUltimaComprobacion.getTime()) > 600000;
-    if (consultandoCatalogo) {
-        clase = 'pec-sync'; texto = 'Actualizando catálogo...';
-    } else if (catalogoUltimoError) {
-        clase = 'pec-error'; texto = 'Error al actualizar catálogo';
-    } else if (!navigator.onLine || pasaronMasDe10Min) {
-        clase = 'pec-stale'; texto = 'Catálogo sin verificar';
-    } else {
-        clase = 'pec-ok'; texto = 'Catálogo actualizado';
+    var el = $('avisoCatalogo'), clase = '', texto = '';
+    var edad = edadCatalogo();
+    if (catalogoCargado && !catalogo.length && (catalogoFallos > 0 || !servidorDisponible())) {
+        clase = 'pae-rojo'; texto = 'Sin lista de productos';
+    } else if (catalogoCargado && servidorDisponible() && edad > CATALOGO_VIGENCIA && catalogoFallos > 0) {
+        clase = 'pae-amarillo'; texto = 'Precios sin verificar';
     }
-    el.className = 'pos-estado-catalogo ' + clase;
-    $('avisoCatalogoTxt').textContent = texto;
-    el.title = tituloCatalogo();
-    el.hidden = false;
+    el.hidden = !texto;
+    if (texto) {
+        el.className = 'pos-aviso-est ' + clase;
+        el.innerHTML = '<span class="pae-punto"></span><span>' + texto + '</span><span class="pae-accion">Reintentar</span>';
+        el.title = catalogoUltimaComprobacion ? 'Última comprobación: ' + horaCorta(catalogoUltimaComprobacion) : 'Todavía no se ha podido descargar.';
+    }
+    pintarEstadoSync();
 }
+$('avisoCatalogo').addEventListener('click', function () {
+    var b = $('avisoCatalogo');
+    b.querySelector('.pae-accion').textContent = 'Comprobando...';
+    comprobarServidor().then(function () { return sincronizarCatalogo(true); }).then(pintarEstadoCatalogo);
+});
 
 // ================= Avisos (Recordatorios y avisos, Etapa 2) =================
 // Franja superior (#avisoFranja): cola de avisos vigentes para este negocio,
@@ -1034,6 +1109,23 @@ var SESION_ID = <?= (int)$sesion['id'] ?>;
 // negocio no la activó, MP_ACTIVO queda en false y el bloque #bloqueTransferenciaMp
 // ni siquiera existe en el HTML (ver arriba) -- todo lo que sigue queda inerte.
 var MP_ACTIVO = <?= $mpActivo ? 'true' : 'false' ?>;
+// Cobro con tarjeta por Mercado Pago Point (ver web/CLAUDE.md, "Mercado Pago
+// Point"): si no está activo o no hay máquinas habilitadas, POINT_ACTIVO
+// queda en false y Tarjeta sigue siendo cobro manual, sin nada de la máquina.
+var HAY_CLIENTES_FIADO = <?= $hayClientesFiado ? 'true' : 'false' ?>;
+var POINT_ACTIVO = <?= $pointActivo ? 'true' : 'false' ?>;
+var POINT_TERMINALES = <?= json_encode($pointTerminales, JSON_UNESCAPED_UNICODE) ?>;
+var POINT_PREDETERMINADA = <?= $pointPredeterminada !== null ? json_encode($pointPredeterminada) : 'null' ?>;
+// Etapa 2 (efectivo + IVA seleccionable, ver web/CLAUDE.md "Mercado Pago
+// Point"): interruptores independientes de POINT_ACTIVO (tarjeta) -- un
+// negocio puede tener uno sin el otro. Comparten POINT_TERMINALES/
+// POINT_PREDETERMINADA de arriba (las mismas máquinas).
+var POINT_CASH_ACTIVO = <?= $pointCashActivo ? 'true' : 'false' ?>;
+var IVA_SELECCIONABLE = <?= $pointIvaSeleccionable ? 'true' : 'false' ?>;
+// Nombre de la caja (ver pantalla de seguimiento del cobro Point): mismo
+// texto que ya muestra la cabecera del POS -- "Caja" como respaldo si no hay
+// un nombre guardado para esta sesión.
+var CAJA_NOMBRE = <?= json_encode($sesion['caja'] ?: 'Caja') ?>;
 // Identificador fijo de ESTA instalación (ver web/CLAUDE.md "Identificador de
 // instalación" / App\Models\Configuracion::instalacionId()): viaja en cada
 // venta para que el servidor nunca confunda una venta offline con la de otra
@@ -1110,7 +1202,7 @@ function cerrarAvisoActual(manual) {
  *  tiene en cola para que el servidor le avise cuáles retirar (porque un
  *  admin los desactivó o eliminó) antes de agregar los nuevos vigentes. */
 function consultarAvisos() {
-    if (consultandoAvisos || !navigator.onLine) return;
+    if (consultandoAvisos || !servidorDisponible()) return;
     consultandoAvisos = true;
     var ids = colaAvisos.map(function (a) { return a.id; }).join(',');
     api('avisos' + (ids ? '&en_cola=' + ids : ''), null, 'GET').then(function (j) {
@@ -1144,27 +1236,97 @@ setInterval(consultarAvisos, 30000);
 
 var restaurando = false;    // evita guardar mientras se está restaurando
 
+// Dónde guarda su carrito ESTA pestaña. La primera usa 'carrito'; si se abre
+// otra pestaña del POS a la vez, usa 'carrito2' y parte vacía. Antes las dos
+// recuperaban el mismo ticket con la misma identidad: al cobrarlo en ambas, la
+// segunda venta se confundía con un reintento de la primera y se perdía.
+// null = todavía no se sabe (o es una tercera pestaña): no se guarda.
+var claveCarrito = null;
+
+/** Toma un lugar y lo conserva mientras la pestaña siga abierta. */
+function tomarLugar(nombre) {
+    return new Promise(function (ok) {
+        navigator.locks.request(nombre, { ifAvailable: true }, function (candado) {
+            ok(!!candado);
+            return candado ? new Promise(function () {}) : null;   // no se suelta nunca
+        }).catch(function () { ok(false); });
+    });
+}
+function elegirClaveCarrito() {
+    if (!navigator.locks) return Promise.resolve('carrito');
+    return tomarLugar('minimark-pos-1').then(function (si) {
+        if (si) return true;
+        // Al recargar, la página anterior puede tardar un instante en soltarlo.
+        return new Promise(function (ok) { setTimeout(ok, 400); })
+            .then(function () { return tomarLugar('minimark-pos-1'); });
+    }).then(function (si) {
+        if (si) return 'carrito';
+        return tomarLugar('minimark-pos-2').then(function (dos) { return dos ? 'carrito2' : null; });
+    });
+}
+
 function guardarCarrito() {
-    if (restaurando) return;
-    guardarMeta('carrito', { items: carrito, ticket: ticketNum, orden: ticketOrden, blanco: blanco, ts: Date.now() });
+    if (restaurando || !claveCarrito) return;
+    // "uuid": la MISMA identidad de venta que ya usa Mercado Pago Point (ver
+    // ventaUuidActual más abajo) -- sin esto, recargar la página mientras hay
+    // un cobro con tarjeta pendiente en la máquina generaba una uuid nueva al
+    // reabrir Cobrar, perdiendo el vínculo con ese cobro (quedaba "huérfano",
+    // ver web/CLAUDE.md "Mercado Pago Point" -- recuperación de cobros
+    // huérfanos, 2026-12-28).
+    guardarMeta(claveCarrito, { items: carrito, ticket: ticketNum, orden: ticketOrden, blanco: blanco, uuid: ventaUuidActual, ts: Date.now() });
+}
+
+/** Deja una línea recuperada (de este PC o de un ticket en espera) como las de
+ *  ahora: sin costo, y con la promoción que tenía cuando se agregó. */
+function normalizarLinea(l) {
+    delete l.costo_unitario;
+    delete l.total_linea;
+    if (l.promos === undefined) l.promos = candidatasPromo(l);
+    return l;
 }
 
 function restaurarCarrito() {
-    return leerMeta('carrito').then(function (g) {
-        if (!g || !g.items || !g.items.length) return false;
-        restaurando = true;
-        carrito = g.items;
-        ticketNum = g.ticket || 1;
-        // Si el respaldo es de antes de este cambio, no trae "orden"/"blanco":
-        // se dejan los que ya se calcularon por defecto al cargar la página.
-        if (g.orden != null) ticketOrden = g.orden;
-        if (g.blanco !== undefined) blanco = g.blanco;
-        sel = carrito.length - 1;
-        restaurando = false;
-        pintarCarrito();
-        toast('Se recuperó la venta que había quedado a medias.');
-        return true;
-    }).catch(function () { return false; });
+    return elegirClaveCarrito().then(function (clave) {
+        claveCarrito = clave;
+        if (clave !== 'carrito') {
+            if (carrito.length) guardarCarrito();
+            return null;
+        }
+        return leerMeta('carrito').then(function (g) {
+            if (g && g.items && g.items.length) return g;
+            // Quedó algo de una segunda pestaña que ya se cerró: se rescata.
+            return navigator.locks ? navigator.locks.query().then(function (q) {
+                if ((q.held || []).some(function (l) { return l.name === 'minimark-pos-2'; })) return null;
+                return leerMeta('carrito2').then(function (g2) {
+                    return guardarMeta('carrito2', null).then(function () { return g2; });
+                });
+            }) : null;
+        });
+    }).then(function (g) {
+        if (!g || !g.items || !g.items.length) { if (carrito.length) guardarCarrito(); return false; }
+        // ¿Ese ticket ya se cobró sin conexión y está en la cola? (el navegador
+        // se cerró justo después de cobrar): no se vuelve a ofrecer.
+        return P.leer().catch(function () { return []; }).then(function (cola) {
+            if (g.uuid && cola.some(function (v) { return v.uuid === g.uuid; })) {
+                guardarCarrito();
+                return false;
+            }
+            if (carrito.length) { guardarCarrito(); return false; }   // ya empezó a vender: no se le pisa el ticket
+            restaurando = true;
+            carrito = g.items.map(normalizarLinea);
+            ticketNum = g.ticket || 1;
+            // Si el respaldo es de antes de este cambio, no trae "orden"/"blanco":
+            // se dejan los que ya se calcularon por defecto al cargar la página.
+            if (g.orden != null) ticketOrden = g.orden;
+            if (g.blanco !== undefined) blanco = g.blanco;
+            ventaUuidActual = g.uuid || null;
+            sel = carrito.length - 1;
+            restaurando = false;
+            pintarCarrito();
+            toast('Se recuperó la venta que había quedado a medias.');
+            return true;
+        });
+    }).catch(function () { restaurando = false; if (!claveCarrito) claveCarrito = 'carrito'; return false; });
 }
 
 // ================= Ventas sin internet =================
@@ -1172,140 +1334,141 @@ function restaurarCarrito() {
 // cuando vuelve internet. Cada una lleva su uuid: el servidor la registra una
 // sola vez aunque se reenvíe (misma idempotencia que las facturas).
 
-var pendientes = 0;
+//
+// La cola y sus reglas viven en assets/pos-pendientes.js (la comparte Caja): una
+// venta sale de ahí solo cuando el servidor confirma que quedó registrada o
+// resguardada, y una con problemas nunca detiene a las demás.
+
+var pendientes = 0;          // ventas en este equipo que solo esperan subir
+var pendientesRevisar = 0;   // ventas en este equipo que el servidor no pudo recibir
+var enRevision = 0;          // ventas propias resguardadas en el servidor
 var sincronizando = false;
+var corteCola = '';          // por qué se detuvo la última subida (sesión vencida, caja cerrada)
 
-function guardarEnCola(venta) {
-    return abrirDB().then(function (db) {
-        return new Promise(function (ok, err) {
-            var t = db.transaction('cola', 'readwrite');
-            t.objectStore('cola').put(venta);
-            t.oncomplete = function () { ok(true); };
-            t.onerror = function () { err(t.error); };
-        });
-    });
-}
-
-function leerCola() {
-    return abrirDB().then(function (db) {
-        return new Promise(function (ok) {
-            var p = db.transaction('cola', 'readonly').objectStore('cola').getAll();
-            p.onsuccess = function () { ok(p.result || []); };
-            p.onerror = function () { ok([]); };
-        });
-    }).catch(function () { return []; });
-}
-
-function borrarDeCola(uuid) {
-    return abrirDB().then(function (db) {
-        return new Promise(function (ok) {
-            var t = db.transaction('cola', 'readwrite');
-            t.objectStore('cola').delete(uuid);
-            t.oncomplete = function () { ok(true); };
-            t.onerror = function () { ok(false); };
-        });
-    }).catch(function () { return false; });
-}
-
+/** Indicador de ventas pendientes: independiente de la conexión y del catálogo,
+ *  visible solo cuando existe alguna. Rojo manda sobre amarillo. */
 function pintarPendientes() {
-    var b = $('posPendientes');
-    b.hidden = pendientes === 0;
-    b.textContent = pendientes === 1
-        ? '1 venta por subir'
-        : pendientes + ' ventas por subir';
-    pintarEstadoSync();
+    var b = $('posPendientes'), rev = pendientesRevisar + enRevision, texto = '';
+    if (rev) texto = rev + (rev === 1 ? ' venta requiere revisión' : ' ventas requieren revisión');
+    else if (pendientes) texto = pendientes + (pendientes === 1 ? ' venta pendiente' : ' ventas pendientes')
+        + '<span class="pae-largo"> de sincronización</span>';
+    b.hidden = !texto;
+    if (texto) {
+        b.className = 'pos-aviso-est ' + (rev ? 'pae-rojo' : 'pae-amarillo');
+        b.innerHTML = '<span class="pae-punto"></span><span>' + texto + '</span>';
+        b.title = 'Ver detalle';
+    }
+    if (modalActivo === 'modalPendientesSync') pintarDetallePendientes();
 }
 
 function contarPendientes() {
-    return leerCola().then(function (c) {
-        pendientes = c.length;
+    return P.leer().then(function (c) {
+        var r = P.resumen(c);
+        pendientes = r.pendientes;
+        pendientesRevisar = r.revisar;
         pintarPendientes();
-        return pendientes;
-    });
+        return r.total;
+    }).catch(function () { return pendientes + pendientesRevisar; });   // no se pudo leer: se conserva lo último sabido
 }
 
-// Cerrar la caja o salir con ventas sin subir daría un corte incompleto: se
-// avisa ANTES de salir de la pantalla de venta -- registrado primero (antes
-// que el resto de los listeners de estos mismos botones: aparcar el carrito,
-// guardar Reposición, cerrar el escáner) y con stopImmediatePropagation()
-// para que de verdad corte la navegación, no solo avisar mientras otro
-// listener igual la deja pasar. (Arreglado 2026-12-20: esto antes apuntaba a
-// la clase "pos-btn-top", que ya no existe en ningún enlace real -- los
-// botones son #btnIrCaja/#btnSalir -- así que nunca se disparaba. Ver
-// web/CLAUDE.md "Ventas pendientes de sincronización".)
+// Con ventas sin subir se puede ir igual a Caja: esa pantalla intenta subirlas
+// y avisa antes de cerrar (ver caja/index.php). Lo que no se puede es salir del
+// POS sin conexión, porque la otra página no abriría. Registrado primero (antes
+// que los demás listeners de estos botones) y con stopImmediatePropagation()
+// para que de verdad corte la navegación.
 ['btnIrCaja', 'btnSalir'].forEach(function (id) {
     var a = $(id);
     if (!a) return;
     a.addEventListener('click', function (e) {
-        if (pendientes > 0) {
-            e.preventDefault();
-            e.stopImmediatePropagation();
-            toast('Tienes ' + pendientes + ' venta(s) sin subir. Espera a que haya internet ' +
-                  'antes de cerrar la caja, o el corte quedará incompleto.', true);
-        }
+        if (servidorDisponible()) return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        toast('Sin conexión: por ahora solo se puede vender. Lo demás se abre al volver la conexión.', true);
     });
 });
 
-/**
- * Vacía la cola. Cada venta se manda con su uuid; si el servidor responde que
- * ya la tenía ("duplicada"), igual se saca de la cola: ya está registrada.
- * Si falla por falta de internet, se deja para el próximo intento.
- */
-function sincronizarCola() {
-    if (sincronizando || !navigator.onLine) return Promise.resolve(0);
+/** Sube las ventas guardadas. `forzar`: sin esperar el plazo de las que ya fallaron. */
+function sincronizarCola(forzar) {
+    if (sincronizando || !servidorDisponible()) return Promise.resolve(0);
     sincronizando = true;
-    pintarEstadoSync();
-    var subidas = 0;
-    var paraRevision = 0;
-    return leerCola().then(function (cola) {
-        // De a una y en orden, para que los folios salgan en el orden real.
-        return cola.reduce(function (cadena, v) {
-            return cadena.then(function () {
-                return api('cobrar', v.payload).then(function (j) {
-                    // El servidor guardó la venta pero no pudo confirmar que
-                    // de verdad era de esta sesión/caja/instalación (ver
-                    // web/CLAUDE.md "Atribución de ventas offline") -- no se
-                    // perdió nada (un administrador la revisa), pero NO es
-                    // una venta subida normal: se avisa aparte, distinto del
-                    // toast de éxito de abajo.
-                    if (j && j.revision) paraRevision++;
-                    else subidas++;
-                    return borrarDeCola(v.uuid);
-                }).catch(function (e) {
-                    // Un error de datos (no de red) no se puede reintentar
-                    // eternamente: se saca de la cola y se avisa.
-                    if (navigator.onLine && /pago|total|producto|medio|cliente/i.test(e.message)) {
-                        toast('Una venta guardada no se pudo subir: ' + e.message, true);
-                        return borrarDeCola(v.uuid);
-                    }
-                    throw e;   // corta la cadena: se reintenta después
-                });
+    corteCola = '';
+    return P.sincronizar(function (payload) { return api('cobrar', payload); }, { forzar: forzar === true })
+        .catch(function () { return { subidas: 0, revision: 0 }; })
+        .then(function (r) {
+            sincronizando = false;
+            if (r.corte === 'sesion' || r.corte === 'caja') corteCola = r.mensaje;
+            return contarPendientes().then(function () {
+                if (r.subidas > 0) {
+                    pintarEstado(r.subidas === 1 ? 'Se sincronizó 1 venta pendiente.'
+                                                 : 'Se sincronizaron ' + r.subidas + ' ventas pendientes.', 'ok');
+                }
+                if (r.revision > 0) contarRevision();
+                return r.subidas;
             });
-        }, Promise.resolve());
-    }).catch(function () { /* se reintenta al próximo evento */ })
-      .then(function () {
-        sincronizando = false;
-        return contarPendientes().then(function () {
-            if (subidas > 0) {
-                toast(subidas === 1 ? 'Se subió 1 venta pendiente.'
-                                    : 'Se subieron ' + subidas + ' ventas pendientes.');
-                cargarVentas();
-            }
-            if (paraRevision > 0) {
-                toast((paraRevision === 1
-                    ? 'Una venta pendiente no se pudo atribuir automáticamente'
-                    : paraRevision + ' ventas pendientes no se pudieron atribuir automáticamente')
-                    + ' y quedaron guardadas para revisión administrativa.', true);
-            }
-            return subidas;
         });
-    });
 }
 
-$('posPendientes').addEventListener('click', function () {
-    if (!navigator.onLine) { toast('Sin internet todavía. Se subirán solas al volver.', true); return; }
-    toast('Subiendo las ventas pendientes...');
-    sincronizarCola();
+// ---------- Detalle de las ventas pendientes ----------
+var revisionServidor = [];   // las resguardadas en el servidor que esta persona puede ver
+
+function filaPendiente(cuando, productos, total, estado, rojo) {
+    var d = document.createElement('div');
+    d.className = 'pv-fila';
+    d.innerHTML = '<span class="pv-cuando"></span><span class="pv-total"></span><span class="pv-estado"></span>';
+    d.children[0].textContent = cuando + ' · ' + productos + (productos === 1 ? ' producto' : ' productos');
+    d.children[1].textContent = clp(total);
+    d.children[2].textContent = estado;
+    if (rojo) d.children[2].className += ' rojo';
+    return d;
+}
+
+function pintarDetallePendientes() {
+    return P.leer().then(function (cola) {
+        var cont = $('pvLista'), n = cola.length + revisionServidor.length;
+        cont.innerHTML = '';
+        $('pvIntro').textContent = !n ? 'No quedan ventas pendientes: todas están registradas.'
+            : corteCola ? corteCola + ' Recarga la pantalla o vuelve a entrar para que se suban.'
+            : 'Están guardadas y no se pierden. No hace falta volver a cobrarlas.';
+        cola.forEach(function (v) {
+            var rev = P.requiereRevision(v);
+            cont.appendChild(filaPendiente(horaCorta(new Date(v.creado)), ((v.payload || {}).items || []).length, P.totalDe(v),
+                v.error ? (rev ? 'Requiere revisión: ' : 'Se volverá a intentar: ') + v.error
+                        : servidorDisponible() ? 'Se está subiendo sola.' : 'Se subirá sola al volver la conexión.', rev));
+        });
+        revisionServidor.forEach(function (v) {
+            cont.appendChild(filaPendiente(v.cuando, v.productos, v.total,
+                'La revisará un administrador: ' + v.motivo, true));
+        });
+        $('pvReintentar').hidden = !cola.length;
+    }).catch(function () { $('pvIntro').textContent = 'No se pudo leer la lista guardada en este equipo.'; });
+}
+
+/** Pregunta al servidor cuáles están en revisión (nunca se suma a mano: la
+ *  comprobación periódica puede haberlas contado ya). */
+function contarRevision() {
+    if (!servidorDisponible()) return Promise.resolve();
+    return api('ventas_revision', null, 'GET').then(function (j) {
+        revisionServidor = j.ventas || [];
+        enRevision = revisionServidor.length;
+        $('pvAuditoria').hidden = !(j.es_admin && revisionServidor.length);
+        pintarPendientes();
+    }).catch(function () { /* se muestra lo de este equipo */ });
+}
+
+function abrirPendientes() {
+    revisionServidor = [];
+    pintarDetallePendientes();
+    abrirModal('modalPendientesSync');
+    contarRevision();
+}
+$('posPendientes').addEventListener('click', abrirPendientes);
+$('pvReintentar').addEventListener('click', function () {
+    var b = $('pvReintentar');
+    b.disabled = true; b.textContent = 'Subiendo...';
+    comprobarServidor().then(function () { return sincronizarCola(true); }).then(function () {
+        b.disabled = false; b.textContent = 'Reintentar ahora';
+        if (modalActivo === 'modalPendientesSync') abrirPendientes();
+    });
 });
 
 // ---------- Promociones (espejo del calculo del servidor) ----------
@@ -1326,16 +1489,30 @@ function precioConPromo(p, cant, precio) {
     return cant * precio;
 }
 
+/** Fecha de hoy "AAAA-MM-DD" según el reloj del servidor (ver desfaseReloj). */
+function hoyISO() {
+    var d = new Date(Date.now() + desfaseReloj);
+    function dos(n) { return (n < 10 ? '0' : '') + n; }
+    return d.getFullYear() + '-' + dos(d.getMonth() + 1) + '-' + dos(d.getDate());
+}
+
+/** Promociones que le corresponden HOY a un producto. Las de producto mandan
+ *  sobre las de departamento. El servidor manda también las que empiezan pronto
+ *  y sus fechas, así comienzan y vencen a tiempo aunque no haya internet. */
+function candidatasPromo(p) {
+    var hoy = hoyISO();
+    function vigente(x) { return (!x.desde || x.desde <= hoy) && (!x.hasta || x.hasta >= hoy); }
+    var de = ((p.producto_id && promos.producto && promos.producto[p.producto_id]) || []).filter(vigente);
+    if (!de.length) de = ((p.departamento && promos.departamento && promos.departamento[p.departamento]) || []).filter(vigente);
+    return de;
+}
+
 // Devuelve {promo, total, descuento} para una línea. Gana la que más le
-// conviene al cliente; las de producto mandan sobre las de departamento.
+// conviene al cliente. Una línea del carrito usa SUS promociones (l.promos, las
+// que había al agregarla): si después cambian, su importe no se mueve solo.
 function promoDeLinea(l) {
     var normal = Math.round(l.cantidad * l.precio_unitario * 100) / 100;
-    var cands = [];
-    if (l.producto_id && promos.producto && promos.producto[l.producto_id]) {
-        cands = promos.producto[l.producto_id];
-    } else if (l.departamento && promos.departamento && promos.departamento[l.departamento]) {
-        cands = promos.departamento[l.departamento];
-    }
+    var cands = l.promos || candidatasPromo(l);
     var mejor = null, mejorTotal = normal;
     cands.forEach(function (p) {
         var t = Math.round(precioConPromo(p, l.cantidad, l.precio_unitario) * 100) / 100;
@@ -1357,6 +1534,33 @@ function textoPromo(p) {
 // ---------- Carrito ----------
 function totalCarrito() {
     return carrito.reduce(function (s, l) { return s + promoDeLinea(l).total; }, 0);
+}
+
+/** Aviso discreto si el producto cambió desde que se agregó al ticket. El
+ *  importe NO se mueve: para usar el precio nuevo hay que quitarlo y agregarlo. */
+function avisoDeLinea(l) {
+    if (!l.producto_id || !catalogo.length) return '';
+    var p = porId[l.producto_id];
+    if (!p) return 'Ya no está disponible';
+    if (Math.abs(p.precio_unitario - l.precio_unitario) > 0.5) return 'Precio actual: ' + clp(p.precio_unitario);
+    var hoy = promoDeLinea({ producto_id: l.producto_id, departamento: l.departamento, cantidad: l.cantidad,
+                             precio_unitario: l.precio_unitario });
+    if (Math.abs(hoy.total - promoDeLinea(l).total) <= 0.5) return '';
+    return hoy.promo ? 'La promoción cambió' : 'La promoción terminó';
+}
+
+/** El carrito tal como se le manda al servidor: con el importe de cada línea que
+ *  se ve en pantalla, que es el que paga el cliente (calcular_lineas_venta()). */
+function lineasParaServidor(conPromos) {
+    return carrito.map(function (l) {
+        var ap = promoDeLinea(l);
+        var o = { producto_id: l.producto_id || null, codigo: l.codigo || null, nombre: l.nombre,
+                  departamento: l.departamento || null, cantidad: l.cantidad,
+                  precio_unitario: l.precio_unitario, afecto_iva: l.afecto_iva == null ? 1 : l.afecto_iva,
+                  total_linea: ap.total, promocion_id: ap.promo ? Number(ap.promo.id) : null };
+        if (conPromos) o.promos = l.promos || [];   // un ticket en espera vuelve con las mismas
+        return o;
+    });
 }
 
 function pintarCarrito() {
@@ -1389,6 +1593,13 @@ function pintarCarrito() {
                 b.textContent = textoPromo(ap.promo) + ' · ahorra ' + clp(ap.descuento);
                 td.appendChild(b);
             }
+            if (par[1] === 'c-desc' && (l._aviso = avisoDeLinea(l))) {
+                var av = document.createElement('span');
+                av.className = 'linea-aviso';
+                av.textContent = l._aviso;
+                av.title = 'Se cobrará como estaba al agregarlo. Para usar lo actual, quítalo y vuelve a agregarlo.';
+                td.appendChild(av);
+            }
             if (par[1] === 'c-num c-imp' && ap.promo) {
                 var v = document.createElement('span');
                 v.className = 'imp-antes';
@@ -1412,6 +1623,18 @@ function pintarCarrito() {
     $('nItemsN').textContent = (n % 1 === 0 ? n : n.toFixed(3));
     $('nItems').textContent = (n === 1 ? 'Producto' : 'Productos');
     pintarTabs();
+    // La identidad de esta venta (ventaUuidActual) nace con el primer
+    // producto y muere al vaciar el carrito -- entre medio se mantiene fija
+    // (no una nueva cada vez que se abre Cobrar) para que un cobro con
+    // tarjeta por Mercado Pago Point enviado bajo esta uuid siga
+    // encontrándose a sí mismo si la ventana se recarga o se vuelve a abrir
+    // Cobrar para el mismo carrito (ver guardarCarrito()/restaurarCarrito()
+    // y abrirCobrar() más abajo).
+    if (carrito.length === 0) {
+        ventaUuidActual = null;
+    } else if (!ventaUuidActual) {
+        ventaUuidActual = uuid4();
+    }
     guardarCarrito();     // que sobreviva a un cierre o corte de luz
 }
 
@@ -1494,7 +1717,7 @@ function activarBlanco() {
     // El que estaba activo ya tenía su propio lugar (no es el blanco): lo
     // conserva al aparcarlo, igual que al cambiar entre dos pendientes.
     var resguardo = habiaCarrito
-        ? api('espera_guardar', { items: carrito, etiqueta: ticketEtiqueta, orden: ticketOrden, uuid: uuid4() })
+        ? api('espera_guardar', { items: lineasParaServidor(true), etiqueta: ticketEtiqueta, orden: ticketOrden, uuid: uuid4() })
             .then(function (j) { espera = j.espera; })
         : Promise.resolve();
 
@@ -1536,13 +1759,13 @@ function retomar(t) {
     // en otra posición (un pendiente que se había retomado) conserva su lugar.
     var ordenParking = eraElBlanco ? null : ticketOrden;
     var resguardo = habiaCarrito
-        ? api('espera_guardar', { items: carrito, etiqueta: ticketEtiqueta, orden: ordenParking, uuid: uuid4() })
+        ? api('espera_guardar', { items: lineasParaServidor(true), etiqueta: ticketEtiqueta, orden: ordenParking, uuid: uuid4() })
             .then(function (j) { espera = j.espera; })
         : Promise.resolve();
 
     resguardo.then(function () {
         return api('espera_tomar', { id: t.id }).then(function (j) {
-            carrito = j.ticket.items || [];
+            carrito = (j.ticket.items || []).map(normalizarLinea);
             sel = carrito.length - 1;
             // El ticket en blanco sigue disponible para volver a él: si el
             // que estaba activo era ese blanco, acá nace el que lo
@@ -1621,7 +1844,7 @@ $('btnIrCaja').addEventListener('click', function (e) {
     e.preventDefault();
     cambiandoTicket = true;
     var ordenParking = (ticketOrden === 0) ? null : ticketOrden;
-    api('espera_guardar', { items: carrito, etiqueta: ticketEtiqueta, orden: ordenParking, uuid: uuid4() })
+    api('espera_guardar', { items: lineasParaServidor(true), etiqueta: ticketEtiqueta, orden: ordenParking, uuid: uuid4() })
         .then(function () {
             // Limpia el carrito (y su respaldo en IndexedDB) ANTES de salir:
             // si no, al volver a pos.php restaurarCarrito() repone esta misma
@@ -1639,10 +1862,14 @@ $('btnIrCaja').addEventListener('click', function (e) {
 });
 
 function agregarLinea(p) {
-    // Si ya está el mismo producto con el mismo precio, suma la cantidad.
+    // Si ya está el mismo producto con el mismo precio y promoción, suma la
+    // cantidad. Si alguno cambió mientras tanto, lo nuevo va en su propia línea:
+    // lo que ya estaba en el ticket conserva sus condiciones.
+    var susPromos = candidatasPromo(p), clavePromos = JSON.stringify(susPromos);
     var iguales = carrito.findIndex(function (l) {
         return l.producto_id && p.producto_id && l.producto_id === p.producto_id
-            && l.precio_unitario === p.precio_unitario;
+            && l.precio_unitario === p.precio_unitario
+            && JSON.stringify(l.promos || []) === clavePromos;
     });
     if (iguales >= 0) {
         carrito[iguales].cantidad += (p.cantidad || 1);
@@ -1656,8 +1883,7 @@ function agregarLinea(p) {
             departamento: p.departamento || null,
             cantidad: p.cantidad || 1,
             precio_unitario: p.precio_unitario,
-            descuento: 0,
-            costo_unitario: (p.costo_unitario == null ? null : p.costo_unitario),
+            promos: susPromos,
             afecto_iva: p.afecto_iva == null ? 1 : p.afecto_iva
         });
         sel = carrito.length - 1;
@@ -1772,7 +1998,7 @@ function cantidadModalPintar() {
     if (!l) return;
     $('mcCantidad').value = (cantidadModalValor % 1 === 0 ? cantidadModalValor : cantidadModalValor.toFixed(3));
     var ap = promoDeLinea({ producto_id: l.producto_id, departamento: l.departamento,
-        precio_unitario: l.precio_unitario, cantidad: cantidadModalValor });
+        precio_unitario: l.precio_unitario, promos: l.promos, cantidad: cantidadModalValor });
     $('mcSubtotal').textContent = clp(ap.total);
 }
 
@@ -1809,7 +2035,7 @@ $('mcCantidad').addEventListener('input', function () {
     var l = carrito[cantidadModalIdx];
     if (l) {
         var ap = promoDeLinea({ producto_id: l.producto_id, departamento: l.departamento,
-            precio_unitario: l.precio_unitario, cantidad: (v !== null ? v : cantidadModalValor) });
+            precio_unitario: l.precio_unitario, promos: l.promos, cantidad: (v !== null ? v : cantidadModalValor) });
         $('mcSubtotal').textContent = clp(ap.total);
     }
 });
@@ -1836,33 +2062,96 @@ $('btnCantidadOk').addEventListener('click', function () {
 // cancelar de verdad una búsqueda en curso si se cierra la cámara o se
 // presiona Cobrar antes de que el servidor responda (ver más abajo) -- nadie
 // más lo pasa hoy, así que no cambia nada del comportamiento existente.
+//
+// Plazos máximos (ms): una consulta que se queda colgada nunca deja a la caja
+// esperando ni bloquea las siguientes. Los de la máquina son más largos que lo que
+// el servidor espera a Mercado Pago; si se cumplen, el cobro queda "sin confirmar",
+// nunca como fallido. Verificar una transferencia no tiene plazo: espera al banco.
+var ESPERA_API = { ping: 6000, buscar: 8000, avisos: 10000, catalogo: 25000, cobrar: 10000,
+                   punto_enviar_cobro: 45000, punto_cancelar: 25000, punto_estado: 20000, punto_pendiente: 20000 };
+var ESPERA_API_NORMAL = 20000;
 function api(accion, datos, metodo, opciones) {
     // OJO: `accion` puede traer parametros ya codificados (ej. "buscar&q=..."),
     // asi que NO se vuelve a codificar entera: eso convertiria el & y el = en
     // texto y el servidor no reconoceria la accion.
-    var url = 'pos_api.php?accion=' + accion;
-    var op = { method: metodo || 'POST', headers: { 'Content-Type': 'application/json' } };
-    if (opciones && opciones.señal) op.signal = opciones.señal;
-    if (op.method === 'POST') {
-        // _token: CSRF (corte 2b). El endpoint viejo lo ignoraba sin problema;
-        // el nuevo lo exige en toda escritura (H3 de la auditoria).
-        var cuerpo = datos || {};
-        cuerpo._token = CSRF_TOKEN;
-        op.body = JSON.stringify(cuerpo);
-    }
-    return fetch(url, op).then(function (r) {
+    var nombre = accion.split('&')[0];
+    var op = { metodo: metodo || 'POST', senal: opciones && opciones.señal,
+               espera: /^verificar_/.test(nombre) ? 0 : (ESPERA_API[nombre] || ESPERA_API_NORMAL) };
+    // _token: CSRF, exigido en toda escritura. Va en una COPIA: antes quedaba
+    // escrito dentro de la venta que se guardaba en la cola.
+    if (op.metodo === 'POST') op.cuerpo = Object.assign({}, datos || {}, { _token: CSRF_TOKEN });
+    if (!op.espera) llamadasLargas++;
+    function termino() { if (!op.espera) llamadasLargas--; }
+    return P.pedir('pos_api.php?accion=' + accion, op).then(function (r) {
+        termino();
+        servidorRespondio();
         // Corrige el desfase de reloj contra el servidor con CADA respuesta
         // real de red (ver "Temas visuales" arriba): nunca con un valor
         // embebido en el HTML, que podría venir de una página servida sin
         // conexión desde la caché del Service Worker.
-        var fechaServidor = r.headers.get('Date');
+        var fechaServidor = r.respuesta.headers.get('Date');
         if (fechaServidor) desfaseReloj = new Date(fechaServidor).getTime() - Date.now();
-        return r.json().catch(function () { return { error: 'Respuesta inesperada del servidor.' }; })
-            .then(function (j) {
-                if (!r.ok || j.error) throw new Error(j.error || ('Error ' + r.status));
-                return j;
-            });
+        return r.datos;
+    }, function (e) {
+        termino();
+        // Un error CON respuesta de Minimark (dato inválido, sin caja...) también
+        // prueba que hay comunicación.
+        if (P.sinRespuesta(e)) servidorFallo();
+        else if (e.tipo !== 'cancelado') servidorRespondio();
+        throw e;
     });
+}
+
+// ---------- ¿Hay comunicación con Minimark? ----------
+// Tener wifi no basta: lo que importa es si el servidor contesta.
+//   ok            el servidor responde
+//   sin_internet  el equipo no tiene red
+//   sin_servidor  hay red, pero Minimark no contesta
+// Un tropiezo aislado no cambia nada: tras la primera falla se vuelve a
+// preguntar a los 3 segundos y solo si falla de nuevo se da por caído. Desde
+// ahí se pregunta cada 15 segundos hasta que vuelva.
+var conexion = navigator.onLine ? 'ok' : 'sin_internet';
+var fallosServidor = 0, relojPing = null, llamadasLargas = 0;
+var recuperadaHasta = 0;
+
+/** ¿Se puede hablar con Minimark ahora? */
+function servidorDisponible() { return conexion === 'ok'; }
+
+function programarPing(ms) {
+    clearTimeout(relojPing);
+    relojPing = setTimeout(comprobarServidor, ms);
+}
+/** Pregunta al servidor si está. Nunca falla: el resultado queda en `conexion`. */
+function comprobarServidor() {
+    clearTimeout(relojPing);
+    if (!navigator.onLine) { servidorFallo(); return Promise.resolve(false); }
+    return api('ping', null, 'GET').then(function () { return true; }, function () { return servidorDisponible(); });
+}
+function servidorRespondio() {
+    fallosServidor = 0;
+    if (conexion === 'ok') return;
+    conexion = 'ok';
+    clearTimeout(relojPing);
+    recuperadaHasta = Date.now() + 4000;
+    setTimeout(pintarEstadoCatalogo, 4100);
+    pintarEstadoCatalogo();
+    // Fuera de esta respuesta: primero termina lo que se estaba haciendo.
+    setTimeout(function () {
+        sincronizarCola(true);
+        sincronizarCatalogo(true);
+        consultarAvisos();
+        reintentarTemaPendiente();
+    }, 0);
+}
+function servidorFallo() {
+    // Mientras se espera a Mercado Pago el servidor atiende de a una las
+    // consultas de esta caja: una demora ahí no significa que esté caído.
+    if (llamadasLargas > 0 && navigator.onLine) { if (conexion === 'ok') programarPing(15000); return; }
+    fallosServidor++;
+    if (!navigator.onLine) conexion = 'sin_internet';
+    else if (conexion !== 'ok' || fallosServidor >= 2) conexion = 'sin_servidor';
+    programarPing(conexion === 'ok' ? 3000 : 15000);
+    pintarEstadoCatalogo();
 }
 
 // ---------- Escanear / agregar por código ----------
@@ -1893,24 +2182,24 @@ function agregarPorCodigo(opciones) {
     }
     // Primero la copia local: es instantánea y funciona sin internet.
     var local = buscarLocal(q);
-    if (local.length === 1 && String(local[0].codigo) === q) {
+    if (local.length === 1 && claveCodigo(local[0].codigo) === q.toLowerCase()) {
         agregarLinea(local[0]);
         $('codigo').value = '';
         return Promise.resolve({ ok: true, producto: local[0] });
     }
-    if (!navigator.onLine) {
-        // Sin internet solo existe lo local.
+    // Sin comunicación solo existe lo local.
+    function soloLocal() {
         if (!local.length) {
             toast('No está en la lista guardada. Usa Ctrl+P para cobrarlo a mano.', true);
             pintarEstado('Producto no encontrado.', 'warn');
             $('codigo').select();
-            return Promise.resolve({ ok: false, motivo: 'no_encontrado' });
-        } else {
-            $('codigo').value = '';
-            abrirBuscar(q);
-            return Promise.resolve({ ok: false, motivo: 'ambiguo' });
+            return { ok: false, motivo: 'no_encontrado' };
         }
+        $('codigo').value = '';
+        abrirBuscar(q);
+        return { ok: false, motivo: 'ambiguo' };
     }
+    if (!servidorDisponible()) return Promise.resolve(soloLocal());
     return api('buscar&q=' + encodeURIComponent(q), null, 'GET', opciones).then(function (j) {
         if (!j.resultados.length) {
             toast('No se encontró "' + q + '". Usa F10 para buscar o Ctrl+P.', true);
@@ -1918,6 +2207,7 @@ function agregarPorCodigo(opciones) {
             $('codigo').select();
             return { ok: false, motivo: 'no_encontrado' };
         }
+        incorporarProductos(j.resultados);
         if (j.exacto) {
             agregarLinea(j.resultados[0]);
             $('codigo').value = '';
@@ -1929,6 +2219,7 @@ function agregarPorCodigo(opciones) {
         }
     }).catch(function (e) {
         if (e && e.name === 'AbortError') return { ok: false, motivo: 'cancelado' };
+        if (P.sinRespuesta(e)) return soloLocal();
         toast(e.message, true);
         return { ok: false, motivo: 'error', error: e };
     });
@@ -1945,6 +2236,13 @@ function abrirModal(id, foco) {
 }
 function cerrarModal() {
     if (!modalActivo) return;
+    // Cobrar decide por su cuenta: puede haber un cobro en la máquina.
+    if (modalActivo === 'modalCobrar') return cobPedirCierre();
+    cerrarModalDeVerdad();
+}
+// El cierre de verdad, separado de cerrarModal() para que Cobrar pueda pedir
+// confirmación antes (ver pos-cobrar.js) sin duplicar el resto de esta lógica (temas, Reposición, Modificar cantidad).
+function cerrarModalDeVerdad() {
     // Temas: cerrar sin guardar (Esc, clic en el fondo, [data-cerrar] o el
     // propio botón Cancelar, que también pasa por acá) revierte la vista
     // previa en vivo al tema que había antes de abrir el selector.
@@ -1969,7 +2267,9 @@ function cerrarModal() {
 Array.prototype.forEach.call(document.querySelectorAll('[data-cerrar]'), function (b) {
     b.addEventListener('click', cerrarModal);
 });
-$('modalFondo').addEventListener('click', cerrarModal);
+$('modalFondo').addEventListener('click', function () {
+    if (modalActivo === 'modalCobrar') cobAvisaX(); else cerrarModal();
+});
 
 // ---------- Temas visuales ----------
 // Textos del campo de código: Alta visibilidad los usa más cortos (pistola
@@ -2114,13 +2414,13 @@ function reintentarTemaPendiente() {
 // hay conexión.
 function iniciarTema() {
     leerMeta(claveTemaLocal() + '_pendiente').then(function (pendiente) {
-        if (!navigator.onLine || pendiente) {
+        if (!servidorDisponible() || pendiente) {
             return leerMeta(claveTemaLocal()).then(function (v) {
                 if (v && v.tema) { temaActual = v.tema; aplicarTema(v.tema); }
             });
         }
     }).then(function () {
-        if (navigator.onLine) reintentarTemaPendiente();
+        if (servidorDisponible()) reintentarTemaPendiente();
     }).catch(function () { /* el POS sigue con lo que ya haya en el body */ });
 }
 
@@ -2290,416 +2590,30 @@ window.REPO_NOTIF = {
     }
 };
 
-// ---------- Cobrar ----------
-function abrirCobrar() {
-    if (!carrito.length) { toast('No hay productos en la venta.', true); return; }
-    var t = totalCarrito();
-    $('cobrarTotal').textContent = clp(t);
-    // "Pagó con" parte con el monto exacto (lo de siempre es que el cliente
-    // pague justo) y queda seleccionado para reemplazarlo sin borrar primero
-    // — elegirMedio() lo deja así cada vez que el medio activo es Efectivo,
-    // sea al abrir la ventana o al cambiar de medio con el mouse/teclado.
-    elegirMedio(ES_EXPRESS ? 'tarjeta' : 'efectivo');
-    $('clienteFiado').value = '';
-    $('clienteSaldo').textContent = '';
-    Array.prototype.forEach.call(document.querySelectorAll('.mx'), function (i) { i.value = ''; });
-    $('cobrarErr').hidden = true;
-    pintarVuelto();
-    abrirModal('modalCobrar', 'pagoCon');
-}
-
-// Deja visible solo lo que corresponde al medio elegido.
-function elegirMedio(m) {
-    medio = m;
-    Array.prototype.forEach.call(document.querySelectorAll('.medio'), function (b) {
-        b.classList.toggle('activo', b.dataset.medio === m);
-    });
-    $('bloqueEfectivo').hidden = (m !== 'efectivo');
-    $('bloqueMixto').hidden    = (m !== 'mixto');
-    // El cliente solo hace falta al fiar completo: el mixto ya no incluye Fiado.
-    var necesitaCliente = (m === 'credito');
-    $('bloqueCliente').hidden = !necesitaCliente;
-    if (necesitaCliente) cargarClientes();
-    // Tarjeta/Transferencia no piden ningún dato más: se cobra el total tal
-    // cual -- salvo Transferencia con Mercado Pago activado, que además
-    // ofrece el botón de verificación (ver bloqueTransferenciaMp abajo).
-    var mostrarMp = (m === 'transferencia' && MP_ACTIVO);
-    $('cobrarVacio').hidden = !(m === 'tarjeta' || (m === 'transferencia' && !MP_ACTIVO));
-    if ($('bloqueTransferenciaMp')) {
-        $('bloqueTransferenciaMp').hidden = !mostrarMp;
-        if (!mostrarMp) resetMpVerif(); // cambiar de medio invalida cualquier verificación en curso
-    }
-    if (m === 'mixto') {
-        pintarResto();
-        setTimeout(function () { $('mxEfectivo').focus(); $('mxEfectivo').select(); }, 30);
-    }
-    if (m === 'efectivo') {
-        // Siempre que Efectivo queda activo (al abrir la ventana o al volver a
-        // elegirlo después de probar otro medio) el campo parte con el monto
-        // exacto y queda seleccionado, listo para reemplazarlo con el teclado.
-        $('pagoCon').value = formatoMiles(String(Math.round(totalCarrito())));
-        pintarVuelto();
-        setTimeout(function () { $('pagoCon').focus(); $('pagoCon').select(); }, 30);
-    }
-    $('cobrarErr').hidden = true;
-}
-
-// Flechas izquierda/derecha del teclado, dentro de Cobrar: recorren las
-// formas de pago (igual que hacerlo con el mouse). Mueve el foco al botón
-// elegido para poder seguir navegando sin soltar el teclado.
-function cambiarMedioRelativo(delta) {
-    var botones = document.querySelectorAll('.cobrar-medios .medio');
-    var ids = Array.prototype.map.call(botones, function (b) { return b.dataset.medio; });
-    var i = ids.indexOf(medio);
-    if (i < 0) i = 0;
-    var siguiente = ids[(i + delta + ids.length) % ids.length];
-    elegirMedio(siguiente);
-    var btn = document.querySelector('.cobrar-medios .medio[data-medio="' + siguiente + '"]');
-    if (btn) btn.focus();
-}
-
-// ---------- Clientes para fiar ----------
-function cargarClientes() {
-    if (clientes !== null) return;                 // se piden una sola vez
-    api('clientes', null, 'GET').then(function (j) {
-        clientes = j.clientes || [];
-        var sel = $('clienteFiado');
-        clientes.forEach(function (c) {
-            var o = document.createElement('option');
-            o.value = c.id;
-            o.textContent = c.nombre + (Number(c.saldo) > 0 ? '  (debe ' + clp(c.saldo) + ')' : '');
-            sel.appendChild(o);
-        });
-        if (!clientes.length) {
-            $('clienteSaldo').textContent = 'Este negocio todavía no tiene clientes de fiado.';
-        }
-    }).catch(function (e) { toast(e.message, true); });
-}
-$('clienteFiado').addEventListener('change', function () {
-    var c = (clientes || []).filter(function (x) { return String(x.id) === this.value; }.bind(this))[0];
-    $('clienteSaldo').textContent = c && Number(c.saldo) > 0
-        ? 'Deuda actual: ' + clp(c.saldo)
-        : (c ? 'Sin deuda pendiente.' : '');
-});
-
-// ---------- Pago mixto ----------
-function pagosMixtos() {
-    var out = [];
-    Array.prototype.forEach.call(document.querySelectorAll('.mx'), function (i) {
-        var v = num(i.value);
-        if (v !== null && v > 0) out.push({ medio: i.dataset.medio, monto: v });
-    });
-    return out;
-}
-function pintarResto() {
-    var t = totalCarrito(), suma = 0;
-    pagosMixtos().forEach(function (p) { suma += p.monto; });
-    var resto = Math.round(t - suma), el = $('mixtoResto');
-    if (resto > 0) {
-        el.className = 'mixto-resto falta';
-        el.textContent = 'Faltan ' + clp(resto);
-    } else if (resto < 0) {
-        el.className = 'mixto-resto sobra';
-        el.textContent = 'Te pasaste por ' + clp(-resto);
-    } else {
-        el.className = 'mixto-resto listo';
-        el.textContent = suma > 0 ? 'Cuadra ✓' : '';
-    }
-}
-// Al escribir en un campo del mixto, el otro se completa solo con el resto
-// del total (y viceversa) — así la vendedora casi nunca necesita calcular a
-// mano. Se escribe el valor directo (sin disparar 'input' en el otro campo),
-// para no entrar en un ciclo entre los dos listeners.
-function autocompletarMixto(origen, destino) {
-    return function () {
-        formatearCampoMonto(origen);
-        var t = totalCarrito(), v = num(origen.value);
-        if (v === null) {
-            destino.value = '';
-        } else {
-            var resto = Math.round(t - v);
-            destino.value = resto > 0 ? formatoMiles(String(resto)) : '0';
-        }
-        pintarResto();
-    };
-}
-$('mxEfectivo').addEventListener('input', autocompletarMixto($('mxEfectivo'), $('mxTarjeta')));
-$('mxTarjeta').addEventListener('input', autocompletarMixto($('mxTarjeta'), $('mxEfectivo')));
-Array.prototype.forEach.call(document.querySelectorAll('.mx'), function (i) {
-    i.addEventListener('keydown', function (e) {
-        if (e.key === 'Enter') { e.preventDefault(); cobrar(); }
-    });
-});
-
-function pintarVuelto() {
-    formatearCampoMonto($('pagoCon'));
-    var t = totalCarrito(), p = num($('pagoCon').value);
-    var v = (p === null) ? 0 : p - t;
-    $('vuelto').textContent = clp(v > 0 ? v : 0);
-    $('vuelto').className = (p !== null && p + 1 < t) ? 'falta' : '';
-}
-$('pagoCon').addEventListener('input', pintarVuelto);
-
-Array.prototype.forEach.call(document.querySelectorAll('.medio'), function (b) {
-    b.addEventListener('click', function () { elegirMedio(b.dataset.medio); });
-});
-
-function errCobro(msg) {
-    $('cobrarErr').textContent = msg;
-    $('cobrarErr').hidden = false;
-}
-
-function cobrar() {
-    if (cobrando || !carrito.length) return;
-    var t = totalCarrito();
-    var pagos, pago = null, cliente = null;
-
-    if (medio === 'mixto') {
-        pagos = pagosMixtos();
-        if (!pagos.length) return errCobro('Escribe cuánto paga con cada medio.');
-        var suma = 0;
-        pagos.forEach(function (p) { suma += p.monto; });
-        var resto = Math.round(t - suma);
-        if (resto > 0)  return errCobro('Faltan ' + clp(resto) + ' por cubrir.');
-        if (resto < 0)  return errCobro('Los pagos superan el total en ' + clp(-resto) + '.');
-        var ef = pagos.filter(function (p) { return p.medio === 'efectivo'; })[0];
-        if (ef) pago = ef.monto;
-    } else {
-        pagos = [{ medio: medio, monto: t }];
-        if (medio === 'efectivo') {
-            pago = num($('pagoCon').value);
-            if (pago !== null && pago + 1 < t) {
-                return errCobro('El monto recibido es menor que el total.');
-            }
-        }
-        // Verificación de transferencias (Mercado Pago): solo se adjunta la
-        // reserva si el monto sigue siendo EXACTAMENTE el que se verificó --
-        // si el carrito cambió después de verificar, se avisa y la venta
-        // sigue igual, solo que sin la marca de verificada automáticamente
-        // (nunca bloquea el cobro).
-        if (medio === 'transferencia' && mpVerif) {
-            // La reserva del servidor vence a los 15 minutos (ver
-            // web/CLAUDE.md "Verificación de transferencias") -- se avisa
-            // con margen (13 min) para no sorprender a la vendedora recién
-            // al intentar cobrar sin que nada lo explicara.
-            var minutosDesdeVerificar = (Date.now() - mpVerif.verificadoEn) / 60000;
-            if (minutosDesdeVerificar > 13) {
-                toast('Pasó mucho rato desde que se verificó: la transferencia se registrará sin verificar automáticamente.', true);
-                resetMpVerif();
-            } else if (Math.round(mpVerif.monto) === Math.round(t)) {
-                pagos[0].reserva_token = mpVerif.reservaToken;
-            } else {
-                toast('El monto cambió desde que se verificó: la transferencia se registrará sin verificar automáticamente.', true);
-                resetMpVerif();
-            }
-        }
-    }
-
-    // Si alguna parte va fiada hay que decir a quién.
-    var hayFiado = pagos.some(function (p) { return p.medio === 'credito'; });
-    if (hayFiado) {
-        cliente = $('clienteFiado').value;
-        if (!cliente) return errCobro('Elige a quién se le fía.');
-    }
-
-    cobrando = true;
-    $('btnCobrarOk').disabled = true;
-    // instalacion_id/negocio_id/usuario_id/caja_sesion_id/creado_en: quién,
-    // dónde y cuándo fue la venta DE VERDAD -- se guardan siempre, aunque la
-    // venta suba al toque, para que si queda en cola y sincroniza mucho
-    // después (desde otra sesión, otro dispositivo o inclusive otra
-    // instalación) el servidor nunca la reasigne en silencio a quien esté
-    // sincronizando en ese momento (ver web/CLAUDE.md "Atribución de ventas
-    // offline").
-    var payload = { uuid: uuid4(), items: carrito, pagos: pagos,
-                    pago_con: pago, cliente_id: cliente,
-                    instalacion_id: INSTALACION_ID, negocio_id: NEGOCIO_ID,
-                    usuario_id: USUARIO_ID, caja_sesion_id: SESION_ID,
-                    creado_en: new Date().toISOString() };
-
-    // Sin internet: la venta se guarda en la cola y se cobra igual. El cliente
-    // se va con su vuelto; la venta sube sola cuando vuelva la conexión.
-    if (!navigator.onLine) {
-        var vueltoLocal = (pago !== null && pago > (payload.pagos.filter(function (x) {
-            return x.medio === 'efectivo'; })[0] || { monto: 0 }).monto)
-            ? pago - (payload.pagos.filter(function (x) { return x.medio === 'efectivo'; })[0].monto)
-            : 0;
-        guardarEnCola({ uuid: payload.uuid, payload: payload, creado: new Date().toISOString() })
-            .then(function () {
-                $('uTotal').textContent = clp(t);
-                $('uPago').textContent = clp(pago || 0);
-                $('uVuelto').textContent = clp(vueltoLocal);
-                $('uTitulo').textContent = 'Última venta (sin subir):';
-                volverAlBlanco();
-                vaciar();
-                cerrarModal();
-                contarPendientes();
-                toast('Venta cobrada sin internet' +
-                      (vueltoLocal > 0 ? ' · Cambio ' + clp(vueltoLocal) : '') +
-                      ' · se subirá sola al volver la conexión.');
-                pintarEstado('Venta cobrada sin internet, se subirá sola.', 'ok');
-            })
-            .catch(function () {
-                errCobro('No se pudo guardar la venta en este equipo. Anótala en papel.');
-                pintarEstado('Error al registrar la venta.', 'error');
-            })
-            .then(function () { cobrando = false; $('btnCobrarOk').disabled = false; });
-        return;
-    }
-
-    api('cobrar', payload)
-        .then(function (j) {
-            var v = j.venta;
-            $('uTotal').textContent = clp(v.total);
-            $('uPago').textContent = clp(v.pago_con || 0);
-            $('uVuelto').textContent = clp(v.vuelto || 0);
-            $('uTitulo').textContent = 'Última venta · N° ' + v.folio + ':';
-            volverAlBlanco();             // el siguiente cliente parte con un ticket nuevo
-            vaciar();
-            cerrarModal();
-            resetMpVerif();
-            toast('Venta N° ' + v.folio + ' cobrada' +
-                  (v.vuelto > 0 ? ' · Cambio ' + clp(v.vuelto) : '') +
-                  (v.fiado > 0 ? ' · Fiado ' + clp(v.fiado) : ''));
-            pintarEstado('Venta N° ' + v.folio + ' registrada correctamente.', 'ok');
-        })
-        .catch(function (e) {
-            // "Failed to fetch" = no llegó al servidor (internet intermitente).
-            // La venta se guarda en la cola en vez de perderse.
-            if (/failed to fetch|networkerror|load failed/i.test(e.message)) {
-                guardarEnCola({ uuid: payload.uuid, payload: payload,
-                                creado: new Date().toISOString() }).then(function () {
-                    vaciar(); cerrarModal(); contarPendientes();
-                    toast('No se pudo conectar: la venta quedó guardada y subirá sola.', true);
-                    pintarEstado('Venta guardada sin conexión, se subirá sola.', 'warn');
-                });
-                return;
-            }
-            $('cobrarErr').textContent = e.message;
-            $('cobrarErr').hidden = false;
-            pintarEstado('Error al registrar la venta.', 'error');
-        })
-        .then(function () { cobrando = false; $('btnCobrarOk').disabled = false; });
-}
-// ---------- Verificación de transferencias (Mercado Pago) ----------
-// Estado de la verificación EN CURSO para la venta actual (null = nada
-// verificado todavía). Se invalida solo: al cambiar de medio de pago
-// (elegirMedio), al cambiar el monto del carrito respecto al verificado
-// (cobrar()), y al terminar de cobrar (ok u offline). Nunca bloquea el
-// cobro -- es un dato de apoyo para la vendedora, no un candado.
-var mpVerif = null; // { reservaToken, monto, hora }
-
-function resetMpVerif() {
-    mpVerif = null;
-    if ($('mpVerifEstado')) {
-        $('mpVerifEstado').hidden = true;
-        $('mpVerifEstado').className = 'mp-verif-estado';
-    }
-    if ($('mpVerifCandidatos')) {
-        $('mpVerifCandidatos').hidden = true;
-        $('mpVerifCandidatos').innerHTML = '';
-    }
-    if ($('btnVerificarMp')) {
-        $('btnVerificarMp').disabled = false;
-        $('btnVerificarMpTxt').textContent = 'Verificar transferencia';
-    }
-}
-
-function pintarEstadoMp(clase, texto) {
-    var el = $('mpVerifEstado');
-    el.hidden = false;
-    el.className = 'mp-verif-estado ' + clase;
-    $('mpVerifTxt').textContent = texto;
-}
-
-function pintarCandidatosMp(candidatos, monto) {
-    var cont = $('mpVerifCandidatos');
-    cont.hidden = false;
-    cont.innerHTML = '';
-    candidatos.forEach(function (c) {
-        var b = document.createElement('button');
-        b.type = 'button';
-        b.className = 'btn gris mp-verif-candidato';
-        b.textContent = 'Esta: transferencia de las ' + c.hora;
-        b.addEventListener('click', function () {
-            mpVerif = { reservaToken: c.reserva_token, monto: monto, hora: c.hora, verificadoEn: Date.now() };
-            pintarEstadoMp('mp-ok', '✓ Transferencia verificada: ' + clp(monto) + ' a las ' + c.hora + '.');
-            $('btnVerificarMpTxt').textContent = 'Verificado ✓';
-            $('btnVerificarMp').disabled = true;
-            cont.hidden = true;
-            cont.innerHTML = '';
-        });
-        cont.appendChild(b);
-    });
-}
-
-// Un clic dispara, del lado del servidor, hasta ~12s de reintentos cada 3s
-// (se corta apenas encuentra algo) -- ver PosApiController::index(), acción
-// 'verificar_transferencia'. Por eso este único fetch puede tardar varios
-// segundos: el botón queda deshabilitado con "Verificando…" mientras tanto.
-function iniciarVerificacionMp() {
-    if (!MP_ACTIVO || medio !== 'transferencia') return;
-    var monto = totalCarrito();
-    resetMpVerif();
-    $('btnVerificarMp').disabled = true;
-    $('btnVerificarMpTxt').textContent = 'Verificando…';
-    pintarEstadoMp('mp-info', 'Buscando la transferencia en Mercado Pago (puede tardar unos segundos)…');
-    api('verificar_transferencia', { monto: monto }).then(function (j) {
-        if (j.estado === 'verificada') {
-            mpVerif = { reservaToken: j.reserva_token, monto: monto, hora: j.hora, verificadoEn: Date.now() };
-            pintarEstadoMp('mp-ok', '✓ Transferencia verificada: ' + clp(j.monto) + ' a las ' + j.hora + '.');
-            $('btnVerificarMpTxt').textContent = 'Verificado ✓';
-            $('btnVerificarMp').disabled = true;
-        } else if (j.estado === 'ambiguo') {
-            pintarEstadoMp('mp-ambiguo', 'Hay ' + j.candidatos.length + ' transferencias de ese monto. Elige la que coincide con la hora que te muestra el cliente:');
-            $('btnVerificarMpTxt').textContent = 'Reintentar';
-            $('btnVerificarMp').disabled = false;
-            pintarCandidatosMp(j.candidatos, monto);
-        } else if (j.estado === 'no_encontrada' || j.estado === 'ocupada') {
-            pintarEstadoMp('mp-warn', j.mensaje || 'Todavía no aparece. Si el cliente ya transfirió, espera unos segundos y vuelve a intentar.');
-            $('btnVerificarMpTxt').textContent = 'Reintentar';
-            $('btnVerificarMp').disabled = false;
-        } else {
-            pintarEstadoMp('mp-error', j.mensaje || 'No se pudo verificar. Puedes seguir y confirmar manualmente.');
-            $('btnVerificarMpTxt').textContent = 'Reintentar';
-            $('btnVerificarMp').disabled = false;
-        }
-    }).catch(function () {
-        pintarEstadoMp('mp-error', 'No se pudo conectar con Mercado Pago. Puedes seguir y confirmar manualmente.');
-        $('btnVerificarMpTxt').textContent = 'Reintentar';
-        $('btnVerificarMp').disabled = false;
-    });
-}
-if ($('btnVerificarMp')) $('btnVerificarMp').addEventListener('click', iniciarVerificacionMp);
-
-$('btnCobrarOk').addEventListener('click', cobrar);
-// Si el escáner de cámara estuviera activo, se cierra ANTES de abrir el
-// modal de Cobrar (ver "Escáner de código de barras" más abajo) -- nunca
-// deben competir por la pantalla.
-$('btnCobrar').addEventListener('click', function () { cerrarScanner(); abrirCobrar(); });
-$('pagoCon').addEventListener('keydown', function (e) {
-    if (e.key === 'Enter') { e.preventDefault(); cobrar(); }
-});
+<?php readfile($rutaWeb . '/assets/pos-cobrar.js'); ?>
 
 // ---------- Producto común ----------
+// Flujo sin mouse: Ctrl+P → (descripción) Enter → precio Enter. La descripción es opcional:
+// vacía (o solo espacios) la línea se llama "Producto común", y ese nombre es el
+// que queda en la venta y su historial (el servidor rechaza nombres vacíos).
 function abrirComun() {
     $('comunNombre').value = ''; $('comunPrecio').value = '';
     $('comunErr').hidden = true;
     abrirModal('modalComun', 'comunNombre');
 }
 function agregarComun() {
-    var n = $('comunNombre').value.trim(), p = num($('comunPrecio').value);
-    if (!n) { $('comunErr').textContent = 'Escribe una descripción.'; $('comunErr').hidden = false; return; }
+    var n = $('comunNombre').value.trim() || 'Producto común', p = num($('comunPrecio').value);
     if (p === null || p < 0) { $('comunErr').textContent = 'Escribe un precio válido.'; $('comunErr').hidden = false; return; }
     agregarLinea({ nombre: n, precio_unitario: p, cantidad: 1 });
     cerrarModal();
 }
 $('btnComunOk').addEventListener('click', agregarComun);
 $('comunPrecio').addEventListener('input', function () { formatearCampoMonto($('comunPrecio')); });
-['comunNombre', 'comunPrecio'].forEach(function (id) {
-    $(id).addEventListener('keydown', function (e) {
-        if (e.key === 'Enter') { e.preventDefault(); agregarComun(); }
-    });
+$('comunNombre').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') { e.preventDefault(); $('comunPrecio').focus(); }
+});
+$('comunPrecio').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') { e.preventDefault(); agregarComun(); }
 });
 
 // ---------- Buscar ----------
@@ -2742,15 +2656,19 @@ function marcarBuscarSel(i) {
     items[buscarSel].scrollIntoView({ block: 'nearest' });
 }
 
+var turnoBuscar = 0;
 function buscar() {
     var q = $('buscarQ').value.trim();
     if (q.length < 2) { $('buscarRes').innerHTML = '<p class="pos-vacio">Escribe al menos 2 letras.</p>'; return; }
-    // La copia local responde al instante; sin internet es la única fuente.
-    pintarResultados(buscarLocal(q));
-    if (!navigator.onLine) return;
+    // La copia local responde al instante; sin conexión es la única fuente.
+    var local = buscarLocal(q), turno = ++turnoBuscar;
+    pintarResultados(local);
+    if (!servidorDisponible()) return;
     api('buscar&q=' + encodeURIComponent(q), null, 'GET').then(function (j) {
-        pintarResultados(j.resultados);
-    }).catch(function (e) { toast(e.message, true); });
+        incorporarProductos(j.resultados);
+        // Una respuesta atrasada de lo que se había escrito antes no pisa la actual.
+        if (turno === turnoBuscar) pintarResultados(j.resultados);
+    }).catch(function (e) { if (turno === turnoBuscar && !P.sinRespuesta(e)) toast(e.message, true); });
 }
 $('buscarQ').addEventListener('input', function () {
     clearTimeout(tBuscar); tBuscar = setTimeout(buscar, 220);
@@ -2775,7 +2693,7 @@ function abrirPendiente() {
 }
 function dejarPendiente() {
     var ordenParking = (ticketOrden === 0) ? null : ticketOrden;
-    api('espera_guardar', { items: carrito, etiqueta: $('pendEtiqueta').value.trim(), orden: ordenParking, uuid: uuid4() })
+    api('espera_guardar', { items: lineasParaServidor(true), etiqueta: $('pendEtiqueta').value.trim(), orden: ordenParking, uuid: uuid4() })
         .then(function (j) {
             espera = j.espera;
             volverAlBlanco();
@@ -2944,6 +2862,13 @@ function pintarDetalleVentaDia(v) {
         pMotivo.className = 'ventasdia-motivo';
         pMotivo.textContent = 'Motivo: ' + v.motivo;
         encabezado.appendChild(pMotivo);
+    }
+
+    if (v.fuera_cierre) {
+        var pFuera = document.createElement('p');
+        pFuera.className = 'ventasdia-motivo';
+        pFuera.textContent = 'Registrada después de cerrar su caja.';
+        encabezado.appendChild(pFuera);
     }
 
     // Vendedor y forma de pago: lo primero que hay que poder leer de un
@@ -3351,40 +3276,13 @@ function accion(a) {
 // página normal: por eso el POS se abre en modo kiosco/app (ver docs/POS_DISENO.md).
 // (El + del numérico fue alternativa a F12 hasta que pasó a sumar cantidad.)
 document.addEventListener('keydown', function (e) {
-    if (e.key === 'Escape') { if (modalActivo) { e.preventDefault(); cerrarModal(); } return; }
-
-    // Dentro de un modal actúan Esc y F2 (cobrar); en Cobrar, además, las
-    // flechas para elegir la forma de pago y moverse entre campos sin mouse.
-    if (modalActivo) {
-        if (e.key === 'F2' && modalActivo === 'modalCobrar') { e.preventDefault(); cobrar(); return; }
-        if (modalActivo === 'modalCobrar') {
-            var activo = document.activeElement;
-            var enCampo = activo && /^(INPUT|SELECT|TEXTAREA)$/.test(activo.tagName);
-            // Un campo de texto recién enfocado (todo su contenido
-            // seleccionado, como deja abrirModal()/elegirMedio() con "Pagó
-            // con") todavía no se está "editando" — ahí las flechas siguen
-            // cambiando la forma de pago. Apenas la vendedora escribe algo,
-            // la selección se cierra y las flechas pasan a mover el cursor,
-            // sin pisarle la edición del monto.
-            var campoIntacto = enCampo && activo.selectionStart === 0 &&
-                activo.selectionEnd === activo.value.length;
-            if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && (!enCampo || campoIntacto)) {
-                e.preventDefault();
-                return cambiarMedioRelativo(e.key === 'ArrowRight' ? 1 : -1);
-            }
-            // Arriba/abajo recorren los campos del formulario cuando hay más
-            // de uno (hoy solo el mixto: Efectivo ↔ Tarjeta). En los demás
-            // casos (un solo campo, o el <select> de Fiado) se dejan las
-            // flechas con su comportamiento normal del navegador.
-            if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && medio === 'mixto' &&
-                    (activo === $('mxEfectivo') || activo === $('mxTarjeta'))) {
-                e.preventDefault();
-                var otro = activo === $('mxEfectivo') ? $('mxTarjeta') : $('mxEfectivo');
-                otro.focus(); otro.select();
-            }
-        }
+    if (modalActivo === 'modalCobrar') return cobTecla(e);
+    if (e.key === 'Escape') {
+        if (modalActivo) { e.preventDefault(); cerrarModal(); }
         return;
     }
+
+    if (modalActivo) return;
 
     if (e.key === 'F5') { e.preventDefault(); return; }   // no perder el carrito por error
     if (e.ctrlKey && (e.key === 'p' || e.key === 'P')) { e.preventDefault(); return accion('comun'); }
@@ -3519,31 +3417,23 @@ if ('serviceWorker' in navigator) {
     });
 }
 
-function pintarConexion() {
-    var el = $('posConexion');
-    el.hidden = navigator.onLine;
-    pintarEstadoCatalogo();
-    pintarEstadoSync();
-}
-
-/** Indicador de conexión/sincronización del lado derecho de la barra de estado.
- *  Reutiliza las mismas señales que ya maneja el POS (navigator.onLine, la
- *  cola de ventas sin subir y la bandera de sincronización en curso) — no
- *  agrega ningún llamado nuevo al servidor. */
+/** Indicador de conexión: es el ÚNICO lugar que cuenta que falta conexión. Sin
+ *  ella muestra de cuándo son los precios (última comprobación válida). */
 function pintarEstadoSync() {
-    var el = $('posEstadoSync'), clase, texto;
-    if (sincronizando) {
-        clase = 'pes-sync'; texto = 'Sincronizando ventas...';
-    } else if (!navigator.onLine) {
-        clase = 'pes-off'; texto = 'Sin conexión';
-    } else if (pendientes > 0) {
-        clase = 'pes-pend';
-        texto = pendientes === 1 ? '1 venta pendiente' : pendientes + ' ventas pendientes';
-    } else {
-        clase = 'pes-ok'; texto = 'Conectado';
+    var el = $('posEstadoSync'), clase = 'pes-ok', texto = 'Conectado', largo = '';
+    if (conexion !== 'ok') {
+        clase = 'pes-off';
+        texto = conexion === 'sin_internet' ? 'Sin conexión' : 'Sin respuesta del servidor';
+        if (catalogo.length && catalogoUltimaComprobacion) largo = ' · Precios de las ' + horaCorta(catalogoUltimaComprobacion);
+        largo = largo.replace('de las ayer', 'de ayer').replace(/de las (\d+\/)/, 'del $1');
+    } else if (Date.now() < recuperadaHasta) {
+        texto = 'Conexión recuperada';
+        clase = 'pes-ok pes-vuelta';
     }
     el.className = 'pos-estado-sync ' + clase;
     $('posSyncTxt').textContent = texto;
+    $('posSyncLargo').textContent = largo;
+    el.title = conexion === 'ok' ? '' : 'Se puede seguir vendiendo: las ventas quedan guardadas en este equipo y se suben solas.';
 }
 
 /** Reloj digital de la barra de estado (24 horas, HH:MM:SS). */
@@ -3557,44 +3447,80 @@ setInterval(pintarReloj, 1000);
 
 // Al arrancar: primero lo guardado (instantáneo), y en paralelo se busca si
 // hay algo nuevo. Así la caja abre al toque incluso sin internet.
+var PAGINA_GENERADA = <?= time() ?> * 1000;   // de cuándo son las promociones que trae la página
 function iniciarCatalogo() {
-    cargarCatalogoLocal().then(function (lista) {
-        indexarCatalogo(lista);
-        return leerMeta('fecha');
-    }).then(function (f) {
-        if (f) catalogoFecha = new Date(f);
-        return leerMeta('ultima_comprobacion');
-    }).then(function (u) {
-        if (u) catalogoUltimaComprobacion = new Date(u);
+    leerCatalogoLocal().then(function (r) {
+        indexarCatalogo(r.productos || []);
+        if (r.estado) {
+            firmaCatalogo = r.estado.firma;
+            catalogoFecha = new Date(r.estado.fecha);
+        }
+        // La página pudo salir de la copia sin internet: valen las promociones
+        // más nuevas de las dos.
+        if (r.promos) {
+            if (r.estado) catalogoUltimaComprobacion = new Date(r.promos.ts);
+            if (r.promos.ts > PAGINA_GENERADA) aplicarPromos(r.promos.promos);
+        }
+        catalogoCargado = true;
         pintarEstadoCatalogo();
-        return sincronizarCatalogo();
-    }).then(function (cambio) {
-        if (cambio) pintarCarrito();   // los precios pueden haber cambiado
-    }).catch(function () { /* la caja funciona igual con lo que tenga */ });
+        return sincronizarCatalogo(true);
+    }).catch(function () { catalogoCargado = true; });
 }
 iniciarCatalogo();
-// Comprobación periódica cada 5 minutos, en segundo plano -- no descarga
-// nada si el servidor dice que no hubo cambios (ver sincronizarCatalogo).
-setInterval(sincronizarCatalogo, 300000);
+
+/** Con la pantalla a la vista, comprueba si ya toca (varias señales pueden
+ *  llegar juntas: solo la primera consulta). */
+function ponerseAlDia() {
+    pintarEstadoCatalogo();
+    if (document.hidden) return;
+    if (!servidorDisponible()) { comprobarServidor(); return; }
+    if (edadCatalogo() > 10000) sincronizarCatalogo(true);
+    if (pendientes + pendientesRevisar > 0) sincronizarCola();
+}
+// Comprobación periódica: solo pregunta si hubo cambios (menos de 1 KB). Una
+// pestaña que no se está viendo no consulta: se pone al día al volver a ella.
+// Se mira seguido la edad de la última comprobación (propia o de otra pestaña)
+// y se pregunta al cumplirse el minuto.
+setInterval(function () {
+    if (!document.hidden && edadCatalogo() >= CATALOGO_CADA && !relojCatalogo) sincronizarCatalogo();
+    pintarEstadoCatalogo();
+}, 5000);
+
+// Volver a la pestaña, desbloquear el celular, volver atrás en el navegador...
+document.addEventListener('visibilitychange', function () { if (!document.hidden) ponerseAlDia(); });
+window.addEventListener('focus', ponerseAlDia);
+window.addEventListener('pageshow', function (e) { if (e.persisted) ponerseAlDia(); });
+// ...y despertar de una suspensión, que no siempre avisa: se nota porque el
+// reloj saltó. Se esperan 2 segundos a que la red del equipo se reconecte.
+var ultimoLatido = Date.now();
+setInterval(function () {
+    var salto = Date.now() - ultimoLatido;
+    ultimoLatido = Date.now();
+    if (salto > 90000) setTimeout(ponerseAlDia, 2000);
+}, 5000);
+
 consultarAvisos();
 iniciarTema();
-window.addEventListener('online', function () {
-    pintarConexion();
-    toast('Conexión restablecida.');
-    sincronizarCola();          // sube lo que haya quedado pendiente
-    sincronizarCatalogo().then(function (c) { if (c) pintarCarrito(); });
-    consultarAvisos();
-    reintentarTemaPendiente();
-});
-window.addEventListener('offline', function () { pintarConexion(); toast('Se cayó internet.', true); });
-pintarConexion();
+// Tener red de nuevo no garantiza que Minimark responda: se pregunta, y es esa
+// respuesta la que declara la conexión recuperada (ver servidorRespondio()).
+window.addEventListener('online', function () { comprobarServidor(); });
+window.addEventListener('offline', function () { servidorFallo(); });
+if (conexion !== 'ok') programarPing(15000);
+pintarEstadoCatalogo();
+
+// Pide al navegador que no borre los datos de esta caja si falta espacio en el
+// disco. (Firefox lo preguntaría con una ventana: ahí se omite.)
+if (navigator.storage && navigator.storage.persist && !/firefox/i.test(navigator.userAgent)) {
+    navigator.storage.persist().catch(function () {});
+}
 
 // Recupera lo que hubiera quedado a medias y sube la cola pendiente.
-restaurarCarrito();
-contarPendientes().then(function (n) { if (n > 0) sincronizarCola(); });
+// Después del carrito: un cobro en la máquina que quedó a medias aparece solo.
+restaurarCarrito().then(cobAlCargar);
+contarPendientes().then(function (n) { if (n > 0) sincronizarCola(true); });
 // Reintento periódico: si internet vuelve sin disparar el evento 'online'
 // (pasa con wifi inestable), igual se sube la cola.
-setInterval(function () { if (pendientes > 0) sincronizarCola(); }, 45000);
+setInterval(function () { if (pendientes + pendientesRevisar > 0) sincronizarCola(); }, 30000);
 // Mismo criterio para un cambio de tema que haya quedado sin confirmar.
 setInterval(reintentarTemaPendiente, 45000);
 
@@ -3888,5 +3814,6 @@ focoCodigoSinTeclado();
 </script>
 <?php $jsRepoV = @filemtime(dirname(__DIR__, 3) . '/assets/reposicion_notificaciones.js') ?: time(); ?>
 <script src="assets/reposicion_notificaciones.js?v=<?= $jsRepoV ?>"></script>
+<script src="assets/reportes.js?v=<?= @filemtime(dirname(__DIR__, 3) . '/assets/reportes.js') ?>"></script>
 </body>
 </html>

@@ -501,6 +501,50 @@ function tickets_en_espera(PDO $pdo, int $sesionId): int
     return (int)$st->fetchColumn();
 }
 
+/** El IVA incluido en los precios de venta. */
+const FACTOR_IVA = 1.19;
+
+/**
+ * Ganancia bruta de un turno: venta SIN IVA menos costo neto. Único lugar donde se
+ * calcula; se hace por línea, con el costo que quedó guardado al vender.
+ *
+ * - Manda la condición con que se cobró (venta_pagos.condicion_tributaria): en lo
+ *   exento no se descuenta IVA. Con pago mixto se reparte según cada monto. Sin
+ *   condición registrada (transferencia, fiado), decide el producto (afecto_iva).
+ * - Una línea sin costo (NULL o 0) queda fuera: no es ganancia, es un dato que falta.
+ *
+ * 'ganancia' es null si nada tenía costo. 'ganancia_parcial' avisa que quedaron
+ * líneas fuera, y 'ventas_sin_costo' cuánto se vendió en ellas (con IVA).
+ */
+function ganancia_de_turno(PDO $pdo, int $sesionId): array
+{
+    $iva = FACTOR_IVA;
+    $st = $pdo->prepare(
+        "SELECT SUM(CASE WHEN i.costo_unitario > 0
+                         THEN i.total * (COALESCE(c.exenta, 0) + COALESCE(c.afecta, 0) / $iva
+                                + (1 - COALESCE(c.exenta, 0) - COALESCE(c.afecta, 0)) / IF(i.afecto_iva = 1, $iva, 1))
+                              - i.costo_unitario * i.cantidad END) ganancia,
+                COALESCE(SUM(COALESCE(i.costo_unitario, 0) <= 0), 0) sin_costo,
+                COALESCE(SUM(IF(COALESCE(i.costo_unitario, 0) <= 0, i.total, 0)), 0) ventas_sin_costo
+           FROM ventas v
+           JOIN venta_items i ON i.venta_id = v.id AND i.devuelto_en IS NULL
+           LEFT JOIN (SELECT p.venta_id,
+                             SUM(IF(p.condicion_tributaria = 'exenta', p.monto, 0)) / NULLIF(SUM(p.monto), 0) exenta,
+                             SUM(IF(p.condicion_tributaria = 'afecta', p.monto, 0)) / NULLIF(SUM(p.monto), 0) afecta
+                        FROM venta_pagos p
+                        JOIN ventas v2 ON v2.id = p.venta_id
+                       WHERE v2.caja_sesion_id = ?
+                       GROUP BY p.venta_id) c ON c.venta_id = v.id
+          WHERE v.caja_sesion_id = ? AND v.estado = 'completada'"
+    );
+    $st->execute([$sesionId, $sesionId]);
+    $f = $st->fetch();
+    $hay = $f['ganancia'] !== null;
+    return ['ganancia'         => $hay ? round((float)$f['ganancia'], 2) : null,
+            'ganancia_parcial' => $hay && (int)$f['sin_costo'] > 0,
+            'ventas_sin_costo' => (float)$f['ventas_sin_costo']];
+}
+
 /**
  * Resumen del turno para el arqueo.
  *
@@ -543,9 +587,7 @@ function resumen_caja(PDO $pdo, int $sesionId): array
     $r['numero_ventas'] = (int)$v['n'];
     $r['ventas_total']  = (float)$v['t'];
     $r['costo_total']   = (float)$v['c'];
-    // Ganancia real del turno. Solo tiene sentido si los productos vendidos
-    // traían precio de costo (el producto común no aporta costo).
-    $r['ganancia'] = $r['costo_total'] > 0 ? $r['ventas_total'] - $r['costo_total'] : null;
+    $r += ganancia_de_turno($pdo, $sesionId);
 
     // Desglose por medio de pago (una venta puede tener varios: pago mixto).
     $st = $pdo->prepare(
@@ -862,8 +904,9 @@ function buscar_producto_pos(PDO $pdo, string $termino, int $limite = 20): array
 
     // El catálogo es compartido por los dos negocios (docs/POS_DISENO.md 7.1), así
     // que la búsqueda ya no se filtra por negocio.
-    $cols = "id, codigo, nombre, precio_venta, precio_costo, departamento, afecto_iva, "
-          . sql_proveedor_principal('productos') . " AS proveedor";
+    // Sin costo ni proveedor a propósito: esto viaja al navegador de la
+    // vendedora. registrar_venta() los toma directo de la base de datos.
+    $cols = "id, codigo, nombre, precio_venta, departamento, afecto_iva";
 
     // Código exacto: el caso del escáner. Devuelve uno solo y listo.
     $st = $pdo->prepare(
@@ -941,6 +984,32 @@ function promociones_vigentes(PDO $pdo, int $negocioId): array
         elseif ($p['departamento'])  $porDepto[$p['departamento']][] = $p;
     }
     return ['producto' => $porProducto, 'departamento' => $porDepto];
+}
+
+/**
+ * Promociones para la copia local de la caja: las vigentes y las que empiezan
+ * dentro de los próximos 7 días, con sus fechas. El navegador aplica solo las
+ * que correspondan al día, así una promoción empieza o vence a tiempo aunque la
+ * caja esté sin internet. Mismo formato que promociones_vigentes().
+ */
+function promociones_para_caja(PDO $pdo, int $negocioId): array
+{
+    $st = $pdo->prepare(
+        "SELECT id, nombre, tipo, producto_id, departamento, cantidad, valor, desde, hasta
+           FROM promociones
+          WHERE activo = 1
+            AND (negocio_id IS NULL OR negocio_id = ?)
+            AND (desde IS NULL OR desde <= CURDATE() + INTERVAL 7 DAY)
+            AND (hasta IS NULL OR hasta >= CURDATE())
+          ORDER BY id"
+    );
+    $st->execute([$negocioId]);
+    $out = ['producto' => [], 'departamento' => []];
+    foreach ($st->fetchAll() as $p) {
+        if ($p['producto_id'])      $out['producto'][(int)$p['producto_id']][] = $p;
+        elseif ($p['departamento']) $out['departamento'][$p['departamento']][] = $p;
+    }
+    return $out;
 }
 
 /**
@@ -1038,42 +1107,38 @@ function total_con_promociones(PDO $pdo, int $negocioId, array $items): float
         $precio = (float)($it['precio_unitario'] ?? 0);
         $pid = isset($it['producto_id']) && $it['producto_id'] ? (int)$it['producto_id'] : null;
         $dep = ($it['departamento'] ?? '') !== '' ? (string)$it['departamento'] : null;
-        $total += promocion_para_linea($promos, $pid, $dep, $cant, $precio)['total'];
+        // El importe que la vendedora ve en pantalla (ver calcular_lineas_venta()).
+        $importe = $it['total_linea'] ?? null;
+        $total += is_numeric($importe) && (float)$importe >= 0 && (float)$importe <= $cant * $precio + 0.01
+            ? (float)$importe
+            : promocion_para_linea($promos, $pid, $dep, $cant, $precio)['total'];
     }
     return round($total, 2);
 }
 
 /**
- * "Firma" del catálogo: cambia si se agregó, editó o borró algún producto.
- * La caja la guarda junto con su copia local y solo vuelve a descargar el
- * catálogo completo si la firma cambió.
- */
-/**
- * Cambia si cambió algo que el catálogo del POS le muestra a la vendedora:
- * los productos en sí, Y también sus proveedores (asignar/quitar uno,
- * cambiar cuál es el principal, renombrar un proveedor) -- antes solo
- * miraba `productos`, así que cambiar el proveedor principal de un
- * producto (que no toca esa tabla) no refrescaba el catálogo ya
- * descargado en los celulares (ver web/CLAUDE.md "Ventas por proveedor").
+ * "Firma" del catálogo: cambia si cambia CUALQUIER dato que el POS le muestra a
+ * la vendedora (producto nuevo, desactivado, código, nombre, precio, categoría
+ * o IVA). La caja la guarda junto con su copia local y solo vuelve a descargar
+ * el catálogo completo si la firma cambió.
+ *
+ * Se calcula sobre el CONTENIDO, no sobre actualizado_en (2026-12-29): esa
+ * fecha tiene precisión de segundos y una importación masiva la deja con la
+ * hora en que se ESCRIBIÓ cada fila, no con la hora en que se confirmó, así que
+ * un cambio podía pasar inadvertido. "v2" obliga a renovar las copias locales
+ * antiguas, que todavía traían el precio de costo.
  */
 function firma_catalogo(PDO $pdo): string
 {
     $f = $pdo->query(
-        "SELECT
-            (SELECT COUNT(*) FROM productos WHERE activo = 1) n,
-            (SELECT COALESCE(MAX(id),0) FROM productos WHERE activo = 1) mx,
-            (SELECT COALESCE(MAX(actualizado_en),'0') FROM productos WHERE activo = 1) act,
-            (SELECT COUNT(*) FROM producto_proveedor) pn,
-            (SELECT COALESCE(MAX(actualizado_en),'0') FROM producto_proveedor) pact,
-            (SELECT COALESCE(MAX(actualizado_en),'0') FROM proveedores) pract"
+        "SELECT COUNT(*) n, COALESCE(SUM(h),0) s, COALESCE(BIT_XOR(h),0) x
+           FROM (SELECT CRC32(CONCAT_WS('|', id, codigo, nombre, COALESCE(precio_venta,0),
+                                        COALESCE(departamento,''), afecto_iva)) h
+                   FROM productos WHERE activo = 1) t"
     )->fetch();
-    return $f['n'] . '-' . $f['mx'] . '-' . $f['act'] . '-' . $f['pn'] . '-' . $f['pact'] . '-' . $f['pract'];
+    return 'v2-' . $f['n'] . '-' . $f['s'] . '-' . $f['x'];
 }
 
-/**
- * Catálogo completo para que la caja lo guarde en el PC y pueda vender sin
- * internet. Solo los campos que necesita la venta (nada de datos de más).
- */
 /** Nombre del proveedor PRINCIPAL de un producto, como subconsulta SQL
  *  reutilizable: el marcado principal=1 si existe; si no, el primero
  *  asociado (por fecha de creación) -- mismo criterio de respaldo que
@@ -1089,13 +1154,16 @@ function sql_proveedor_principal(string $alias = 'p'): string
               LIMIT 1)";
 }
 
+/**
+ * Catálogo completo para que la caja lo guarde en el PC y pueda vender sin
+ * internet. Solo los campos que necesita la venta: el costo y el proveedor NO
+ * viajan (2026-12-29), los pone registrar_venta() desde la base de datos.
+ */
 function catalogo_para_pos(PDO $pdo): array
 {
-    $provSql = sql_proveedor_principal('p');
     $st = $pdo->query(
-        "SELECT p.id, p.codigo, p.nombre, p.precio_venta, p.precio_costo, p.departamento, p.afecto_iva,
-                $provSql AS proveedor
-           FROM productos p WHERE p.activo = 1 ORDER BY p.id"
+        "SELECT id, codigo, nombre, precio_venta, departamento, afecto_iva
+           FROM productos WHERE activo = 1 ORDER BY id"
     );
     $out = [];
     foreach ($st->fetchAll() as $p) {
@@ -1104,9 +1172,7 @@ function catalogo_para_pos(PDO $pdo): array
             'codigo'          => $p['codigo'],
             'nombre'          => $p['nombre'],
             'precio_unitario' => (float)$p['precio_venta'],
-            'costo_unitario'  => $p['precio_costo'] !== null ? (float)$p['precio_costo'] : null,
             'departamento'    => $p['departamento'],
-            'proveedor'       => $p['proveedor'],
             'afecto_iva'      => (int)$p['afecto_iva'],
         ];
     }
@@ -1205,6 +1271,7 @@ function resumen_inventario(PDO $pdo, int $negocioId): array
         "SELECT COUNT(*) con_stock,
                 COALESCE(SUM(s.stock * COALESCE(p.precio_costo,0)),0) valor_costo,
                 COALESCE(SUM(s.stock * COALESCE(p.precio_venta,0)),0) valor_venta,
+                COALESCE(SUM(COALESCE(p.precio_costo,0) <= 0),0) sin_costo,
                 SUM(CASE WHEN s.stock < 0 THEN 1 ELSE 0 END) negativos,
                 SUM(CASE WHEN s.stock_minimo IS NOT NULL AND s.stock <= s.stock_minimo
                          THEN 1 ELSE 0 END) bajos
@@ -1288,6 +1355,86 @@ function proveedores_de(PDO $pdo, int $negocioId, bool $soloActivos = true): arr
     );
     $st->execute([$negocioId]);
     return $st->fetchAll();
+}
+
+/**
+ * Cantidad escrita a mano, para Compras e Inventario: "1.5" y "1,5" son uno y medio
+ * (hasta 3 decimales). "1.500" se rechaza porque puede ser mil quinientos o uno y
+ * medio; "1.234,5" se entiende. $conSigno admite "-2", para restar en un ajuste.
+ * Lanza RuntimeException con el motivo: nunca devuelve una cantidad dudosa.
+ */
+function leer_cantidad(string $texto, bool $conSigno = false): float
+{
+    $t = trim($texto);
+    $n = $conSigno ? preg_replace('/^[+-]/', '', $t) : $t;
+    if (preg_match('/^[1-9]\d*(\.\d{3})+$/', $n)) {
+        throw new RuntimeException('no queda claro si «' . $t . '» son miles o decimales. Escribe '
+            . str_replace('.', '', $t) . (substr_count($n, '.') === 1 ? ' o ' . rtrim(rtrim(str_replace('.', ',', $t), '0'), ',') : '') . '.');
+    }
+    if (preg_match('/^[1-9]\d{0,2}(\.\d{3})+,\d{1,3}$/', $n)) $n = str_replace('.', '', $n);
+    if (!preg_match('/^\d{1,9}([.,]\d{1,3})?$/', $n)) {
+        throw new RuntimeException('la cantidad «' . $t . '» no es válida.');
+    }
+    return (float)str_replace(',', '.', $n) * ($conSigno && $t[0] === '-' ? -1 : 1);
+}
+
+/**
+ * Lee un conteo, "código cantidad" por línea (también "código,cantidad"). Si alguna
+ * cantidad no se entiende no se carga nada. Devuelve [[código, cantidad], ...].
+ */
+function leer_lineas_conteo(string $texto): array
+{
+    $filas = $malas = [];
+    foreach (preg_split('/\R/', $texto) as $n => $linea) {
+        $p = preg_split('/[\s;]+/', $linea, -1, PREG_SPLIT_NO_EMPTY);
+        if (!$p) continue;
+        if (count($p) === 1) $p = explode(',', $p[0], 2);
+        try {
+            if (count($p) < 2) throw new RuntimeException('falta la cantidad.');
+            $cantidad = leer_cantidad(array_pop($p));
+            $filas[] = [implode(' ', $p), $cantidad];
+        } catch (RuntimeException $e) {
+            $malas[] = 'Línea ' . ($n + 1) . ': ' . $e->getMessage();
+        }
+    }
+    if ($malas) {
+        throw new RuntimeException('No se cargó nada. ' . implode(' ', array_slice($malas, 0, 5))
+            . (count($malas) > 5 ? ' Y ' . (count($malas) - 5) . ' más.' : ''));
+    }
+    return $filas;
+}
+
+/**
+ * Lee "código cantidad [costo]", una línea por producto. Si una línea no se
+ * entiende no se registra ninguna: es preferible corregirla a sumar mal el stock.
+ * El costo se devuelve siempre neto.
+ */
+function leer_lineas_compra(string $texto, bool $costoConIva): array
+{
+    require_once __DIR__ . '/ui.php';   // numero_escrito()
+    $items = [];
+    foreach (preg_split('/\R/', $texto) as $n => $linea) {
+        $p = preg_split('/[\s;]+/', $linea, -1, PREG_SPLIT_NO_EMPTY);
+        if (!$p) continue;
+        $donde = 'Línea ' . ($n + 1) . ': ';
+        if (count($p) < 2 || count($p) > 3) {
+            throw new RuntimeException($donde . 'escribe código, cantidad y, si quieres, el costo.');
+        }
+        try {
+            $cant = leer_cantidad($p[1]);
+        } catch (RuntimeException $e) {
+            throw new RuntimeException($donde . $e->getMessage());
+        }
+        if ($cant <= 0) throw new RuntimeException($donde . 'la cantidad «' . $p[1] . '» no es válida.');
+        $costo = null;
+        if (isset($p[2])) {
+            $costo = preg_match('/^\$?[\d.,]+$/', $p[2]) ? numero_escrito($p[2]) : null;
+            if ($costo === null) throw new RuntimeException($donde . 'el costo «' . $p[2] . '» no es válido.');
+            $costo = $costo > 0 ? round($costoConIva ? $costo / FACTOR_IVA : $costo, 2) : null;
+        }
+        $items[] = ['codigo' => $p[0], 'cantidad' => $cant, 'costo_unitario' => $costo];
+    }
+    return $items;
 }
 
 /**
@@ -1429,23 +1576,182 @@ function venta_por_uuid(PDO $pdo, string $uuid): ?array
     return $st->fetch() ?: null;
 }
 
+/** Total con que se registró una venta (cuenta también lo devuelto después). */
+function total_original_venta(PDO $pdo, int $ventaId): float
+{
+    $st = $pdo->prepare("SELECT COALESCE(SUM(total),0) FROM venta_items WHERE venta_id = ?");
+    $st->execute([$ventaId]);
+    return (float)$st->fetchColumn();
+}
+
+/**
+ * Arma las líneas de una venta y sus totales. La usan el endpoint (para validar
+ * los pagos) y registrar_venta() (para grabarla), así nunca discrepan.
+ *
+ * REGLA (2026-12-29): lo que la vendedora le cobró al cliente es lo que vale.
+ * La caja manda en cada línea `total_linea` y `promocion_id`: el importe que
+ * estaba en pantalla. Si mientras tanto cambió el precio o la promoción, la
+ * venta conserva ese importe y la diferencia queda anotada en `diferencias`
+ * para que un administrador la vea en Auditoría -- nunca en silencio.
+ *
+ * Sin `total_linea` (cajas con una pantalla antigua) se aplican las promociones
+ * vigentes. Si además la venta es $diferida (ya cobrada, subió después) y los
+ * pagos no calzan, manda lo que pagó el cliente: la rebaja se reparte entre
+ * las líneas y también queda anotada.
+ *
+ * El costo y el proveedor salen de la base de datos, nunca del navegador (salvo
+ * el costo de una venta antigua en cola, que ya lo traía de ese día).
+ */
+function calcular_lineas_venta(PDO $pdo, int $negocioId, array $items,
+                               float $sumaPagos = 0.0, bool $diferida = false): array
+{
+    $ids = [];
+    foreach ($items as $it) {
+        if (!is_array($it)) throw new RuntimeException('Hay una línea de la venta con datos inválidos.');
+        if (!empty($it['producto_id'])) $ids[(int)$it['producto_id']] = true;
+    }
+    $productos = [];
+    if ($ids) {
+        $ph = implode(',', array_fill(0, count($ids), '?'));
+        $st = $pdo->prepare(
+            "SELECT id, activo, precio_venta, precio_costo, " . sql_proveedor_principal('productos') . " AS proveedor
+               FROM productos WHERE id IN ($ph)"
+        );
+        $st->execute(array_keys($ids));
+        foreach ($st->fetchAll() as $p) $productos[(int)$p['id']] = $p;
+    }
+
+    $promos = promociones_vigentes($pdo, $negocioId);
+    $lineas = [];
+    $diferencias = [];
+    $subtotal = 0.0; $costoTotal = 0.0; $total = 0.0;
+    $todasConImporte = true;
+
+    foreach ($items as $it) {
+        $nombre = trim((string)($it['nombre'] ?? ''));
+        $cant   = (float)($it['cantidad'] ?? 0);
+        $precio = (float)($it['precio_unitario'] ?? 0);
+        if ($nombre === '' || $cant <= 0 || $precio < 0) {
+            throw new RuntimeException('Hay una línea de la venta con datos inválidos.');
+        }
+        $pid  = !empty($it['producto_id']) ? (int)$it['producto_id'] : null;
+        $prod = $pid !== null ? ($productos[$pid] ?? null) : null;
+        $dep  = ($it['departamento'] ?? '') !== '' ? (string)$it['departamento'] : null;
+        $normal = round($cant * $precio, 2);
+        $ap = promocion_para_linea($promos, $pid, $dep, $cant, $precio);
+        $totalLinea  = max(0.0, $ap['total']);
+        $promocionId = $ap['promocion'] ? (int)$ap['promocion']['id'] : null;
+
+        $importe = $it['total_linea'] ?? null;
+        if (is_numeric($importe) && (float)$importe >= 0 && (float)$importe <= $normal + 0.01) {
+            $importe = round((float)$importe, 2);
+            if (abs($importe - $totalLinea) > 0.5) {
+                $diferencias[] = ['tipo' => 'promocion', 'producto' => $nombre,
+                                  'cobrado' => $importe, 'actual' => $totalLinea];
+            }
+            $totalLinea  = $importe;
+            $promocionId = !empty($it['promocion_id']) ? (int)$it['promocion_id'] : null;
+        } else {
+            $todasConImporte = false;
+        }
+
+        if ($pid !== null && !$prod) {
+            $diferencias[] = ['tipo' => 'eliminado', 'producto' => $nombre, 'cobrado' => $precio, 'actual' => null];
+        } elseif ($prod && !(int)$prod['activo']) {
+            $diferencias[] = ['tipo' => 'desactivado', 'producto' => $nombre, 'cobrado' => $precio, 'actual' => null];
+        } elseif ($prod && abs((float)$prod['precio_venta'] - $precio) > 0.5) {
+            $diferencias[] = ['tipo' => 'precio', 'producto' => $nombre,
+                              'cobrado' => $precio, 'actual' => (float)$prod['precio_venta']];
+        }
+
+        $costo = $prod && $prod['precio_costo'] !== null ? (float)$prod['precio_costo'] : null;
+        if ($diferida && isset($it['costo_unitario']) && is_numeric($it['costo_unitario'])) {
+            $costo = (float)$it['costo_unitario'];
+        }
+        if ($costo !== null) $costoTotal += $costo * $cant;
+
+        $subtotal += $normal;
+        $total    += $totalLinea;
+        $lineas[] = [
+            // Un producto borrado del catálogo no puede quedar enlazado (la base
+            // de datos lo rechaza): la línea conserva su nombre, código y precio.
+            'producto_id'     => $prod ? $pid : null,
+            'codigo'          => ($it['codigo'] ?? '') !== '' ? mb_substr((string)$it['codigo'], 0, 40) : null,
+            'nombre'          => mb_substr($nombre, 0, 255),
+            'departamento'    => $dep !== null ? mb_substr($dep, 0, 150) : null,
+            'proveedor'       => $prod && ($prod['proveedor'] ?? '') !== '' ? mb_substr((string)$prod['proveedor'], 0, 150) : null,
+            'cantidad'        => $cant,
+            'precio_unitario' => $precio,
+            'descuento'       => round($normal - $totalLinea, 2),
+            'total'           => $totalLinea,
+            'costo_unitario'  => $costo,
+            'afecto_iva'      => !empty($it['afecto_iva']) ? 1 : 0,
+            'promocion_id'    => $promocionId,
+        ];
+    }
+
+    // Venta ya cobrada, guardada por una pantalla antigua (sin importes por
+    // línea), y las promociones cambiaron: manda lo que pagó el cliente.
+    if ($diferida && !$todasConImporte && abs($sumaPagos - $total) > 1
+        && $sumaPagos > 0 && $sumaPagos <= $subtotal + 1) {
+        $diferencias[] = ['tipo' => 'promocion', 'producto' => 'Total de la venta',
+                          'cobrado' => $sumaPagos, 'actual' => round($total, 2)];
+        $factor = $subtotal > 0 ? min(1.0, $sumaPagos / $subtotal) : 1.0;
+        $total = 0.0;
+        $ultima = count($lineas) - 1;
+        foreach ($lineas as $i => &$l) {
+            $normal = round($l['cantidad'] * $l['precio_unitario'], 2);
+            // La última línea absorbe el redondeo para que la suma sea exacta.
+            $l['total'] = $i === $ultima
+                ? max(0.0, min($normal, round($sumaPagos - $total, 2)))
+                : round($normal * $factor);
+            $l['descuento'] = round($normal - $l['total'], 2);
+            $l['promocion_id'] = null;
+            $total += $l['total'];
+        }
+        unset($l);
+    }
+
+    // Una promoción borrada tampoco puede quedar enlazada.
+    $idsPromo = array_values(array_unique(array_filter(array_column($lineas, 'promocion_id'))));
+    if ($idsPromo) {
+        $ph = implode(',', array_fill(0, count($idsPromo), '?'));
+        $st = $pdo->prepare("SELECT id FROM promociones WHERE id IN ($ph)");
+        $st->execute($idsPromo);
+        $existen = array_map('intval', $st->fetchAll(PDO::FETCH_COLUMN));
+        foreach ($lineas as &$l) {
+            if ($l['promocion_id'] !== null && !in_array($l['promocion_id'], $existen, true)) $l['promocion_id'] = null;
+        }
+        unset($l);
+    }
+
+    $total = round($total, 2);
+    return ['lineas' => $lineas, 'subtotal' => round($subtotal, 2),
+            'descuentos' => round($subtotal - $total, 2), 'total' => $total,
+            'costo_total' => $costoTotal, 'diferencias' => $diferencias];
+}
+
 /**
  * Registra una venta completa (cabecera + líneas + pagos) en una transacción.
  *
  * IDEMPOTENTE: si el uuid ya existe devuelve la venta previa sin duplicar nada.
  * Así los reintentos de la caja (o un doble clic) nunca cobran dos veces.
  *
- * Los totales se RECALCULAN acá desde las líneas: nunca se confía en el total
- * que manda el navegador.
+ * Los totales se calculan acá desde las líneas (ver calcular_lineas_venta()).
  *
  * $items: [{producto_id?, codigo?, nombre, cantidad, precio_unitario,
- *           descuento?, departamento?, costo_unitario?, afecto_iva?}]
+ *           total_linea?, promocion_id?, departamento?, afecto_iva?}]
  * $pagos: [{medio, monto, referencia?}]
+ * $fueraDeCierre: null siempre, salvo al regularizar desde Auditoría una venta de
+ * una caja ya cerrada (['omitir_stock' => ids], ver App\Models\VentaFueraCierre).
+ * $diferida: la venta ya se cobró antes (cola sin conexión o reintento desde
+ *            Auditoría) y recién ahora llega al servidor.
  */
 function registrar_venta(PDO $pdo, array $usuario, array $sesion, string $uuid,
                          array $items, array $pagos, ?float $pagoCon = null,
                          string $origen = 'online', string $nota = '',
-                         ?int $clienteId = null, ?string $fechaOriginal = null): array
+                         ?int $clienteId = null, ?string $fechaOriginal = null,
+                         bool $diferida = false, ?array $fueraDeCierre = null): array
 {
     if ($previa = venta_por_uuid($pdo, $uuid)) {
         return ['venta' => $previa, 'duplicada' => true];
@@ -1465,54 +1771,16 @@ function registrar_venta(PDO $pdo, array $usuario, array $sesion, string $uuid,
         }
     }
 
-    // Normaliza las líneas y calcula los totales del lado del servidor.
-    // Las promociones se recalculan ACÁ: nunca se confía en el descuento que
-    // manda el navegador (podría manipularse).
-    $promos = promociones_vigentes($pdo, (int)$sesion['negocio_id']);
-    $lineas = [];
-    $subtotal = 0.0; $descuentos = 0.0; $costoTotal = 0.0;
-    foreach ($items as $it) {
-        $nombre = trim((string)($it['nombre'] ?? ''));
-        $cant   = (float)($it['cantidad'] ?? 0);
-        $precio = (float)($it['precio_unitario'] ?? 0);
-        if ($nombre === '' || $cant <= 0 || $precio < 0) {
-            throw new RuntimeException('Hay una línea de la venta con datos inválidos.');
-        }
-        $pid = isset($it['producto_id']) && $it['producto_id'] ? (int)$it['producto_id'] : null;
-        $dep = ($it['departamento'] ?? '') !== '' ? (string)$it['departamento'] : null;
-        $ap  = promocion_para_linea($promos, $pid, $dep, $cant, $precio);
-        $desc = $ap['descuento'];
-        $totalLinea = $ap['total'];
-        if ($totalLinea < 0) $totalLinea = 0.0;
-
-        $costoUnit = isset($it['costo_unitario']) && $it['costo_unitario'] !== null
-                   ? (float)$it['costo_unitario'] : null;
-        if ($costoUnit !== null) $costoTotal += $costoUnit * $cant;
-
-        $subtotal   += $cant * $precio;
-        $descuentos += $desc;
-        $lineas[] = [
-            'producto_id'     => isset($it['producto_id']) && $it['producto_id'] ? (int)$it['producto_id'] : null,
-            'codigo'          => ($it['codigo'] ?? '') !== '' ? substr((string)$it['codigo'], 0, 40) : null,
-            'nombre'          => substr($nombre, 0, 255),
-            'departamento'    => ($it['departamento'] ?? '') !== '' ? substr((string)$it['departamento'], 0, 150) : null,
-            'proveedor'       => ($it['proveedor'] ?? '') !== '' ? substr((string)$it['proveedor'], 0, 150) : null,
-            'cantidad'        => $cant,
-            'precio_unitario' => $precio,
-            'descuento'       => $desc,
-            'total'           => $totalLinea,
-            'costo_unitario'  => $costoUnit,
-            'afecto_iva'      => !empty($it['afecto_iva']) ? 1 : 0,
-            'promocion_id'    => $ap['promocion'] ? (int)$ap['promocion']['id'] : null,
-        ];
-    }
-    $total = round($subtotal - $descuentos, 2);
-    if ($total < 0) $total = 0.0;
-
     // Los pagos deben cubrir exactamente el total (tolerancia de 1 peso por
     // redondeos). El vuelto NO es un pago negativo: se calcula aparte.
     $sumaPagos = 0.0;
     foreach ($pagos as $p) $sumaPagos += (float)($p['monto'] ?? 0);
+    $calc = calcular_lineas_venta($pdo, (int)$sesion['negocio_id'], $items, $sumaPagos, $diferida);
+    $lineas     = $calc['lineas'];
+    $subtotal   = $calc['subtotal'];
+    $descuentos = $calc['descuentos'];
+    $costoTotal = $calc['costo_total'];
+    $total      = $calc['total'];
     if (abs($sumaPagos - $total) > 1) {
         throw new RuntimeException('Los pagos no suman el total de la venta.');
     }
@@ -1557,15 +1825,43 @@ function registrar_venta(PDO $pdo, array $usuario, array $sesion, string $uuid,
         // que una venta quede en una sesión que ya se cerró y cuyo corte ya
         // se generó. Ver web/CLAUDE.md "Concurrencia entre ventas y cierres
         // de caja".
-        $stCaja = $pdo->prepare("SELECT estado FROM caja_sesiones WHERE id = ? FOR UPDATE");
+        $stCaja = $pdo->prepare("SELECT estado, abierto_en, cerrado_en FROM caja_sesiones WHERE id = ? FOR UPDATE");
         $stCaja->execute([(int)$sesion['id']]);
-        $estadoCaja = $stCaja->fetchColumn();
+        $filaCaja = $stCaja->fetch();
+        $estadoCaja = $filaCaja ? $filaCaja['estado'] : false;
+        // Con el candado tomado se vuelve a mirar el uuid: si otro envío de esta
+        // misma venta (reintento, otra pestaña) acaba de entrar, no se repite.
+        if ($previa = venta_por_uuid($pdo, $uuid)) {
+            if ($propia) $pdo->commit();
+            return ['venta' => $previa, 'duplicada' => true];
+        }
         if ($estadoCaja === false) {
             throw new RuntimeException('Esa sesión de caja ya no existe.');
         }
-        if ($estadoCaja !== 'abierta') {
+        // Venta fuera de cierre (ver App\Models\VentaFueraCierre): al revés, solo
+        // vale para una caja YA cerrada. Con la caja abierta corresponde el
+        // registro normal, que sí suma al turno.
+        if ($fueraDeCierre !== null && $estadoCaja !== 'cerrada') {
+            throw new RuntimeException('La caja de esa venta sigue abierta: usa «Reintentar» para sumarla a su turno.');
+        }
+        if ($fueraDeCierre === null && $estadoCaja !== 'abierta') {
             throw new RuntimeException('La caja ya fue cerrada; no se puede registrar la venta ahí.');
         }
+
+        // Venta sincronizada tarde: se respeta la fecha/hora ORIGINAL siempre que
+        // sea un valor sano (nunca en el futuro, con un pequeño margen por
+        // desfase de reloj; nunca antes de que se abriera esa caja) -- si no,
+        // se usa la hora actual como siempre.
+        // Fuera de cierre, "ahora" pondría la venta en otro día: el respaldo es la
+        // hora en que se cerró su caja.
+        $momento = $fueraDeCierre !== null ? (int)strtotime((string)$filaCaja['cerrado_en']) : time();
+        if ($fechaOriginal !== null) {
+            $ts = strtotime($fechaOriginal);
+            if ($ts !== false && $ts <= time() + 60) {
+                $momento = max($ts, (int)strtotime((string)$filaCaja['abierto_en']));
+            }
+        }
+        $fechaVenta = date('Y-m-d H:i:s', $momento);
 
         // El folio es correlativo por negocio. Con varias cajas a la vez dos
         // podrían calcular el mismo número: el UNIQUE (negocio_id, folio) lo
@@ -1575,33 +1871,18 @@ function registrar_venta(PDO $pdo, array $usuario, array $sesion, string $uuid,
             $st = $pdo->prepare("SELECT COALESCE(MAX(folio),0)+1 FROM ventas WHERE negocio_id = ?");
             $st->execute([$negocioId]);
             $folio = (int)$st->fetchColumn();
-            // Venta offline sincronizada tarde (ver PosApiController::index(),
-            // acción 'cobrar'): se respeta la fecha/hora ORIGINAL de la venta
-            // en vez de la del momento de sincronizar, siempre que sea un
-            // valor sano (nunca en el futuro, con un pequeño margen por
-            // desfase de reloj del celular) -- si no, se usa NOW() como
-            // siempre.
-            $fechaSql = 'NOW()';
-            $fechaValor = [];
-            if ($fechaOriginal !== null) {
-                $ts = strtotime($fechaOriginal);
-                if ($ts !== false && $ts <= time() + 60) {
-                    $fechaSql = '?';
-                    $fechaValor = [date('Y-m-d H:i:s', $ts)];
-                }
-            }
             try {
                 $st = $pdo->prepare(
                     "INSERT INTO ventas (uuid, negocio_id, caja_sesion_id, usuario_id, cliente_id,
                                          folio, fecha, subtotal, descuento_total, total, costo_total,
                                          pago_con, vuelto, origen, nota)
-                     VALUES (?,?,?,?,?,?,$fechaSql,?,?,?,?,?,?,?,?)"
+                     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
                 );
-                $st->execute(array_merge([$uuid, $negocioId, (int)$sesion['id'], $usuario['id'] ?? null,
-                              $clienteId, $folio], $fechaValor, [
+                $st->execute([$uuid, $negocioId, (int)$sesion['id'], $usuario['id'] ?? null,
+                              $clienteId, $folio, $fechaVenta,
                               round($subtotal, 2), round($descuentos, 2), $total,
                               ($costoTotal > 0 ? round($costoTotal, 2) : null),
-                              $pagoCon, $vuelto, $origen, ($nota !== '' ? $nota : null)]));
+                              $pagoCon, $vuelto, $origen, ($nota !== '' ? $nota : null)]);
                 $ventaId = (int)$pdo->lastInsertId();
                 break;
             } catch (PDOException $e) {
@@ -1629,7 +1910,8 @@ function registrar_venta(PDO $pdo, array $usuario, array $sesion, string $uuid,
         }
 
         $stP = $pdo->prepare(
-            "INSERT INTO venta_pagos (venta_id, medio, monto, referencia, verificado_automaticamente) VALUES (?,?,?,?,?)"
+            "INSERT INTO venta_pagos (venta_id, medio, monto, referencia, verificado_automaticamente, mp_terminal_id, condicion_tributaria)
+             VALUES (?,?,?,?,?,?,?)"
         );
         foreach ($pagos as $p) {
             $medio = (string)($p['medio'] ?? 'efectivo');
@@ -1637,6 +1919,7 @@ function registrar_venta(PDO $pdo, array $usuario, array $sesion, string $uuid,
                 throw new RuntimeException('Medio de pago desconocido: ' . $medio);
             }
             $referencia = ($p['referencia'] ?? '') !== '' ? $p['referencia'] : null;
+            $mpTerminalId = null;
             // Verificación de transferencias (Mercado Pago, ver web/CLAUDE.md):
             // 'reserva_token' (opcional) es el id de transferencia_reservas que
             // dejó la acción 'verificar_transferencia' (PosApiController). Se
@@ -1669,13 +1952,55 @@ function registrar_venta(PDO $pdo, array $usuario, array $sesion, string $uuid,
                     }
                 }
             }
-            $stP->execute([$ventaId, $medio, (float)($p['monto'] ?? 0), $referencia, $verificado]);
+            // Cobro con tarjeta (o efectivo, Etapa 2) por Mercado Pago Point
+            // (ver web/CLAUDE.md, "Mercado Pago Point"): mismo criterio que la
+            // transferencia de arriba -- 'orden_id' (opcional) es el id de
+            // mp_point_orden que dejó 'punto_enviar_cobro'. Se consume ACÁ,
+            // dentro de esta misma transacción, con un UPDATE condicionado a
+            // estado='aprobada' + monto exacto -- nunca se confía en que el
+            // navegador diga que aprobó.
+            $ordenId = isset($p['orden_id']) ? (int)$p['orden_id'] : 0;
+            if (in_array($medio, ['tarjeta', 'efectivo'], true) && $ordenId > 0) {
+                if (\App\Models\MpPointOrden::consumir($pdo, $ordenId, $ventaId, $negocioId, (float)($p['monto'] ?? 0))) {
+                    $verificado = 1;
+                    $stOrden = $pdo->prepare("SELECT payment_id, terminal_id, condicion_tributaria FROM mp_point_orden WHERE id = ?");
+                    $stOrden->execute([$ordenId]);
+                    $filaOrden = $stOrden->fetch();
+                    $mpTerminalId = $filaOrden['terminal_id'] ?? null;
+                    // Manda la condición con que la máquina cobró, no la que diga el navegador.
+                    $p['condicion_tributaria'] = $filaOrden['condicion_tributaria'] ?? $p['condicion_tributaria'] ?? null;
+                    if ($referencia === null) {
+                        $referencia = $filaOrden['payment_id'] ?? null;
+                    }
+                } elseif ($medio === 'efectivo') {
+                    // El dinero YA está físicamente en la caja -- la venta en
+                    // efectivo se registra igual aunque la orden no haya
+                    // llegado a 'aprobada' (rechazada/revisar_medio/
+                    // error_conexion/etc). Se deja un rastro trazable (sin
+                    // inventar una verificación que no ocurrió) para que un
+                    // admin pueda revisarla después contra Mercado Pago --
+                    // nunca se bloquea el cobro en efectivo por esto.
+                    \App\Models\MpPointOrden::vincularSinConsumir($pdo, $ordenId, $ventaId, $negocioId);
+                }
+                // Tarjeta: si no se pudo consumir (no aprobada, ya consumida,
+                // monto distinto), la línea queda como tarjeta manual sin
+                // marca de verificada -- nunca se vincula sin confirmar, a
+                // diferencia de efectivo (ahí el pago ya ocurrió de verdad).
+            }
+            $condicionTributaria = isset($p['condicion_tributaria']) && $p['condicion_tributaria'] !== null
+                ? (string)$p['condicion_tributaria'] : null;
+            $stP->execute([$ventaId, $medio, (float)($p['monto'] ?? 0), $referencia, $verificado, $mpTerminalId, $condicionTributaria]);
         }
 
         // Descuenta el stock de lo vendido (solo si el negocio lleva control).
+        // Fuera de cierre se saltan los productos que un conteo posterior a la
+        // venta ya dejó en su cantidad real: descontarlos sería hacerlo dos veces.
+        $omitirStock = $fueraDeCierre['omitir_stock'] ?? [];
         foreach ($lineas as $l) {
+            if ($l['producto_id'] && in_array((int)$l['producto_id'], $omitirStock, true)) continue;
             mover_stock($pdo, $usuario, $negocioId, $l['producto_id'], -$l['cantidad'],
-                        'venta', 'venta', $ventaId, 'Venta N° ' . $folio);
+                        'venta', 'venta', $ventaId, 'Venta N° ' . $folio
+                        . ($fueraDeCierre !== null ? ' (fuera de cierre, vendida el ' . date('d-m-Y H:i', $momento) . ')' : ''));
         }
 
         // La parte fiada se anota como deuda del cliente en el modulo Fiados.
@@ -1683,8 +2008,13 @@ function registrar_venta(PDO $pdo, array $usuario, array $sesion, string $uuid,
         if ($montoCredito > 0) {
             $pdo->prepare(
                 "INSERT INTO fiados (cliente_id, fecha, monto, descripcion, venta_id)
-                 VALUES (?, CURDATE(), ?, ?, ?)"
-            )->execute([$clienteId, $montoCredito, 'Venta N° ' . $folio, $ventaId]);
+                 VALUES (?, ?, ?, ?, ?)"
+            )->execute([$clienteId, substr($fechaVenta, 0, 10), $montoCredito, 'Venta N° ' . $folio, $ventaId]);
+        }
+
+        if ($calc['diferencias']) {
+            anotar_diferencias_venta($pdo, $uuid, $ventaId, $folio, $usuario, $sesion,
+                $items, $pagos, $fechaVenta, $calc['diferencias']);
         }
 
         if ($propia) $pdo->commit();
@@ -1696,6 +2026,38 @@ function registrar_venta(PDO $pdo, array $usuario, array $sesion, string $uuid,
     $st = $pdo->prepare("SELECT * FROM ventas WHERE id = ?");
     $st->execute([$ventaId]);
     return ['venta' => $st->fetch(), 'duplicada' => false];
+}
+
+/**
+ * Deja en Auditoría → "Ventas por revisar" una venta YA registrada cuyo precio,
+ * promoción o producto no coincide con el catálogo actual. Es solo un aviso: la
+ * venta está cobrada y contabilizada con sus valores originales. Si no se puede
+ * anotar, la venta se registra igual (el aviso nunca bloquea un cobro).
+ */
+function anotar_diferencias_venta(PDO $pdo, string $uuid, int $ventaId, int $folio, array $usuario,
+                                  array $sesion, array $items, array $pagos, string $fecha, array $diferencias): void
+{
+    require_once __DIR__ . '/ui.php';   // clp()
+    $etiquetas = ['precio' => 'cambió el precio', 'promocion' => 'cambió la promoción',
+                  'eliminado' => 'producto eliminado', 'desactivado' => 'producto desactivado'];
+    $partes = [];
+    foreach ($diferencias as $d) {
+        $partes[] = $d['producto'] . ': ' . ($etiquetas[$d['tipo']] ?? $d['tipo'])
+                  . ($d['actual'] !== null ? ' (cobrado ' . clp($d['cobrado']) . ', actual ' . clp($d['actual']) . ')' : '');
+    }
+    try {
+        $pdo->prepare(
+            "INSERT INTO ventas_revision (uuid, negocio_id, usuario_id, vendedora_nombre, caja_sesion_id, motivo, payload, tipo, venta_id)
+             VALUES (?,?,?,?,?,?,?,'diferencia',?)
+             ON DUPLICATE KEY UPDATE uuid = uuid"
+        )->execute([$uuid, (int)$sesion['negocio_id'], $usuario['id'] ?? null, $usuario['nombre'] ?? null, (int)$sesion['id'],
+                    mb_substr('Venta N° ' . $folio . ' · ' . implode('; ', $partes), 0, 255),
+                    json_encode(['uuid' => $uuid, 'items' => $items, 'pagos' => $pagos, 'creado_en' => $fecha,
+                                 'diferencias' => $diferencias], JSON_UNESCAPED_UNICODE),
+                    $ventaId]);
+    } catch (PDOException $e) {
+        error_log('No se pudo anotar la diferencia de la venta ' . $uuid . ': ' . $e->getMessage());
+    }
 }
 
 /**
@@ -1786,6 +2148,17 @@ function anular_venta(PDO $pdo, array $usuario, int $ventaId, string $motivo): a
             "UPDATE transferencia_reservas
                 SET venta_id = NULL, consumida_en = NULL, expira_en = DATE_SUB(NOW(), INTERVAL 1 SECOND)
               WHERE venta_id = ?"
+        )->execute([$ventaId]);
+
+        // Mercado Pago Point (ver web/CLAUDE.md, "Mercado Pago Point"): mismo
+        // criterio que arriba, pero SIN cancelar ni reembolsar nada en
+        // Mercado Pago -- el dinero ya se cobró de verdad en la terminal.
+        // Anular una venta en Minimark nunca dispara una devolución real
+        // (pedido explícito del dueño); solo se libera el vínculo local, por
+        // si la vendedora se equivocó de carrito y la venta correcta necesita
+        // asociarse a esa misma orden después.
+        $pdo->prepare(
+            "UPDATE mp_point_orden SET venta_id = NULL, consumida_en = NULL WHERE venta_id = ?"
         )->execute([$ventaId]);
 
         if ($propia) $pdo->commit();

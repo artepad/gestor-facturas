@@ -89,7 +89,7 @@ $vistaDiasLabel = ['todos' => 'Todos los días', 'semana' => 'Solo lunes a viern
         </script>
         <?php endif; ?>
 
-        <?php if ($exito): ?><div class="panel exito"><p><?= e($exito) ?></p></div><?php endif; ?>
+        <?php if ($exito): ?><div class="aviso-flash flash-ok"><?= e($exito) ?></div><?php endif; ?>
 
         <?php if (!$trabajador): ?>
             <div class="panel"><p class="vacio">Tu usuario no tiene una ficha de trabajador asociada -- no hay nada que mostrar.</p></div>
@@ -258,7 +258,7 @@ $vistaDiasLabel = ['todos' => 'Todos los días', 'semana' => 'Solo lunes a viern
                     ninguna (se te olvidó marcar), esto pide agregarla. Un administrador revisa la solicitud
                     antes de que se aplique -- tu marcación original nunca se borra ni se modifica directo.
                 </p>
-                <?php if ($error): ?><div class="error"><?= e($error) ?></div><?php endif; ?>
+                <?php if ($error): ?><div class="aviso-flash flash-error"><?= e($error) ?></div><?php endif; ?>
                 <form method="post" action="<?= e('mi_asistencia.php?' . $urlFiltros) ?>">
                     <?= campo_csrf() ?>
                     <input type="hidden" name="accion" value="solicitar_correccion">

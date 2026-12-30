@@ -26,7 +26,7 @@ $vistaDiasLabel = ['todos' => 'Todos los días', 'semana' => 'Solo lunes a viern
             <a class="btn gris" href="trabajadores.php">Volver a Trabajadores</a>
         </div>
 
-        <?php if ($error): ?><div class="error"><?= e($error) ?></div><?php endif; ?>
+        <?php if ($error): ?><div class="aviso-flash flash-error"><?= e($error) ?></div><?php endif; ?>
 
         <div class="panel">
             <form method="get" class="filtros">

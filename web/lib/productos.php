@@ -74,12 +74,19 @@ function _prod_col_indice(string $ref): int
     return $n - 1;
 }
 
-/** Parsea un precio del Excel (texto chileno "$2.000") a número entero o null. */
-function _prod_precio($v): ?float
+/**
+ * Precio del Excel a número, o null. Una celda numérica usa siempre punto decimal
+ * (546.22); una de texto puede venir "$2.000", "546,22" o "1.290,50".
+ */
+function _prod_precio($v, bool $celdaNumerica = false, int $decimales = 0): ?float
 {
-    if ($v === null) return null;
-    $s = preg_replace('/[^\d]/', '', (string)$v);  // deja solo dígitos
-    return $s === '' ? null : (float)$s;
+    require_once __DIR__ . '/ui.php';   // numero_escrito()
+    if ($celdaNumerica && is_numeric($v)) {
+        $n = (float)$v >= 0 ? (float)$v : null;
+    } else {
+        $n = numero_escrito($v);
+    }
+    return $n === null ? null : round($n, $decimales);
 }
 
 /**
@@ -144,8 +151,11 @@ function parsear_excel_productos(string $ruta): array
     foreach ($xml->sheetData->row as $row) {
         // Junta las celdas de la fila por índice de columna.
         $celdas = [];
+        $numericas = [];
         foreach ($row->c as $c) {
-            $celdas[_prod_col_indice((string)$c['r'])] = trim($valor($c));
+            $i = _prod_col_indice((string)$c['r']);
+            $celdas[$i] = trim($valor($c));
+            $numericas[$i] = in_array((string)$c['t'], ['', 'n'], true);
         }
         if (!$celdas) continue;
 
@@ -176,7 +186,9 @@ function parsear_excel_productos(string $ruta): array
             if ($campo === 'codigo' || $campo === 'nombre') {
                 $fila[$campo] = $celda;
             } elseif (in_array($campo, ['precio_costo','precio_venta','precio_mayoreo'], true)) {
-                $fila[$campo] = _prod_precio($celda);
+                // El costo conserva los centavos (al quitarle el IVA queda con decimales);
+                // los precios de venta van en pesos enteros.
+                $fila[$campo] = _prod_precio($celda, $numericas[$idx] ?? false, $campo === 'precio_costo' ? 2 : 0);
             } elseif ($campo === 'activo') {
                 // Columna "Estado" del formato propio: Activo/Inactivo (cualquier
                 // otro texto, o celda vacía, se trata como "no especificado" —
@@ -840,12 +852,10 @@ function generar_excel_productos(array $filas): string
             if ($campo === 'activo') {
                 $valor = ((int)($valor ?? 1) === 1) ? 'Activo' : 'Inactivo';
             }
-            // La BD guarda los precios con ".00" (columnas DECIMAL), pero el CLP no
-            // tiene centavos y _prod_precio() interpreta ese punto como separador de
-            // miles al reimportar (690.00 -> 69000). Se escribe como entero para que
-            // el ciclo exportar->reimportar no multiplique el precio por 100.
+            // El costo sale con sus centavos (546.22), para que exportar y volver a
+            // importar no lo cambie; el precio de venta, en pesos enteros.
             if (in_array($campo, ['precio_costo', 'precio_venta'], true) && $valor !== null && $valor !== '') {
-                $valor = (int)round((float)$valor);
+                $valor = round((float)$valor, $campo === 'precio_costo' ? 2 : 0);
             }
             $filasXml .= $celdaXml($c, $i + 2, $valor, $estiloColumna[$c], $campo === 'codigo');
         }

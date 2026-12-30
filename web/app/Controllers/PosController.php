@@ -7,7 +7,9 @@ use App\Core\Database;
 use App\Core\Session;
 use App\Core\View;
 use App\Models\CajaSesion;
+use App\Models\CajaTerminalPredeterminada;
 use App\Models\Configuracion;
+use App\Models\MpPointTerminal;
 use App\Models\NegocioMercadoPago;
 use App\Models\Promocion;
 use App\Models\Reposicion;
@@ -46,7 +48,7 @@ final class PosController extends BaseController
         $ultima   = Venta::ultimaDelTurno((int)$sesion['id']);
         $resumen  = CajaSesion::resumen((int)$sesion['id']);
         $avisoLarga = CajaSesion::avisoSiLlevaMuchoAbierta($sesion);
-        $promos   = Promocion::vigentes((int)$sesion['negocio_id']);
+        $promos   = Promocion::paraCaja((int)$sesion['negocio_id']);
         $csrfToken = Session::tokenCsrf();
         // Caja Express: celular/tablet sin efectivo (ver CLAUDE.md, módulo
         // Ventas/POS). La vista oculta todo lo que implique efectivo; el
@@ -64,6 +66,35 @@ final class PosController extends BaseController
         // tiene activado Y configurado -- para el resto, cero cambio visual.
         $mpActivo = NegocioMercadoPago::activadoPara((int)$sesion['negocio_id']);
         $mpVentanaMinutos = $mpActivo ? NegocioMercadoPago::ventanaMinutos((int)$sesion['negocio_id']) : 5;
+
+        // Cobro con tarjeta por Mercado Pago Point (ver web/CLAUDE.md, "Mercado
+        // Pago Point"): el selector de máquina solo aparece si este negocio lo
+        // tiene activado Y tiene al menos una máquina habilitada -- para el
+        // resto, Tarjeta funciona exactamente igual que siempre (cobro manual).
+        //
+        // Etapa 2 (efectivo + IVA seleccionable): point_cash_activado es un
+        // interruptor INDEPENDIENTE de point_activado (tarjeta) -- un negocio
+        // puede activar efectivo sin activar tarjeta por Point, o viceversa --
+        // pero ambos comparten las MISMAS máquinas sincronizadas/habilitadas y
+        // la misma predeterminada por caja, así que $pointTerminales se arma
+        // una sola vez si CUALQUIERA de los dos está activado.
+        $negocioId = (int)$sesion['negocio_id'];
+        $pointCardBase = NegocioMercadoPago::activadoPointPara($negocioId);
+        $pointCashBase = NegocioMercadoPago::activadoPointCashPara($negocioId);
+        $pointTerminales = ($pointCardBase || $pointCashBase) ? array_map(fn($t) => [
+            'terminal_id' => $t['terminal_id'],
+            'nombre'      => MpPointTerminal::nombreMostrar($t),
+        ], MpPointTerminal::habilitadas($negocioId)) : [];
+        $pointActivo = $pointCardBase && !empty($pointTerminales);
+        $pointCashActivo = $pointCashBase && !empty($pointTerminales);
+        $pointPredeterminada = ($pointActivo || $pointCashActivo)
+            ? CajaTerminalPredeterminada::obtener($negocioId, (string)($sesion['caja'] ?? ''))
+            : null;
+        // El selector Afecta/Exenta solo tiene sentido si hay al menos un
+        // camino (tarjeta o efectivo) que de verdad vaya a mandar una orden a
+        // Point -- si no, no hay ninguna orden donde adjuntar la condición.
+        $pointIvaSeleccionable = ($pointActivo || $pointCashActivo)
+            && NegocioMercadoPago::ivaSeleccionablePara($negocioId);
 
         // Fase 6A: notificaciones/contadores de Reposición dentro del POS
         // (ventana principal: ver assets/reposicion_notificaciones.js).
@@ -89,7 +120,8 @@ final class PosController extends BaseController
         View::render('pos/index', compact(
             'usuario', 'sesion', 'pinHash', 'temaPos', 'espera', 'ultima', 'resumen',
             'avisoLarga', 'promos', 'csrfToken', 'esExpress', 'contadorReposicion',
-            'puedeGasto', 'instalacionId', 'hayClientesFiado', 'mpActivo', 'mpVentanaMinutos'
+            'puedeGasto', 'instalacionId', 'hayClientesFiado', 'mpActivo', 'mpVentanaMinutos',
+            'pointActivo', 'pointTerminales', 'pointPredeterminada', 'pointCashActivo', 'pointIvaSeleccionable'
         ));
     }
 }

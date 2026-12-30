@@ -19,11 +19,11 @@ require_once dirname(__DIR__, 3) . '/lib/ui.php';
         <p class="saludo-sub">Respaldo manual de la base de datos, con los PDFs de facturas como opción.</p>
 
         <?php if ($msg === 'ok'): ?>
-            <div class="panel exito"><p>Respaldo generado correctamente.</p></div>
+            <div class="aviso-flash flash-ok">Respaldo generado correctamente.</div>
         <?php elseif ($msg === 'eliminado'): ?>
-            <div class="panel exito"><p>Respaldo eliminado.</p></div>
+            <div class="aviso-flash flash-ok">Respaldo eliminado.</div>
         <?php elseif ($msg === 'error'): ?>
-            <div class="error"><p><?= e($detalleMsg) ?></p></div>
+            <div class="aviso-flash flash-error"><?= e($detalleMsg) ?></div>
         <?php endif; ?>
 
         <div class="panel">

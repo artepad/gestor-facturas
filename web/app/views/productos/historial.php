@@ -14,7 +14,7 @@ require_once dirname(__DIR__, 3) . '/lib/ui.php';
 const CAMPOS_PRODUCTO = [
     'codigo'         => ['Código',            'texto'],
     'nombre'         => ['Nombre',            'texto'],
-    'precio_costo'   => ['Precio de costo',   'money'],
+    'precio_costo'   => ['Precio de costo',   'costo'],
     'precio_venta'   => ['Precio de venta',   'money'],
     'precio_mayoreo' => ['Precio mayoreo',    'money'],
     'departamento'   => ['Categoría',         'texto'],
@@ -29,6 +29,7 @@ function valor_historial($v, string $tipo): string
 {
     if ($v === null || $v === '') return '—';
     if ($tipo === 'money') return clp($v) ?: '$0';
+    if ($tipo === 'costo') return clp_costo($v);
     if ($tipo === 'bool')  return ((int)$v === 1) ? 'Sí' : 'No';
     return (string)$v;
 }
@@ -187,7 +188,7 @@ $filtrosActivos = $q !== '' || $accion !== '' || $usuId !== 0 || $desde !== '' |
                                         <?php foreach ($cambios as $campo => $c): ?>
                                             <?php
                                             [$lbl, $tipo] = CAMPOS_PRODUCTO[$campo] ?? [$campo, 'texto'];
-                                            $esPrecio = $tipo === 'money';
+                                            $esPrecio = $tipo === 'money' || $tipo === 'costo';
                                             ?>
                                             <li>
                                                 <span class="lc-campo"><?= h($lbl) ?>:</span>

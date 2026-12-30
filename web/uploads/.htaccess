@@ -1,7 +1,12 @@
 # Fotos subidas por los usuarios (hoy: Frutas y Verduras). Se sirven directo
 # (por eso no es "Require all denied" como documentos/), pero nunca se
 # ejecuta nada como código, pase lo que pase con el nombre del archivo.
-php_flag engine off
+# php_flag solo existe si PHP corre como módulo de Apache; sin el IfModule, en un
+# hosting con PHP-FPM esa línea dejaría todas las fotos con error 500. El bloqueo de
+# abajo protege en los dos casos.
+<IfModule mod_php.c>
+    php_flag engine off
+</IfModule>
 <FilesMatch "\.(php|phtml|php3|php4|php5|php7|php8|phar|cgi|pl|py|sh|htaccess)$">
     Require all denied
 </FilesMatch>

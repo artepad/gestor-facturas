@@ -46,7 +46,7 @@
             </div>
             <button type="submit" class="btn" id="asisBtnMarcar">Marcar entrada</button>
         </form>
-        <p class="error" id="asisError" hidden></p>
+        <p class="aviso-flash flash-error" id="asisError" hidden></p>
     </div>
 </div>
 <script>

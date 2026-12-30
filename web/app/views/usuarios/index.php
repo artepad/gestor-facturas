@@ -20,8 +20,8 @@ require_once dirname(__DIR__, 3) . '/lib/permisos.php'; // roles_disponibles(), 
                 </div>
                 <a class="btn gris" href="usuarios.php">Volver</a>
             </div>
-            <?php if ($error): ?><div class="error"><?= e($error) ?></div><?php endif; ?>
-            <?php if ($exito): ?><div class="mensaje-exito"><?= e($exito) ?></div><?php endif; ?>
+            <?php if ($error): ?><div class="aviso-flash flash-error"><?= e($error) ?></div><?php endif; ?>
+            <?php if ($exito): ?><div class="aviso-flash flash-ok"><?= e($exito) ?></div><?php endif; ?>
             <div class="panel">
             <form method="post" autocomplete="off">
                 <?= campo_csrf() ?>
@@ -118,8 +118,8 @@ require_once dirname(__DIR__, 3) . '/lib/permisos.php'; // roles_disponibles(), 
                 <?= icono('usuarios') ?> Crear usuario
             </a>
         </div>
-        <?php if ($error): ?><div class="error"><?= e($error) ?></div><?php endif; ?>
-        <?php if ($exito): ?><div class="mensaje-exito"><?= e($exito) ?></div><?php endif; ?>
+        <?php if ($error): ?><div class="aviso-flash flash-error"><?= e($error) ?></div><?php endif; ?>
+        <?php if ($exito): ?><div class="aviso-flash flash-ok"><?= e($exito) ?></div><?php endif; ?>
         <div class="tabla-wrap">
             <table>
                 <thead><tr>

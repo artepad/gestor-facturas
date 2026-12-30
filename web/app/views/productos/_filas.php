@@ -35,8 +35,11 @@ $fmtDepto = function (?string $d): string {
         </td>
         <td class="col-ocultar-movil col-nowrap col-centro"><?= h($fmtDepto($p['departamento'])) ?></td>
         <td class="col-num col-precio"><?= clp($p['precio_venta']) ?></td>
-        <td class="col-nowrap">
-            <?= $p['actualizado_en'] ? h(date('d-m-Y', strtotime($p['actualizado_en']))) : '—' ?>
+        <td class="col-nowrap hist-fecha">
+            <?php if ($p['actualizado_en']): ?>
+                <span class="hf-dia"><?= h(date('d-m-Y', strtotime($p['actualizado_en']))) ?></span>
+                <span class="hf-hora"><?= h(date('H:i', strtotime($p['actualizado_en']))) ?> hrs</span>
+            <?php else: ?>—<?php endif; ?>
         </td>
         <td class="col-ocultar-movil col-nowrap">
             <?php if ($p['editor']): ?>

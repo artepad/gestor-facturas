@@ -35,6 +35,13 @@ final class Promocion
         return \promociones_vigentes(Database::pdo(), $negocioId);
     }
 
+    /** Las vigentes + las que empiezan pronto, para la copia local de la caja. */
+    public static function paraCaja(int $negocioId): array
+    {
+        self::cargar();
+        return \promociones_para_caja(Database::pdo(), $negocioId);
+    }
+
     /**
      * Total de un carrito YA con las promociones aplicadas. El servidor
      * SIEMPRE lo recalcula al cobrar: nunca se confía en el total que

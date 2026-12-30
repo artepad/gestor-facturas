@@ -6,7 +6,10 @@ namespace App\Controllers;
 use App\Core\Request;
 use App\Core\View;
 use App\Models\CajaSesion;
+use App\Core\Database;
 use App\Models\Corte;
+use App\Models\VentaFueraCierre;
+use App\Models\VentaRevision;
 
 /**
  * Ingresos: cortes de caja (hoy los genera el POS propio al cerrar turno;
@@ -36,11 +39,12 @@ final class IngresosController extends BaseController
         $fCajero = Request::entero('cajero');
 
         $ids = $fNegocio ? [$fNegocio] : $idsVisibles;
-        $cortes = []; $cajerosFiltro = [];
+        $cortes = []; $cajerosFiltro = []; $fueraCierre = [];
 
         if ($ids) {
             $cortes = Corte::listado($ids, $fDesde, $fHasta, $fCajero);
             $cajerosFiltro = Corte::cajerosDe($idsVisibles);
+            $fueraCierre = VentaFueraCierre::listado($ids, $fDesde, $fHasta, $fCajero);
         }
 
         $mismoNegocio = count($negocios) === 1;
@@ -54,7 +58,7 @@ final class IngresosController extends BaseController
 
         View::render('ingresos/panel', compact(
             'usuario', 'negocios', 'mismoNegocio', 'fNegocio', 'fDesde', 'fHasta', 'fCajero',
-            'cortes', 'cajerosFiltro', 'viendo'
+            'cortes', 'cajerosFiltro', 'viendo', 'fueraCierre'
         ));
     }
 
@@ -83,13 +87,43 @@ final class IngresosController extends BaseController
             \redirigir($esAdmin ? 'ingresos.php' : 'caja.php');
         }
 
+        // Conciliar el efectivo de una venta fuera de cierre. Solo admin, y nunca
+        // modifica el corte: guarda la explicación aparte.
+        if (Request::metodo() === 'POST') {
+            $this->verificarCsrf('corte.php?id=' . $id);
+            $aviso = 'error';
+            if ($esAdmin && Request::post('accion') === 'conciliar') {
+                require_once dirname(__DIR__, 2) . '/lib/auditoria.php';
+                $ventaId = Request::entero('venta_id');
+                try {
+                    $resultado = (string)Request::post('conciliacion');
+                    $nota = trim((string)Request::post('nota'));
+                    $antes = VentaFueraCierre::conciliar($ventaId, $usuario, $resultado, $nota);
+                    \registrar_auditoria(Database::pdo(), $usuario, 'ventas', 'conciliar_venta_fuera_cierre', null,
+                        'Concilió el efectivo (' . \clp($antes['efectivo']) . ') de una venta fuera de cierre: '
+                        . VentaFueraCierre::CONCILIACIONES[$resultado],
+                        \json_encode(['efectivo' => ['antes' => VentaFueraCierre::CONCILIACIONES[$antes['conciliacion']],
+                                                     'despues' => VentaFueraCierre::CONCILIACIONES[$resultado]],
+                                     'nota' => ['antes' => $antes['conciliacion_nota'], 'despues' => $nota]], JSON_UNESCAPED_UNICODE),
+                        'venta', $ventaId, (int)$corte['negocio_id']);
+                    $aviso = 'conciliada';
+                } catch (\RuntimeException $e) {
+                    \redirigir('corte.php?id=' . $id . '&error=' . urlencode($e->getMessage()) . '#fuera-cierre');
+                }
+            }
+            \redirigir('corte.php?id=' . $id . '&msg=' . $aviso . '#fuera-cierre');
+        }
+
+        $fueraCierre = VentaFueraCierre::deCorte($id);
+        $sinRegistrar = $esAdmin ? VentaRevision::bloqueadasDeCorte($id) : [];
         $movimientos = Corte::movimientosDe($id);
         $departamentos = Corte::departamentosDe($id);
         $proveedores = Corte::proveedoresDe($id);
         $correo = $corte['correo_id'] ? Corte::correoDe((int)$corte['correo_id']) : null;
 
         View::render('ingresos/detalle', compact(
-            'usuario', 'esAdmin', 'corte', 'movimientos', 'departamentos', 'proveedores', 'correo'
+            'usuario', 'esAdmin', 'corte', 'movimientos', 'departamentos', 'proveedores', 'correo',
+            'fueraCierre', 'sinRegistrar'
         ));
     }
 }

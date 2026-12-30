@@ -22,14 +22,15 @@ $resumenCambios = function (array $it): string {
     $detalle = $it['detalle'] ? json_decode($it['detalle'], true) : null;
     if ($detalle) {
         foreach ($detalle as $campo => $d) {
-            $etiqueta = ['nombre' => 'Nombre', 'precio_costo' => 'Precio costo',
+            $etiqueta = ['nombre' => 'Nombre', 'precio_costo' => 'Precio costo neto',
                          'precio_venta' => 'Precio venta', 'tipo_venta' => 'Tipo de venta',
                          'precio_mayoreo' => 'Precio mayoreo'][$campo] ?? $campo;
             $antes = $d['antes'] ?? '—';
             $despues = $d['despues'] ?? '—';
             if (in_array($campo, ['precio_costo', 'precio_venta', 'precio_mayoreo'], true)) {
-                $antes = $antes !== null && $antes !== '—' ? clp($antes) : '—';
-                $despues = $despues !== null && $despues !== '—' ? clp($despues) : '—';
+                $fmt = $campo === 'precio_costo' ? 'clp_costo' : 'clp';
+                $antes = $antes !== null && $antes !== '—' ? $fmt($antes) : '—';
+                $despues = $despues !== null && $despues !== '—' ? $fmt($despues) : '—';
             }
             $partes[] = "$etiqueta: " . e((string)$antes) . ' → ' . e((string)$despues);
         }

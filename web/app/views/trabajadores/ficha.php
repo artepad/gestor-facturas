@@ -50,7 +50,7 @@ $estadoDiaLabel = [
             </div>
         </div>
 
-        <?php if ($error): ?><div class="error"><?= e($error) ?></div><?php endif; ?>
+        <?php if ($error): ?><div class="aviso-flash flash-error"><?= e($error) ?></div><?php endif; ?>
 
         <div class="panel">
             <div class="modal-confirmar-datos" style="margin-bottom:0">

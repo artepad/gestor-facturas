@@ -22,6 +22,7 @@ function icono(string $nombre, string $extra = ''): string
         'salir'    => '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/>',
         'menu'     => '<path d="M3 12h18M3 6h18M3 18h18"/>',
         'flecha-izq' => '<path d="M19 12H5"/><path d="M12 19l-7-7 7-7"/>',
+        'tienda'   => '<path d="m2 7 4.41-4.41A2 2 0 0 1 7.83 2h8.34a2 2 0 0 1 1.42.59L22 7M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8M15 22v-4a2 2 0 0 0-2-2h-2a2 2 0 0 0-2 2v4M2 7h20M22 7v3a2 2 0 0 1-2 2 2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 16 12a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 12 12a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 8 12a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 4 12a2 2 0 0 1-2-2V7"/>',
         'chevron'  => '<path d="M6 9l6 6 6-6"/>',
         'reloj'    => '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
         'mi_asistencia' => '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
@@ -98,6 +99,11 @@ function icono(string $nombre, string $extra = ''): string
         // Botón de escanear con cámara en Caja Express/celular (2026-12-19): cámara
         // clásica. Por ahora es solo visual (ver web/CLAUDE.md, rediseño POS celular).
         'camara' => '<path d="M4 8h3l1.5-2h7L17 8h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13.5" r="3.5"/>',
+        // Subir y preparar las imágenes de una factura (2026-12-30).
+        'imagen'   => '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.6"/><path d="M4 17l5-4 3 2.5 4-4.5 4 4"/>',
+        'girar'    => '<path d="M20 11a8 8 0 1 0-2.3 6"/><path d="M20 5v6h-6"/>',
+        'recortar' => '<path d="M7 2v15h15M2 7h15v15"/>',
+        'aclarar'  => '<circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/>',
         // Signo "+": botón "Agregar producto" de Caja Express en celular (2026-12-19).
         'agregar' => '<path d="M12 5v14M5 12h14"/>',
         // Flecha "Volver" del encabezado móvil de la ficha de cliente (Fiados, 2026-12-22).
@@ -116,6 +122,15 @@ function icono(string $nombre, string $extra = ''): string
         // una persona + un "+" -- mismo lenguaje que 'agregar'.
         'usuario_agregar' => '<circle cx="9" cy="7" r="4"/><path d="M2 21v-2a6 6 0 0 1 6-6h1.5"/>'
             . '<path d="M19 8v6M16 11h6"/>',
+        // Reportes y sugerencias (2026-12-30): globo con aviso, y ampolleta para una sugerencia.
+        'reportes' => '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M12 7v3"/><path d="M12 13.5h.01"/>',
+        'idea' => '<path d="M15 14c.2-1 .7-1.7 1.5-2.5A5.4 5.4 0 0 0 18 8 6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"/><path d="M9 18h6"/><path d="M10 22h4"/>',
+        // Advertencia (triángulo con exclamación), 2026-12-28: confirmaciones
+        // que piden pensarlo dos veces sin ser plenamente destructivas (ej.
+        // cancelar un cobro con tarjeta en curso, ver pos/index.php) -- mismo
+        // trazo que el ícono "sin_confirmacion" ya usado ahí mismo en JS.
+        'alerta' => '<path d="M12 3.5l9.5 16.5H2.5L12 3.5z"/><path d="M12 9.5v4"/>'
+            . '<circle cx="12" cy="17" r="0.9" fill="currentColor" stroke="none"/>',
     ];
     $d = $svg[$nombre] ?? '';
     $clase = 'ic' . ($extra !== '' ? ' ' . $extra : '');
@@ -381,7 +396,7 @@ function cabecera_dashboard(array $usuario, string $activo = 'facturas', string 
                   </div>
                 <?php endif; ?>
                 <?php if (puede($usuario, 'configuracion')):
-                    // Contador de "Ventas pendientes de revisión" (Auditoría,
+                    // Contador de "Ventas por revisar" (Auditoría,
                     // 2026-12-20): se calcula una vez acá, al renderizar el
                     // menú -- sin sondeos periódicos, a propósito (ver
                     // web/CLAUDE.md). Solo se consulta para quien ve este
@@ -390,13 +405,22 @@ function cabecera_dashboard(array $usuario, string $activo = 'facturas', string 
                 ?>
                     <a class="subnav-item<?= $activo === 'configuracion' ? ' activo' : '' ?>" href="configuracion.php">
                         <?= icono('configuracion') ?><span class="txt">Configuración</span>
-                        <?php if ($pendRev > 0): ?><span class="badge-contador" title="Ventas pendientes de revisión"><?= $pendRev ?></span><?php endif; ?>
+                        <?php if ($pendRev > 0): ?><span class="badge-contador" title="Ventas por revisar"><?= $pendRev ?></span><?php endif; ?>
                     </a>
                 <?php endif; ?>
               </div>
             </div>
           <?php endif; ?>
           <?php
+          // Reportes y sugerencias (solo admin): fuera de los grupos para que el
+          // contador de pendientes se vea sin desplegar nada.
+          if (puede($usuario, 'reportes')):
+              $pendRep = \App\Models\Reporte::contarPendientes(); ?>
+            <a class="nav-item<?= $activo === 'reportes' ? ' activo' : '' ?>" href="reportes.php" title="Reportes y sugerencias">
+                <?= icono('reportes') ?><span class="txt">Reportes y sugerencias</span>
+                <?php if ($pendRep > 0): ?><span class="badge-contador" title="Reportes pendientes"><?= $pendRep ?></span><?php endif; ?>
+            </a>
+          <?php endif;
           // Asistencia para quien no tiene el permiso completo 'asistencia'
           // (hoy, en la práctica, la vendedora -- $menuVendedor): ítem
           // independiente al final del menú -- ya no anidado dentro de
@@ -903,6 +927,28 @@ function parsear_monto($v): ?float
     return is_numeric($s) ? (float)$s : null;
 }
 
+/**
+ * Número escrito por alguien o traído de un Excel, con coma o punto decimal:
+ *   "1.290" y "1,290" -> 1290 ; "546,22" y "546.22" -> 546.22 ; "1.290,50" -> 1290.5
+ * null si no se entiende o es negativo. (parsear_monto() es para montos chilenos
+ * escritos en un formulario: ahí el punto siempre es de miles.)
+ */
+function numero_escrito($v): ?float
+{
+    if (!preg_match('/^[^\d\-]*(\d[\d.,\s\x{00A0}]*)\D*$/u', trim((string)$v), $m)) return null;
+    $s = rtrim(preg_replace('/[\s\x{00A0}]/u', '', $m[1]), '.,');
+    if (preg_match('/^[1-9]\d{0,2}(\.\d{3})+(,\d+)?$/', $s)) return (float)str_replace(['.', ','], ['', '.'], $s);
+    if (preg_match('/^[1-9]\d{0,2}(,\d{3})+(\.\d+)?$/', $s)) return (float)str_replace(',', '', $s);
+    return preg_match('/^\d+([.,]\d+)?$/', $s) ? (float)str_replace(',', '.', $s) : null;
+}
+
+/** Costo en pesos: muestra los centavos solo si los tiene (546.22 -> "$546,22"). */
+function clp_costo($v): string
+{
+    if ($v === null || $v === '') return '';
+    return '$' . preg_replace('/,00$/', '', number_format((float)$v, 2, ',', '.'));
+}
+
 /** ISO (2026-05-20) -> dd-mm-yyyy (20-05-2026) */
 function fecha_dmy($iso): string
 {
@@ -1014,4 +1060,15 @@ function estado_factura(array $f): array
     if ($conf !== null && $conf < 0.4) return ['rojo', 'Revisar (baja lectura)'];
     if ($conf === null || $conf < 0.7 || $adv) return ['amarillo', 'Revisar'];
     return ['verde', 'Correcto'];
+}
+
+/** Etiqueta y color de la conciliación de una venta fuera de cierre (Ingresos y detalle del corte). */
+function conciliacion_vfc(array $v): array
+{
+    return match ($v['conciliacion']) {
+        'en_caja'    => ['Conciliada', 'b-activa'],
+        'no_en_caja' => ['No estaba en caja', 'b-eliminada'],
+        'no_aplica'  => ['Sin efectivo', 'b-gris'],
+        default      => ['Por conciliar', 'b-naranjo'],
+    };
 }

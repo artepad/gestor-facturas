@@ -22,17 +22,17 @@ require_once dirname(__DIR__, 3) . '/lib/ui.php';
         <p class="saludo-sub">Clave de la API, modelo y activación del procesamiento con IA.</p>
 
         <?php if ($msg === 'ok'): ?>
-            <div class="panel exito"><p>Guardado correctamente.</p></div>
+            <div class="aviso-flash flash-ok">Guardado correctamente.</div>
         <?php elseif ($msg === 'clave_ok'): ?>
-            <div class="panel exito"><p>Clave reemplazada y validada.</p></div>
+            <div class="aviso-flash flash-ok">Clave reemplazada y validada.</div>
         <?php elseif ($msg === 'prueba_ok'): ?>
-            <div class="panel exito"><p><?= e($detalleMsg) ?></p></div>
+            <div class="aviso-flash flash-ok"><?= e($detalleMsg) ?></div>
         <?php elseif ($msg === 'clave_error'): ?>
-            <div class="error"><p><strong>Clave no guardada:</strong> la prueba falló, la anterior sigue activa. <?= e($detalleMsg) ?></p></div>
+            <div class="aviso-flash flash-error"><strong>Clave no guardada:</strong> la prueba falló, la anterior sigue activa. <?= e($detalleMsg) ?></div>
         <?php elseif ($msg === 'prueba_error'): ?>
-            <div class="error"><p><?= e($detalleMsg) ?></p></div>
+            <div class="aviso-flash flash-error"><?= e($detalleMsg) ?></div>
         <?php elseif ($msg === 'error'): ?>
-            <div class="error"><p><?= e($detalleMsg) ?></p></div>
+            <div class="aviso-flash flash-error"><?= e($detalleMsg) ?></div>
         <?php endif; ?>
 
         <div class="info-bloques">
@@ -111,9 +111,18 @@ require_once dirname(__DIR__, 3) . '/lib/ui.php';
                     <?= campo_csrf() ?>
                     <input type="hidden" name="accion" value="guardar_modelo">
                     <div class="campo" style="margin-bottom:10px;">
-                        <label>Identificador del modelo</label>
-                        <input type="text" name="modelo" value="<?= e($cfgIa['modelo']) ?>"
-                               placeholder="claude-haiku-4-5-20251001" required maxlength="80">
+                        <label for="iaModelo">Modelo que lee las facturas</label>
+                        <select name="modelo" id="iaModelo" required>
+                            <?php if (!isset(IA_MODELOS[$cfgIa['modelo']])): ?>
+                                <option value="" selected>Otro: <?= e($cfgIa['modelo']) ?></option>
+                            <?php endif; ?>
+                            <?php foreach (IA_MODELOS as $id => $m): ?>
+                                <option value="<?= e($id) ?>"<?= $id === $cfgIa['modelo'] ? ' selected' : '' ?>><?= e($m['nombre']) ?><?= $id === IA_MODELO_PREDETERMINADO ? ' (predeterminado)' : '' ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                        <?php if (isset(IA_MODELOS[$cfgIa['modelo']])): ?>
+                            <p class="campo-ayuda">Costo aproximado: US$ <?= number_format(factura_ia_costo($cfgIa['modelo']), 4, ',', '.') ?> por factura de una página.</p>
+                        <?php endif; ?>
                     </div>
                     <button type="submit" class="btn ia-acento">Guardar modelo</button>
                 </form>

@@ -18,8 +18,8 @@ require_once dirname(__DIR__, 3) . '/lib/ui.php';
             <a class="btn gris" href="asistencia_planilla.php">Volver a Planilla</a>
         </div>
 
-        <?php if ($error): ?><div class="error"><?= e($error) ?></div><?php endif; ?>
-        <?php if ($exito): ?><div class="panel exito"><p><?= e($exito) ?></p></div><?php endif; ?>
+        <?php if ($error): ?><div class="aviso-flash flash-error"><?= e($error) ?></div><?php endif; ?>
+        <?php if ($exito): ?><div class="aviso-flash flash-ok"><?= e($exito) ?></div><?php endif; ?>
 
         <div class="panel">
             <form method="get" class="filtros">
@@ -88,7 +88,7 @@ require_once dirname(__DIR__, 3) . '/lib/ui.php';
                 </div>
 
                 <?php if ($resumen['jornadas_incompletas']): ?>
-                    <div class="error" style="margin-top:14px">
+                    <div class="aviso-flash flash-error" style="margin-top:14px">
                         <strong>No se puede cerrar todavía:</strong> hay <?= count($resumen['jornadas_incompletas']) ?> jornada(s) sin cerrar (entrada sin salida) dentro de este período:
                         <ul>
                             <?php foreach (array_slice($resumen['jornadas_incompletas'], 0, 10) as $j): ?>
@@ -97,7 +97,7 @@ require_once dirname(__DIR__, 3) . '/lib/ui.php';
                         </ul>
                     </div>
                 <?php elseif ($resumen['incidencias_pendientes']): ?>
-                    <div class="error" style="margin-top:14px">
+                    <div class="aviso-flash flash-error" style="margin-top:14px">
                         <strong>No se puede cerrar todavía:</strong> hay <?= count($resumen['incidencias_pendientes']) ?> solicitud(es) de corrección pendiente(s) dentro de este período:
                         <ul>
                             <?php foreach (array_slice($resumen['incidencias_pendientes'], 0, 10) as $i): ?>

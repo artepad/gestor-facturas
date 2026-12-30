@@ -16,7 +16,7 @@ require_once dirname(__DIR__, 3) . '/lib/ui.php';
             <a class="btn gris" href="gastos.php">Volver</a>
         </div>
 
-        <?php if ($error): ?><div class="error"><?= e($error) ?></div><?php endif; ?>
+        <?php if ($error): ?><div class="aviso-flash flash-error"><?= e($error) ?></div><?php endif; ?>
 
         <div class="panel panel-filtros colapsado" id="panelNuevaCategoria">
             <button type="button" class="panel-filtros-cab" id="btnToggleNuevaCategoria" aria-expanded="false">

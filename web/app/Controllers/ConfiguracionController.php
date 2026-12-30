@@ -11,6 +11,8 @@ use App\Models\Auditoria;
 use App\Models\Configuracion;
 use App\Models\DispositivoAutorizado;
 use App\Models\Respaldo;
+use App\Models\VentaFueraCierre;
+use App\Models\MpPointOrden;
 use App\Models\VentaRevision;
 use PDO;
 
@@ -133,8 +135,8 @@ final class ConfiguracionController extends BaseController
 
         if ($accion === 'guardar_modelo') {
             $modelo = trim((string)Request::post('modelo'));
-            if ($modelo === '') {
-                \redirigir('configuracion_ia.php?msg=error&detalle=' . urlencode('Elige un modelo.'));
+            if (!isset(IA_MODELOS[$modelo])) {
+                \redirigir('configuracion_ia.php?msg=error&detalle=' . urlencode('Elige un modelo de la lista.'));
             }
             $anterior = Configuracion::obtenerIa($config)['modelo'];
             Configuracion::guardarModelo($modelo, (int)$usuario['id']);
@@ -275,8 +277,9 @@ final class ConfiguracionController extends BaseController
 
     /**
      * Dos pestañas (2026-12-20): "Registro de actividad" (Fase 5 original,
-     * sin cambios de lógica) y "Ventas pendientes de revisión" (gestiona
-     * `ventas_revision` -- ver web/CLAUDE.md "Atribución de ventas offline").
+     * sin cambios de lógica) y "Ventas por revisar" (gestiona
+     * `ventas_revision` -- ver web/CLAUDE.md "Protección de las ventas
+     * pendientes"): reintentar, descartar o marcar como revisada.
      * Misma URL de siempre (`configuracion_auditoria.php`), la pestaña activa
      * es `?tab=pendientes` (cualquier otro valor, o ausente, es "actividad").
      * Ambas exigen el permiso 'configuracion' (solo admin) de siempre.
@@ -288,11 +291,76 @@ final class ConfiguracionController extends BaseController
         require_once dirname(__DIR__, 2) . '/lib/auditoria.php';
 
         $tab = Request::get('tab') === 'pendientes' ? 'pendientes' : 'actividad';
+        if ($tab === 'pendientes') MpPointOrden::derivarDeCajasCerradas(true);
         $pendientesCount = VentaRevision::contarPendientes();
 
         if ($tab === 'pendientes') {
             if (Request::metodo() === 'POST') {
                 $this->verificarCsrf('configuracion_auditoria.php?tab=pendientes');
+                // Vuelve a intentar registrar una venta resguardada. El modelo
+                // garantiza que nunca se duplique; acá solo se deja el rastro,
+                // haya resultado o no.
+                if (Request::post('accion') === 'reintentar') {
+                    require_once dirname(__DIR__, 2) . '/lib/auth.php';   // puede_ver_negocio()
+                    $id = Request::entero('id');
+                    $fila = VentaRevision::porId($id);
+                    $error = null;
+                    $venta = null;
+                    try {
+                        $venta = VentaRevision::reintentar($id, $usuario);
+                    } catch (\RuntimeException $e) {
+                        $error = $e->getMessage();
+                    }
+                    \registrar_auditoria(Database::pdo(), $usuario, 'ventas', 'reintentar_venta_revision', null,
+                        'Reintentó registrar la venta en revisión #' . $id . ' (uuid ' . ($fila['uuid'] ?? '') . '): '
+                        . ($venta ? 'quedó registrada como venta N° ' . $venta['folio'] : 'no se pudo. ' . $error),
+                        null, 'venta_revision', $id, $fila['negocio_id'] ?? null);
+                    \redirigir('configuracion_auditoria.php?tab=pendientes&' . ($venta
+                        ? 'msg=registrada&folio=' . (int)$venta['folio']
+                        : 'msg=no_registrada&detalle=' . urlencode((string)$error)));
+                }
+                // Venta de una caja ya cerrada: el administrador autoriza a
+                // registrarla fuera de cierre (ver VentaFueraCierre).
+                if (Request::post('accion') === 'regularizar') {
+                    require_once dirname(__DIR__, 2) . '/lib/auth.php';   // puede_ver_negocio()
+                    $id = Request::entero('id');
+                    $fila = VentaRevision::porId($id);
+                    $error = null;
+                    $venta = null;
+                    try {
+                        $venta = VentaFueraCierre::regularizar($id, $usuario,
+                            array_map('intval', (array)($_POST['omitir_stock'] ?? [])),
+                            (string)Request::post('conciliacion'), (string)Request::post('nota'));
+                    } catch (\RuntimeException $e) {
+                        $error = $e->getMessage();
+                    }
+                    $guardada = $venta ? VentaRevision::porId($id) : null;
+                    \registrar_auditoria(Database::pdo(), $usuario, 'ventas', 'regularizar_venta_fuera_cierre', null,
+                        $venta
+                            ? 'Registró fuera de cierre la venta N° ' . $venta['folio'] . ' por ' . \clp($venta['total'])
+                              . ', vendida el ' . date('d-m-Y H:i', strtotime((string)$venta['fecha'])) . ' en la caja '
+                              . ($fila['caja_nombre'] ?? '?') . ' por ' . ($fila['usuario_nombre'] ?? '?')
+                            : 'No se pudo regularizar la venta en revisión #' . $id . ': ' . $error,
+                        $venta ? 'Efectivo: ' . VentaFueraCierre::CONCILIACIONES[$guardada['conciliacion']]
+                            . (trim((string)Request::post('nota')) !== '' ? '. Nota: ' . trim((string)Request::post('nota')) : '')
+                            . ($guardada['inventario_omitido'] ? '. No se descontó del inventario (contado después de la venta): ' . $guardada['inventario_omitido'] : '')
+                            : null,
+                        $venta ? 'venta' : 'venta_revision', $venta ? (int)$venta['id'] : $id, $fila['negocio_id'] ?? null);
+                    \redirigir('configuracion_auditoria.php?tab=pendientes&' . ($venta
+                        ? 'msg=regularizada&folio=' . (int)$venta['folio'] . '&corte=' . (int)$guardada['fc_corte_id']
+                        : 'msg=no_registrada&detalle=' . urlencode((string)$error)));
+                }
+                if (Request::post('accion') === 'revisada') {
+                    $id = Request::entero('id');
+                    $fila = VentaRevision::porId($id);
+                    $ok = VentaRevision::marcarRevisada($id, (int)$usuario['id']);
+                    if ($ok) {
+                        \registrar_auditoria(Database::pdo(), $usuario, 'ventas', 'confirmar_diferencia_venta', null,
+                            'Revisó la diferencia de la venta N° ' . ($fila['venta_folio'] ?? '?') . ': ' . ($fila['motivo'] ?? ''),
+                            null, 'venta_revision', $id, $fila['negocio_id'] ?? null);
+                    }
+                    \redirigir('configuracion_auditoria.php?tab=pendientes&msg=' . ($ok ? 'revisada' : 'error'));
+                }
                 if (Request::post('accion') === 'descartar') {
                     $id = Request::entero('id');
                     $motivoSel = trim((string)Request::post('motivo_descarte'));
@@ -328,7 +396,7 @@ final class ConfiguracionController extends BaseController
 
             $filtrosVr = [
                 'negocio' => Request::entero('negocio_vr'),
-                'estado'  => in_array($estadoVr, ['pendiente', 'descartada'], true) ? $estadoVr : '',
+                'estado'  => in_array($estadoVr, ['pendiente', 'registrada', 'fuera_cierre', 'revisada', 'descartada'], true) ? $estadoVr : '',
                 'desde'   => $desde,
                 'hasta'   => $hasta,
             ];
@@ -348,10 +416,20 @@ final class ConfiguracionController extends BaseController
             $descartarId = Request::entero('descartar');
             $descartarVr = $descartarId ? VentaRevision::porId($descartarId) : null;
             $errorDescarte = Request::get('error');
+            $reintentarId = Request::entero('reintentar');
+            $reintentarVr = $reintentarId ? VentaRevision::porId($reintentarId) : null;
+            $regularizarId = Request::entero('regularizar');
+            $regularizarVr = $regularizarId ? VentaRevision::porId($regularizarId) : null;
+            $regularizarInfo = null;
+            if ($regularizarVr && $regularizarVr['estado'] === 'pendiente' && $regularizarVr['tipo'] === 'bloqueada') {
+                require_once dirname(__DIR__, 2) . '/lib/auth.php';
+                $regularizarInfo = VentaFueraCierre::preparar($regularizarVr);
+            }
 
             View::render('configuracion/auditoria', compact(
                 'usuario', 'tab', 'pendientesCount', 'filtrosVr', 'paginaVr', 'porPagVr',
-                'totalVr', 'paginasVr', 'filasVr', 'negociosVr', 'detalleVr', 'descartarVr', 'errorDescarte'
+                'totalVr', 'paginasVr', 'filasVr', 'negociosVr', 'detalleVr', 'descartarVr', 'errorDescarte', 'reintentarVr',
+                'regularizarVr', 'regularizarInfo'
             ));
             return;
         }

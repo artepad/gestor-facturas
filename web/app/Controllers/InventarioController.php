@@ -59,9 +59,9 @@ final class InventarioController extends BaseController
                     $pid = Request::entero('producto_id');
                     $tipo = in_array(Request::post('tipo'), ['ajuste', 'merma'], true) ? Request::post('tipo') : 'ajuste';
                     $modo = Request::post('modo') ?: 'sumar';
-                    $cant = \parsear_monto(Request::post('cantidad'));
+                    // Solo "Sumar/restar" admite un signo; "Dejar en" es lo que hay en el estante.
+                    $cant = Inventario::leerCantidad(Request::post('cantidad'), $tipo === 'merma' || $modo !== 'dejar_en');
                     $motivo = Request::post('motivo');
-                    if ($cant === null) throw new \RuntimeException('Escribe una cantidad válida.');
                     if ($motivo === '') throw new \RuntimeException('Escribe el motivo del movimiento.');
 
                     $prod = Inventario::productoPorId($pid);
@@ -88,7 +88,8 @@ final class InventarioController extends BaseController
 
                 if ($accion === 'minimo') {
                     $pid = Request::entero('producto_id');
-                    $min = \parsear_monto(Request::post('minimo'));
+                    // Vacío quita el aviso; un valor que no se entiende no lo cambia.
+                    $min = trim(Request::post('minimo')) === '' ? null : Inventario::leerCantidad(Request::post('minimo'));
                     Inventario::fijarMinimo($pid, $neg, $min);
                     \redirigir('inventario.php?negocio_id=' . $neg . '&q=' . urlencode(Request::post('q')) . '&msg=minimo');
                 }
@@ -98,18 +99,7 @@ final class InventarioController extends BaseController
                     if ($texto === '') throw new \RuntimeException('Pega el conteo (un producto por línea).');
                     $ok = 0;
                     $malos = [];
-                    foreach (preg_split('/\R/', $texto) as $n => $linea) {
-                        $linea = trim($linea);
-                        if ($linea === '') continue;
-                        $p = preg_split('/[\s;]+/', $linea, -1, PREG_SPLIT_NO_EMPTY);
-                        if (count($p) < 2) {
-                            $i = strpos($linea, ',');
-                            if ($i === false) { $malos[] = 'línea ' . ($n + 1); continue; }
-                            $p = [substr($linea, 0, $i), substr($linea, $i + 1)];
-                        }
-                        $cant = \parsear_monto(array_pop($p));
-                        $cod = trim(implode(' ', $p));
-                        if ($cant === null) { $malos[] = 'línea ' . ($n + 1); continue; }
+                    foreach (Inventario::leerConteo($texto) as [$cod, $cant]) {
                         $pid = Inventario::productoIdPorCodigo($cod);
                         if (!$pid) { $malos[] = $cod; continue; }
                         $delta = $cant - Inventario::stockDe($pid, $neg);
@@ -125,7 +115,7 @@ final class InventarioController extends BaseController
                                . (count($malos) > 8 ? ' y ' . (count($malos) - 8) . ' más' : '') . '.' : '');
                 }
             } catch (\Throwable $e) {
-                $error = $e->getMessage();
+                $error = mb_strtoupper(mb_substr($e->getMessage(), 0, 1)) . mb_substr($e->getMessage(), 1);
             }
         }
 

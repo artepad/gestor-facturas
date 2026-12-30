@@ -120,39 +120,84 @@ final class Factura
      */
     public static function buscarDuplicada(int $negocioId, ?string $numeroFactura, ?string $rutEmisor): ?array
     {
-        $numeroFactura = trim((string)$numeroFactura);
-        $rutEmisor = trim((string)$rutEmisor);
-        if ($numeroFactura === '' || $rutEmisor === '') {
+        $folio = self::folioParejo($numeroFactura);
+        $rut = self::rutParejo($rutEmisor);
+        if ($folio === '' || $rut === '') {
             return null;
         }
         return Database::uno(
-            "SELECT id, proveedor, fecha, total FROM facturas
-              WHERE negocio_id = ? AND numero_factura = ? AND rut_emisor = ? AND eliminada_en IS NULL
-              ORDER BY id DESC LIMIT 1",
-            [$negocioId, $numeroFactura, $rutEmisor]
+            'SELECT id, proveedor, fecha, total FROM facturas
+              WHERE negocio_id = ? AND ' . self::SQL_FOLIO . ' = ? AND ' . self::SQL_RUT . ' = ? AND eliminada_en IS NULL
+              ORDER BY id DESC LIMIT 1',
+            [$negocioId, $folio, $rut]
         );
+    }
+
+    // "0002364738" y "2.364.738" son el mismo folio; "76111111-6" y "76.111.111-6", el mismo RUT.
+    private const SQL_FOLIO = "TRIM(LEADING '0' FROM REPLACE(REPLACE(numero_factura, '.', ''), ' ', ''))";
+    private const SQL_RUT = "TRIM(LEADING '0' FROM REPLACE(REPLACE(REPLACE(UPPER(rut_emisor), '.', ''), '-', ''), ' ', ''))";
+    private static function folioParejo(?string $v): string { return ltrim(str_replace(['.', ' '], '', (string)$v), '0'); }
+    private static function rutParejo(?string $v): string { return ltrim(str_replace(['.', '-', ' '], '', strtoupper((string)$v)), '0'); }
+
+    /**
+     * Lo que ya se sabe de ese proveedor en el negocio, SOLO para comprobar una
+     * lectura (nunca para completarla): el contexto de factura_comprobar(), más
+     * `sugerencia`, el nombre con que se registró antes ese RUT.
+     */
+    public static function contextoDeLectura(int $negocioId, array $campos): array
+    {
+        $rut = self::rutParejo($campos['rut_emisor'] ?? null);
+        $contexto = ['rut_negocio' => Database::valor('SELECT rut FROM negocios WHERE id = ?', [$negocioId]) ?: null,
+                     'proveedor_conocido' => false, 'otro_rut' => null, 'folio_parecido' => null, 'sugerencia' => null];
+        if ($rut === '') {
+            return $contexto;
+        }
+        $delRut = 'FROM facturas WHERE negocio_id = ? AND eliminada_en IS NULL AND ' . self::SQL_RUT . ' = ?';
+        $nombre = Database::valor("SELECT proveedor $delRut AND proveedor <> '' GROUP BY proveedor ORDER BY COUNT(*) DESC, MAX(id) DESC LIMIT 1", [$negocioId, $rut]);
+        $contexto['proveedor_conocido'] = (bool)$nombre;
+        $contexto['sugerencia'] = $nombre ?: null;
+        if (!$nombre && !empty($campos['razon_social'])) {
+            $contexto['otro_rut'] = Database::valor(
+                "SELECT rut_emisor FROM facturas WHERE negocio_id = ? AND eliminada_en IS NULL AND razon_social = ? AND rut_emisor <> '' ORDER BY id DESC LIMIT 1",
+                [$negocioId, $campos['razon_social']]) ?: null;
+        }
+        if (!empty($campos['fecha']) && !empty($campos['total'])) {
+            $contexto['folio_parecido'] = Database::valor("SELECT numero_factura $delRut AND fecha = ? AND total = ? AND numero_factura <> '' AND "
+                . self::SQL_FOLIO . ' <> ? ORDER BY id DESC LIMIT 1',
+                [$negocioId, $rut, $campos['fecha'], $campos['total'], self::folioParejo($campos['numero_factura'] ?? null)]) ?: null;
+        }
+        return $contexto;
+    }
+
+    /** Factura ya creada con ese uuid (aunque después se haya eliminado), para no guardarla dos veces. */
+    public static function idPorUuid(string $uuid, int $negocioId): ?int
+    {
+        $id = Database::valor('SELECT id FROM facturas WHERE uuid_local = ? AND negocio_id = ?', [$uuid, $negocioId]);
+        return $id ? (int)$id : null;
     }
 
     /**
      * Crea una factura subida directo desde la web (origen='web'), con un
      * uuid propio (no viene de ningún PC) para mantener el mismo esquema que
-     * las sincronizadas. Devuelve el id nuevo.
+     * las sincronizadas. `$campos['uuid']` sale de la solicitud del navegador:
+     * como la columna es UNIQUE, repetir el guardado no puede duplicar la
+     * factura. Devuelve el id nuevo.
      */
     public static function crearDesdeWeb(array $campos, int $negocioId, int $creadaPor): int
     {
         $pdo = Database::pdo();
-        $uuid = self::generarUuid4();
+        $uuid = $campos['uuid'] ?? self::generarUuid4();
         $st = $pdo->prepare(
             "INSERT INTO facturas
                (uuid_local, negocio_id, proveedor, razon_social, rut_emisor, numero_factura,
-                fecha, total, moneda, confianza, notas, ruta_pdf, origen, creada_por)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'web', ?)"
+                fecha, total, moneda, confianza, notas, lectura_ia, ruta_pdf, origen, creada_por)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'web', ?)"
         );
         $st->execute([
             $uuid, $negocioId,
             $campos['proveedor'], $campos['razon_social'], $campos['rut_emisor'], $campos['numero_factura'],
             $campos['fecha'], $campos['total'], $campos['moneda'], $campos['confianza'], $campos['notas'],
-            $campos['ruta_pdf'], $creadaPor,
+            $campos['lectura_ia'] ?? null, $campos['ruta_pdf'], $creadaPor,
         ]);
         return (int)$pdo->lastInsertId();
     }
@@ -167,12 +212,14 @@ final class Factura
      * verdad de esa factura — ver web/docs/CONTRATO.md); por eso la vista
      * avisa de esto en el formulario cuando corresponde.
      */
+    /** Una factura web corregida por el administrador queda revisada: deja de contar como «por revisar». */
     public static function actualizar(int $id, array $campos): void
     {
         Database::pdo()->prepare(
             "UPDATE facturas
                 SET proveedor = ?, razon_social = ?, rut_emisor = ?, numero_factura = ?,
-                    fecha = ?, total = ?, notas = ?
+                    fecha = ?, total = ?, notas = ?,
+                    confianza = IF(origen = 'web', GREATEST(COALESCE(confianza, 0), 0.9), confianza)
               WHERE id = ?"
         )->execute([
             $campos['proveedor'], $campos['razon_social'], $campos['rut_emisor'], $campos['numero_factura'],

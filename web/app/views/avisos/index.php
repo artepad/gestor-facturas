@@ -28,7 +28,7 @@ $COLOR_LABEL = [
         </div>
 
         <?php if ($msg === 'guardado'): ?>
-            <div class="panel exito"><p>Aviso guardado.</p></div>
+            <div class="aviso-flash flash-ok">Aviso guardado.</div>
         <?php endif; ?>
 
         <?php $filtrosActivos = ($filtros['texto'] !== '' || $filtros['negocio_id'] !== 0

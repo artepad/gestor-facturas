@@ -5,6 +5,8 @@ namespace App\Models;
 
 use App\Core\Database;
 
+require_once dirname(__DIR__, 2) . '/lib/ia_modelos.php';
+
 /**
  * Configuración global del sistema (fila única, id=1 — ver lib/esquema.sql).
  * Hoy solo cubre Inteligencia artificial (Fase 3 del módulo Configuración);
@@ -78,17 +80,25 @@ final class Configuracion
         $usaClavePropia = !empty($fila['ia_api_key_cifrada']);
         if ($usaClavePropia) {
             require_once dirname(__DIR__, 2) . '/lib/cifrado.php';
-            $claveCruda = \clave_cifrado_desde_config($config);
-            $apiKey = \descifrar_secreto(
-                $fila['ia_api_key_cifrada'], $fila['ia_api_key_iv'], $fila['ia_api_key_tag'], $claveCruda
-            );
+            try {
+                $apiKey = \descifrar_secreto(
+                    $fila['ia_api_key_cifrada'], $fila['ia_api_key_iv'], $fila['ia_api_key_tag'],
+                    \clave_cifrado_desde_config($config)
+                );
+            } catch (\RuntimeException $e) {
+                // config.php perdió o cambió su clave_cifrado: se trata como "sin clave",
+                // para que Configuración siga abriendo y se pueda pegar una nueva.
+                error_log('Clave de IA ilegible: ' . $e->getMessage());
+                $apiKey = '';
+            }
         } else {
             $apiKey = (string)($anthropicConfig['api_key'] ?? '');
         }
 
         return [
             'activada' => (bool)$fila['ia_activada'],
-            'modelo' => $fila['ia_modelo'] ?: (string)($anthropicConfig['modelo'] ?? 'claude-haiku-4-5-20251001'),
+            // El 'modelo' que traiga un config.php antiguo ya no se usa: ver lib/ia_modelos.php.
+            'modelo' => $fila['ia_modelo'] ?: IA_MODELO_PREDETERMINADO,
             'api_key' => $apiKey,
             'usa_clave_propia' => $usaClavePropia,
             'ultima_prueba_en' => $fila['ia_ultima_prueba_en'],
@@ -127,12 +137,13 @@ final class Configuracion
         );
     }
 
+    /** El predeterminado se guarda como NULL: así sigue a lib/ia_modelos.php si algún día cambia. */
     public static function guardarModelo(string $modelo, int $usuarioId): void
     {
         self::asegurarFila();
         Database::consultar(
             'UPDATE configuracion SET ia_modelo = ?, actualizado_por = ?, actualizado_en = NOW() WHERE id = 1',
-            [$modelo, $usuarioId]
+            [$modelo === IA_MODELO_PREDETERMINADO ? null : $modelo, $usuarioId]
         );
     }
 

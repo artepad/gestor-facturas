@@ -35,6 +35,20 @@ final class Inventario
         return \stock_de(Database::pdo(), $productoId, $negocioId);
     }
 
+    /** Cantidad escrita a mano; lanza RuntimeException si es ambigua o inválida. */
+    public static function leerCantidad(string $texto, bool $conSigno = false): float
+    {
+        self::cargar();
+        return \leer_cantidad($texto, $conSigno);
+    }
+
+    /** Líneas "código cantidad" de un conteo → [[código, cantidad], ...]. */
+    public static function leerConteo(string $texto): array
+    {
+        self::cargar();
+        return \leer_lineas_conteo($texto);
+    }
+
     public static function moverStock(
         array $usuario, int $negocioId, ?int $productoId, float $cantidad, string $tipo,
         ?string $refTipo = null, ?int $refId = null, string $motivo = ''

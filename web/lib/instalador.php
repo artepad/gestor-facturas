@@ -109,11 +109,6 @@ function instalador_generar_clave_si_falta(): void
     @chmod($ruta, 0640);
 }
 
-function instalador_clave_existe(): bool
-{
-    return file_exists(instalador_ruta_clave());
-}
-
 /** Borra la clave (la "invalida") -- se llama solo tras una instalación exitosa. */
 function instalador_invalidar_clave(): void
 {
@@ -417,7 +412,7 @@ function instalador_generar_config_php(array $db): string
         '],',
         "'setup_key' => " . var_export($setupKey, true) . ',',
         "'carpeta_pdf' => __DIR__ . '/documentos/facturas',",
-        "'anthropic' => ['api_key' => '', 'modelo' => 'claude-haiku-4-5-20251001'],",
+        "'anthropic' => ['api_key' => ''],",
         "'clave_cifrado' => " . var_export($claveCifrado, true) . ',',
     ];
     return "<?php\n/**\n * Generado por instalar.php el " . date('c') . ".\n"

@@ -144,7 +144,7 @@ require_once dirname(__DIR__, 3) . '/lib/ui.php';
                   +     (p.tipo_venta ? '<span class="cc-tipo">' + esc(p.tipo_venta) + '</span>' : '')
                   +   '</div>'
                   +   '<div class="cc-precios">'
-                  +     (Number(p.precio_costo) > 0 ? '<span>Costo: ' + clp(p.precio_costo) + '</span>' : '')
+                  +     (Number(p.precio_costo) > 0 ? '<span>Costo neto: ' + clp(p.precio_costo) + '</span>' : '')
                   +     (Number(p.precio_mayoreo) > 0 ? '<span>Mayoreo: ' + clp(p.precio_mayoreo) + '</span>' : '')
                   +   '</div>'
                   +   '<a class="btn sm cc-etiqueta" href="' + liga + '">Crear etiqueta</a>'

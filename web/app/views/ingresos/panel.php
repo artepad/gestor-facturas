@@ -2,7 +2,7 @@
 /**
  * Vista de app/Controllers/IngresosController::panel().
  * Variables disponibles: $usuario, $negocios, $mismoNegocio, $fNegocio, $fDesde,
- * $fHasta, $fCajero, $cortes, $cajerosFiltro, $viendo.
+ * $fHasta, $fCajero, $cortes, $cajerosFiltro, $viendo, $fueraCierre.
  */
 
 require_once dirname(__DIR__, 3) . '/lib/ui.php';
@@ -129,6 +129,50 @@ require_once dirname(__DIR__, 3) . '/lib/ui.php';
                         </tbody>
                     </table>
                 </div>
+        <?php endif; ?>
+
+        <?php if ($fueraCierre): ?>
+        <!-- Ventas de cajas ya cerradas que un administrador registró después. No
+             están en ningún corte: se listan aparte y se suman en los informes. -->
+        <h2 class="panel-titulo" style="margin-top:26px;" id="fuera-cierre">
+            <?= count($fueraCierre) ?> venta<?= count($fueraCierre) === 1 ? '' : 's' ?> fuera de cierre
+            <span class="texto-tenue">· <?= clp(array_sum(array_column($fueraCierre, 'total'))) ?></span>
+        </h2>
+        <p class="saludo-sub">Se registraron después de cerrar su caja. No están incluidas en los cortes de arriba.</p>
+        <div class="tabla-wrap tabla-cortes">
+            <table>
+                <thead><tr>
+                    <th>Venta</th>
+                    <?php if (!$mismoNegocio): ?><th>Negocio</th><?php endif; ?>
+                    <th>Caja</th><th class="col-cajero">Vendedora</th>
+                    <th class="col-num col-ventas">Total</th><th class="col-num">Efectivo</th>
+                    <th>Registrada por</th><th>Efectivo en el arqueo</th><th></th>
+                </tr></thead>
+                <tbody>
+                <?php foreach ($fueraCierre as $v): ?>
+                    <tr>
+                        <td class="hist-fecha">
+                            <span class="hf-dia"><?= e(date('d-m-Y', strtotime($v['fecha']))) ?></span>
+                            <span class="hf-hora"><?= e(date('H:i', strtotime($v['fecha']))) ?> · N° <?= (int)$v['folio'] ?></span>
+                        </td>
+                        <?php if (!$mismoNegocio): ?><td><?= chip_negocio((int)$v['negocio_id'], $v['negocio'], false) ?></td><?php endif; ?>
+                        <td><?= e($v['caja'] ?: '—') ?></td>
+                        <td class="col-cajero"><?= e($v['vendedora'] ?: '—') ?></td>
+                        <td class="col-num col-ventas"><?= clp($v['total']) ?></td>
+                        <td class="col-num col-efectivo"><?= clp($v['efectivo']) ?: '$0' ?></td>
+                        <td class="hist-fecha">
+                            <span class="hf-dia"><?= e($v['regularizada_nombre']) ?></span>
+                            <span class="hf-hora"><?= e(date('d-m-Y H:i', strtotime($v['regularizada_en']))) ?></span>
+                        </td>
+                        <td><?php [$txtC, $claseC] = conciliacion_vfc($v); ?><span class="badge-carga <?= $claseC ?>"><?= e($txtC) ?></span></td>
+                        <td><?php if ($v['corte_id']): ?>
+                            <a class="btn-ver-corte" href="corte.php?id=<?= (int)$v['corte_id'] ?>#fuera-cierre"><?= icono('documento') ?> Ver</a>
+                        <?php endif; ?></td>
+                    </tr>
+                <?php endforeach; ?>
+                </tbody>
+            </table>
+        </div>
         <?php endif; ?>
     </div>
     <?php pie_dashboard(); ?>

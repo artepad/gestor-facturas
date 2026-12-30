@@ -308,28 +308,20 @@ body[data-tema="oscuro"] .pos-estado-msg.pem-error .pem-punto { background: var(
 
 /* Verificación de transferencias (Mercado Pago, ver web/CLAUDE.md) -- mismas
    variables de color que el resto del tema oscuro. */
-body[data-tema="oscuro"] .mp-verif-estado.mp-info    .mp-verif-txt   { color: var(--pos-azul); }
-body[data-tema="oscuro"] .mp-verif-estado.mp-info    .mp-verif-punto { background: var(--pos-azul); }
-body[data-tema="oscuro"] .mp-verif-estado.mp-ok      .mp-verif-txt   { color: var(--pos-verde); }
-body[data-tema="oscuro"] .mp-verif-estado.mp-ok      .mp-verif-punto { background: var(--pos-verde); }
-body[data-tema="oscuro"] .mp-verif-estado.mp-warn    .mp-verif-txt,
-body[data-tema="oscuro"] .mp-verif-estado.mp-ambiguo .mp-verif-txt   { color: var(--pos-naranjo); }
-body[data-tema="oscuro"] .mp-verif-estado.mp-warn    .mp-verif-punto,
-body[data-tema="oscuro"] .mp-verif-estado.mp-ambiguo .mp-verif-punto { background: var(--pos-naranjo); }
-body[data-tema="oscuro"] .mp-verif-estado.mp-error   .mp-verif-txt   { color: var(--pos-rojo); }
-body[data-tema="oscuro"] .mp-verif-estado.mp-error   .mp-verif-punto { background: var(--pos-rojo); }
 body[data-tema="oscuro"] .pos-estado-sync.pes-ok   .pes-punto { background: var(--pos-verde); }
 body[data-tema="oscuro"] .pos-estado-sync.pes-off  .pes-punto { background: var(--pos-rojo); }
 body[data-tema="oscuro"] .pos-estado-sync.pes-pend .pes-punto { background: var(--pos-naranjo); }
 body[data-tema="oscuro"] .pos-estado-sync.pes-sync .pes-punto { background: var(--pos-azul); }
-body[data-tema="oscuro"] .pos-estado-catalogo.pec-ok    { color: var(--pos-verde); }
-body[data-tema="oscuro"] .pos-estado-catalogo.pec-ok    .pec-punto { background: var(--pos-verde); }
-body[data-tema="oscuro"] .pos-estado-catalogo.pec-sync  { color: var(--pos-azul); }
-body[data-tema="oscuro"] .pos-estado-catalogo.pec-sync  .pec-punto { background: var(--pos-azul); }
-body[data-tema="oscuro"] .pos-estado-catalogo.pec-stale { color: var(--pos-naranjo); }
-body[data-tema="oscuro"] .pos-estado-catalogo.pec-stale .pec-punto { background: var(--pos-naranjo); }
-body[data-tema="oscuro"] .pos-estado-catalogo.pec-error { color: var(--pos-rojo); }
-body[data-tema="oscuro"] .pos-estado-catalogo.pec-error .pec-punto { background: var(--pos-rojo); }
+body[data-tema="oscuro"] .pos-aviso-est.pae-amarillo { color: var(--pos-naranjo); }
+body[data-tema="oscuro"] .pos-aviso-est.pae-rojo { color: var(--pos-rojo); }
+body[data-tema="oscuro"] .pos-estado-sync.pes-off { color: var(--pos-rojo); }
+body[data-tema="oscuro"] .pos-estado-sync.pes-off .pes-largo { color: var(--pos-texto-sec); }
+body[data-tema="oscuro"] .pos-estado-sync.pes-vuelta { color: var(--pos-verde); }
+body[data-tema="oscuro"] .linea-aviso { color: var(--pos-naranjo); }
+body[data-tema="oscuro"] .pos-tabla tbody tr.sel .linea-aviso { color: #ffe0b0; }
+body[data-tema="oscuro"] .pv-fila { border-bottom-color: var(--pos-borde); }
+body[data-tema="oscuro"] .pv-intro, body[data-tema="oscuro"] .pv-estado { color: var(--pos-texto-sec); }
+body[data-tema="oscuro"] .pv-estado.rojo { color: var(--pos-rojo); }
 
 /* ---------- Avisos y notificaciones ---------- */
 body[data-tema="oscuro"] .pat-amarillo,
@@ -368,14 +360,6 @@ body[data-tema="oscuro"] .mov-opcion-radio-desc { color: var(--pos-texto-sec); }
 body[data-tema="oscuro"] .mov-opcion-radio:has(input:checked) { border-color: var(--pos-rojo); background: var(--pos-rojo-bg); }
 
 /* ---------- Cobrar (todas las formas de pago) ---------- */
-body[data-tema="oscuro"] .cobrar-total { color: var(--pos-azul); }
-body[data-tema="oscuro"] .cobrar-medios .medio { background: var(--pos-surface-2); border-color: var(--pos-borde); }
-body[data-tema="oscuro"] .cobrar-medios .medio:hover { background: var(--pos-surface-3); }
-body[data-tema="oscuro"] .cobrar-vuelto b { color: var(--pos-verde); }
-body[data-tema="oscuro"] .cobrar-vuelto b.falta { color: var(--pos-rojo); }
-body[data-tema="oscuro"] .mixto-resto.falta { color: var(--pos-rojo); }
-body[data-tema="oscuro"] .mixto-resto.sobra { color: var(--pos-naranjo); }
-body[data-tema="oscuro"] .mixto-resto.listo { color: var(--pos-verde); }
 /* Las formas de pago activas (.medio-*.activo) ya usan var(--pos-medio-*)
    con buen contraste propio — nada que ajustar acá. */
 
@@ -445,7 +429,7 @@ body[data-tema="oscuro"] .campo textarea {
 body[data-tema="oscuro"] .btn.gris,
 body[data-tema="oscuro"] .btn-pastilla-gris { background: #4b5a6b; }
 body[data-tema="oscuro"] .btn.gris:hover { background: #5a6a7d; }
-body[data-tema="oscuro"] .error { background: var(--pos-rojo-bg); color: var(--pos-rojo); border-color: #6b2b2b; }
+body[data-tema="oscuro"] .aviso-flash.flash-error { background: var(--pos-rojo-bg); color: var(--pos-rojo); border-color: #6b2b2b; }
 body[data-tema="oscuro"] .aviso-cajas-abiertas { background: var(--pos-azul-bg); border-color: var(--pos-borde); }
 body[data-tema="oscuro"] .chip-caja-abierta { background: var(--pos-surface); border-color: var(--pos-borde); color: var(--pos-azul); }
 body[data-tema="oscuro"] .turno-cab-ic { background: var(--pos-verde-bg); color: var(--pos-verde); }
@@ -573,8 +557,11 @@ body[data-tema="alta_visibilidad"] .pos-btn-pie.pos-btn-historial { font-size: 1
 
 /* ---------- Barra de estado inferior ---------- */
 body[data-tema="alta_visibilidad"] .pos-estado { font-size: 13px; }
-body[data-tema="alta_visibilidad"] .pos-pendientes { font-size: 13px; padding: 6px 13px; }
-body[data-tema="alta_visibilidad"] .pos-conexion { font-weight: 800; }
+body[data-tema="alta_visibilidad"] .pos-aviso-est { font-weight: 800; }
+body[data-tema="alta_visibilidad"] .linea-aviso { font-size: 13.5px; }
+body[data-tema="alta_visibilidad"] .pv-fila { font-size: 15px; }
+body[data-tema="alta_visibilidad"] .pv-estado { font-size: 14px; }
+body[data-tema="alta_visibilidad"] .pos-estado-sync.pes-off { font-weight: 800; }
 
 /* ---------- Avisos y notificaciones ---------- */
 body[data-tema="alta_visibilidad"] .pat-amarillo, body[data-tema="alta_visibilidad"] .pat-azul,
@@ -612,23 +599,9 @@ body[data-tema="alta_visibilidad"] .mov-opcion-radio-tit { font-size: 15px; }
 body[data-tema="alta_visibilidad"] .mov-opcion-radio-desc { font-size: 13px; }
 
 /* ---------- Cobrar (todas las formas de pago) ---------- */
-body[data-tema="alta_visibilidad"] .cobrar-total { font-size: 46px; }
-body[data-tema="alta_visibilidad"] .cobrar-medios .medio { font-size: 13px; font-weight: 700; min-height: 68px; }
-body[data-tema="alta_visibilidad"] .cobrar-medios .medio .ic { width: 24px; height: 24px; }
-body[data-tema="alta_visibilidad"] .cobrar-medios .medio:focus-visible { outline-width: 3px; }
 /* La forma de pago elegida ya se distingue por su propio color de borde +
    fondo (igual que en Clásico) — solo se refuerza un poco el borde, sin
    convertirlo en una barra gruesa. */
-body[data-tema="alta_visibilidad"] .cobrar-medios .medio.activo { border-width: 3px; font-weight: 800; }
-body[data-tema="alta_visibilidad"] .cobrar-vuelto { font-size: 18px; }
-body[data-tema="alta_visibilidad"] .cobrar-vuelto b { font-size: 25px; }
-body[data-tema="alta_visibilidad"] .mixto-fila label { font-size: 14.5px; }
-body[data-tema="alta_visibilidad"] .mixto-fila input { font-size: 17px; padding: 10px 12px; }
-body[data-tema="alta_visibilidad"] .mixto-resto { font-size: 15.5px; }
-body[data-tema="alta_visibilidad"] .mixto-resto.sobra { color: var(--pos-dif-sobra); }
-body[data-tema="alta_visibilidad"] .cobrar-cliente select { font-size: 17px; }
-body[data-tema="alta_visibilidad"] .cliente-saldo { font-size: 13.5px; }
-
 /* ---------- Consultar precios (Frutas y Verduras) ---------- */
 body[data-tema="alta_visibilidad"] .fv-nombre { font-size: 15px; }
 body[data-tema="alta_visibilidad"] .fv-precio { font-size: 19px; }
@@ -742,11 +715,11 @@ body[data-tema="alta_visibilidad"] .sec-billetes .tabla-caja tbody tr:nth-child(
    mismo punto de quiebre que ya usa el POS (700px/720px de alto) por las
    veces que el texto SÍ necesita un paso más chico para no desbordar. ---------- */
 @media (max-width: 1366px) {
-  body[data-tema="alta_visibilidad"] .pos-total, body[data-tema="alta_visibilidad"] .cobrar-total { font-size: 42px; }
+  body[data-tema="alta_visibilidad"] .pos-total { font-size: 42px; }
 }
 @media (max-width: 700px) {
   body[data-tema="alta_visibilidad"] .pos-cod { font-size: 18px; padding: 9px 11px; }
-  body[data-tema="alta_visibilidad"] .pos-total, body[data-tema="alta_visibilidad"] .cobrar-total { font-size: 34px; }
+  body[data-tema="alta_visibilidad"] .pos-total { font-size: 34px; }
   body[data-tema="alta_visibilidad"] .pos-cuenta-n { font-size: 30px; }
   body[data-tema="alta_visibilidad"] .pos-cobrar { font-size: 18px; padding: 13px 20px; }
   body[data-tema="alta_visibilidad"] .pos-tabla td { font-size: 15px; padding: 9px 7px; }
@@ -756,14 +729,6 @@ body[data-tema="alta_visibilidad"] .sec-billetes .tabla-caja tbody tr:nth-child(
   body[data-tema="alta_visibilidad"] .tabla-caja input { font-size: 13.5px; padding: 4px 5px; min-width: 0; }
   body[data-tema="alta_visibilidad"] .pos-cuenta { min-width: 150px; }
   body[data-tema="alta_visibilidad"] .pos-cobrar { min-width: 140px; }
-  body[data-tema="alta_visibilidad"] .cobrar-medios { flex-wrap: wrap; }
-  body[data-tema="alta_visibilidad"] .cobrar-medios .medio { flex: 1 1 100px; font-size: 12px; min-height: 48px; padding: 5px 4px; }
-  body[data-tema="alta_visibilidad"] .cobrar-medios .medio .ic { width: 19px; height: 19px; }
-  body[data-tema="alta_visibilidad"] .pos-modal-cobrar { padding: 14px 18px; }
-  body[data-tema="alta_visibilidad"] .pos-modal-cobrar h2 { font-size: 17px; margin: 0 0 4px; }
-  body[data-tema="alta_visibilidad"] .pos-modal-cobrar .cobrar-total { font-size: 24px; margin: 2px 0 6px; }
-  body[data-tema="alta_visibilidad"] .pos-modal-cobrar .btn.grande { font-size: 14px; padding: 8px 16px; }
-  body[data-tema="alta_visibilidad"] .pos-modal-cobrar .btn.gris { font-size: 13px; padding: 7px 16px; }
   body[data-tema="alta_visibilidad"] .pos-estado { flex-wrap: wrap; row-gap: 3px; }
   body[data-tema="alta_visibilidad"] .pos-estado-msg { flex-basis: 100%; }
   body[data-tema="alta_visibilidad"] .pos-estado-der { margin-left: 0; }

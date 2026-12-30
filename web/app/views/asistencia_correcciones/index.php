@@ -21,8 +21,8 @@ $estadoLabel = ['pendiente' => 'Pendiente', 'aprobada' => 'Aprobada', 'rechazada
             <a class="btn gris" href="trabajadores.php">Volver a Trabajadores</a>
         </div>
 
-        <?php if ($error): ?><div class="error"><?= e($error) ?></div><?php endif; ?>
-        <?php if ($exito): ?><div class="panel exito"><p><?= e($exito) ?></p></div><?php endif; ?>
+        <?php if ($error): ?><div class="aviso-flash flash-error"><?= e($error) ?></div><?php endif; ?>
+        <?php if ($exito): ?><div class="aviso-flash flash-ok"><?= e($exito) ?></div><?php endif; ?>
 
         <div class="panel">
             <form method="get" class="filtros">

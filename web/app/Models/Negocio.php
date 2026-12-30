@@ -40,15 +40,67 @@ final class Negocio
 
     // ---- Listado y perfil (negocios.php, negocio_form.php) ----
 
-    public static function listadoConConteos(): array
+    /**
+     * Todos los negocios con su configuración, para la pantalla de consulta
+     * negocios.php. Siempre son 7 consultas, haya 2 negocios o 50: cada dato
+     * se trae de una vez para todos y se reparte acá. Solo lee la base local
+     * (nunca llama a Mercado Pago) y las credenciales no se traen: de ellas
+     * solo se pregunta si existen (IS NOT NULL).
+     *
+     * Cada negocio agrega: n_facturas, n_vendedoras, n_equipos, terminales
+     * (filas de mp_point_terminal), cajas_abiertas (nombres) y
+     * predeterminadas (caja => terminal_id).
+     */
+    public static function listadoConfiguracion(): array
     {
-        return Database::todos(
-            "SELECT n.*,
-                    (SELECT COUNT(*) FROM facturas f
-                      WHERE f.negocio_id = n.id AND f.eliminada_en IS NULL) AS n_facturas
+        $negocios = Database::todos(
+            "SELECT n.id, n.nombre, n.rut, n.telefono, n.direccion, n.correo, n.activo,
+                    n.color, n.control_stock, n.creado_en,
+                    m.access_token_cifrado IS NOT NULL         AS tiene_token,
+                    m.point_webhook_secret_cifrado IS NOT NULL AS tiene_webhook,
+                    COALESCE(m.activado, 0)                    AS transferencias,
+                    COALESCE(m.ventana_minutos, 5)             AS ventana_minutos,
+                    m.ultima_prueba_en, m.ultima_prueba_ok,
+                    COALESCE(m.point_activado, 0)              AS point_tarjeta,
+                    COALESCE(m.point_cash_activado, 0)         AS point_efectivo,
+                    COALESCE(m.point_iva_seleccionable, 0)     AS point_iva,
+                    COALESCE(m.point_print_automatico, 0)      AS point_impresion
                FROM negocios n
+               LEFT JOIN negocio_mercadopago m ON m.negocio_id = n.id
               ORDER BY n.activo DESC, n.nombre"
         );
+        $conteo = fn(string $sql): array => array_column(Database::todos($sql), 'total', 'negocio_id');
+        $agrupar = function (string $sql): array {
+            $grupos = [];
+            foreach (Database::todos($sql) as $f) $grupos[(int)$f['negocio_id']][] = $f;
+            return $grupos;
+        };
+
+        $facturas = $conteo('SELECT negocio_id, COUNT(*) AS total FROM facturas
+                              WHERE eliminada_en IS NULL GROUP BY negocio_id');
+        $vendedoras = $conteo("SELECT un.negocio_id, COUNT(*) AS total
+                                 FROM usuario_negocio un JOIN usuarios u ON u.id = un.usuario_id
+                                WHERE u.rol = 'vendedor' AND u.activo = 1 GROUP BY un.negocio_id");
+        $equipos = $conteo('SELECT negocio_id, COUNT(*) AS total FROM dispositivos_autorizados
+                             WHERE activo = 1 GROUP BY negocio_id');
+        $terminales = $agrupar('SELECT negocio_id, terminal_id, nombre_personalizado, operating_mode, habilitada
+                                  FROM mp_point_terminal ORDER BY nombre_personalizado, terminal_id');
+        $abiertas = $agrupar("SELECT DISTINCT negocio_id, caja FROM caja_sesiones
+                               WHERE estado = 'abierta' ORDER BY caja");
+        $predeterminadas = $agrupar('SELECT negocio_id, caja, terminal_id
+                                       FROM caja_terminal_predeterminada ORDER BY caja');
+
+        foreach ($negocios as &$n) {
+            $id = (int)$n['id'];
+            $n['n_facturas'] = (int)($facturas[$id] ?? 0);
+            $n['n_vendedoras'] = (int)($vendedoras[$id] ?? 0);
+            $n['n_equipos'] = (int)($equipos[$id] ?? 0);
+            $n['terminales'] = $terminales[$id] ?? [];
+            $n['cajas_abiertas'] = array_column($abiertas[$id] ?? [], 'caja');
+            $n['predeterminadas'] = array_column($predeterminadas[$id] ?? [], 'terminal_id', 'caja');
+        }
+        unset($n);
+        return $negocios;
     }
 
     public static function porId(int $id): ?array
@@ -102,7 +154,7 @@ final class Negocio
 
     // ---- Panel de análisis de un negocio (negocio_panel.php) ----
 
-    /** Resumen de ventas del período (cortes): total, por medio de pago, salidas y n° de ventas. */
+    /** Resumen de ventas del período (cortes + ventas fuera de cierre): total, por medio de pago, salidas y n° de ventas. */
     public static function ventasResumen(int $negocioId, string $desde, string $hasta): array
     {
         $st = Database::pdo()->prepare(
@@ -115,10 +167,13 @@ final class Negocio
         $st->execute([$negocioId, $desde, $hasta]);
         [$total, $efectivo, $tarjeta, $transferencia, $credito, $vales, $salidas, $nventas] =
             array_map('floatval', array_values($st->fetch(PDO::FETCH_NUM)));
+        $fc = VentaFueraCierre::resumen($negocioId, $desde, $hasta);
         return [
-            'total' => $total, 'efectivo' => $efectivo, 'tarjeta' => $tarjeta,
-            'transferencia' => $transferencia, 'credito' => $credito, 'vales' => $vales,
-            'salidas' => $salidas, 'nventas' => (int)$nventas,
+            'total' => $total + $fc['total'], 'efectivo' => $efectivo + $fc['efectivo'],
+            'tarjeta' => $tarjeta + $fc['tarjeta'],
+            'transferencia' => $transferencia + $fc['transferencia'],
+            'credito' => $credito + $fc['credito'], 'vales' => $vales,
+            'salidas' => $salidas, 'nventas' => (int)$nventas + $fc['n'],
         ];
     }
 
@@ -126,11 +181,16 @@ final class Negocio
     public static function ventasPorDepartamento(int $negocioId, string $desde, string $hasta): array
     {
         return Database::todos(
-            "SELECT cd.departamento, COALESCE(SUM(cd.monto),0) total
-               FROM corte_departamentos cd JOIN cortes c ON c.id = cd.corte_id
-              WHERE c.negocio_id = ? AND DATE(c.cerrado_en) BETWEEN ? AND ?
-              GROUP BY cd.departamento ORDER BY total DESC LIMIT 8",
-            [$negocioId, $desde, $hasta]
+            "SELECT t.departamento, COALESCE(SUM(t.monto),0) total FROM (
+                SELECT cd.departamento, cd.monto
+                  FROM corte_departamentos cd JOIN cortes c ON c.id = cd.corte_id
+                 WHERE c.negocio_id = ? AND DATE(c.cerrado_en) BETWEEN ? AND ?
+                UNION ALL
+                SELECT COALESCE(NULLIF(i.departamento,''), 'Sin categoría'), i.total
+                  FROM ventas_fuera_cierre x JOIN ventas v ON v.id = x.venta_id JOIN venta_items i ON i.venta_id = v.id
+                 WHERE v.negocio_id = ? AND v.estado = 'completada' AND i.devuelto_en IS NULL AND DATE(v.fecha) BETWEEN ? AND ?
+             ) t GROUP BY t.departamento ORDER BY total DESC LIMIT 8",
+            [$negocioId, $desde, $hasta, $negocioId, $desde, $hasta]
         );
     }
 

@@ -117,15 +117,13 @@ require_once dirname(__DIR__, 3) . '/lib/ui.php';
             <p class="aviso-caja-larga"><?= icono('reloj') ?> <?= h($avisoJornadaLarga) ?></p>
         <?php endif; ?>
 
-        <?php if ($error): ?><div class="error"><?= h($error) ?></div><?php endif; ?>
+        <?php if ($error): ?><div class="aviso-flash flash-error"><?= h($error) ?></div><?php endif; ?>
         <?php if ($aviso): ?>
-            <div class="panel exito">
-                <p>
-                    <?= h($aviso) ?>
-                    <?php if ($corteNuevo): ?>
-                        <a href="corte.php?id=<?= $corteNuevo ?>">Ver el corte</a>
-                    <?php endif; ?>
-                </p>
+            <div class="aviso-flash flash-ok">
+                <?= h($aviso) ?>
+                <?php if ($corteNuevo): ?>
+                    <a href="corte.php?id=<?= $corteNuevo ?>">Ver el corte</a>
+                <?php endif; ?>
             </div>
         <?php endif; ?>
 
@@ -137,6 +135,8 @@ require_once dirname(__DIR__, 3) . '/lib/ui.php';
                     Declara con cuánto efectivo parte la caja (el sencillo para dar vuelto).
                     Al cerrar el turno se comparará con lo que cuentes.
                 </p>
+                <!-- Ventas de un turno anterior que siguen en este equipo (script del final). -->
+                <div class="aviso-flash flash-aviso aviso-pendientes" id="avisoPendientesSinCaja" hidden></div>
 
                 <?php if ($sesionesAbiertas): ?>
                 <div class="aviso-cajas-abiertas">
@@ -438,8 +438,12 @@ require_once dirname(__DIR__, 3) . '/lib/ui.php';
                 <?php if ($avisoLarga): ?>
                     <p class="aviso-caja-larga"><?= icono('reloj') ?> <?= h($avisoLarga) ?></p>
                 <?php endif; ?>
+                <!-- Ventas que NO están sumadas en este turno (ver assets/pos-pendientes.js
+                     y CajaController::avisoVentasSinRegistrar()). Lo llena el script
+                     del final de la página; queda oculto si no hay ninguna. -->
+                <div class="aviso-flash flash-aviso aviso-pendientes" id="avisoPendientes" hidden></div>
                 <?php if ($enEspera > 0): ?>
-                    <div class="error">
+                    <div class="aviso-flash flash-error">
                         Tienes <?= (int)$enEspera ?> venta<?= $enEspera > 1 ? 's' : '' ?>
                         en espera sin terminar. Cóbralas o descártalas antes de cerrar la caja.
                     </div>
@@ -642,6 +646,12 @@ require_once dirname(__DIR__, 3) . '/lib/ui.php';
                         <label>Nota (opcional)</label>
                         <input type="text" name="nota" placeholder="Observaciones del turno">
                     </div>
+                    <input type="hidden" name="pendientes_n" class="js-pend-n" value="0">
+                    <input type="hidden" name="pendientes_total" class="js-pend-total" value="0">
+                    <label class="cierre-acepta js-pend-acepta" hidden>
+                        <input type="checkbox">
+                        <span class="js-pend-texto"></span>
+                    </label>
                     <div class="modal-confirmar-btns">
                         <button type="button" class="btn gris" id="btnCancelarCerrarCajaExpress">Cancelar</button>
                         <button type="submit" class="btn rojo" id="btnConfirmarCerrarCajaExpress">Cerrar caja</button>
@@ -741,6 +751,12 @@ require_once dirname(__DIR__, 3) . '/lib/ui.php';
                             <input type="text" name="nota" placeholder="Observaciones del turno" style="width:100%">
                         </div>
                     </div>
+                    <input type="hidden" name="pendientes_n" class="js-pend-n" value="0">
+                    <input type="hidden" name="pendientes_total" class="js-pend-total" value="0">
+                    <label class="cierre-acepta js-pend-acepta" hidden>
+                        <input type="checkbox">
+                        <span class="js-pend-texto"></span>
+                    </label>
                     <p class="dif-preview-linea" id="difPreviewLinea" hidden>
                         Diferencia: <span class="dif" id="difPreviewValor">—</span>
                     </p>
@@ -768,6 +784,7 @@ require_once dirname(__DIR__, 3) . '/lib/ui.php';
                     <div><dt>Efectivo contado</dt><dd id="confCierreContado">—</dd></div>
                     <div><dt>Efectivo esperado</dt><dd id="confCierreEsperado">—</dd></div>
                     <div><dt>Diferencia</dt><dd><span class="dif" id="confCierreDiferencia">—</span></dd></div>
+                    <div class="js-pend-fila" hidden><dt>Ventas no incluidas</dt><dd class="js-pend-resumen">—</dd></div>
                 </dl>
                 <div class="modal-confirmar-btns">
                     <button type="button" class="btn gris" id="btnCancelarConfirmarCierre">Cancelar</button>
@@ -1067,6 +1084,9 @@ require_once dirname(__DIR__, 3) . '/lib/ui.php';
                                         <span class="dif <?= $d < 0 ? 'dif-falta' : ($d > 0 ? 'dif-sobra' : 'dif-ok') ?>">
                                             <?= $d == 0 ? 'Cuadró' : (($d > 0 ? 'Sobra ' : 'Falta ') . clp(abs($d))) ?>
                                         </span>
+                                        <?php if ($s['fuera_cierre'] > 0): ?>
+                                            <br><small class="texto-tenue" title="Efectivo de ventas de este turno que se registraron después de cerrar">+<?= clp($s['fuera_cierre']) ?> fuera de cierre</small>
+                                        <?php endif; ?>
                                     </td>
                                     <td>
                                         <?php if ($s['corte_id']): ?>
@@ -1084,6 +1104,117 @@ require_once dirname(__DIR__, 3) . '/lib/ui.php';
             </div>
         </details>
     </div>
+    <script src="assets/pos-pendientes.js?v=<?= @filemtime(dirname(__DIR__, 3) . '/assets/pos-pendientes.js') ?>"></script>
+    <script>
+    // ================= Ventas sin subir antes de cerrar =================
+    // La cola de ventas vive en ESTE equipo (la comparte con pos.php). Al entrar
+    // a Caja se intenta subir lo que falte -- la caja todavía está abierta, así
+    // que entran en el turno correcto -- y, si algo queda, se avisa sin impedir
+    // el cierre: la vendedora lo confirma y queda anotado en el turno.
+    (function () {
+        var P = window.MMPendientes;
+        var SESION = <?= $sesion ? (int)$sesion['id'] : 0 ?>;
+        var REVISION = <?= json_encode($enRevision, JSON_UNESCAPED_UNICODE) ?>;
+        var caja = document.getElementById('avisoPendientes');
+        var btnCerrar = document.getElementById('btnAbrirCerrarCaja');
+        function clp(n) { return '$' + Math.round(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.'); }
+        function ventas(n) { return n + (n === 1 ? ' venta' : ' ventas'); }
+
+        // Sin caja abierta no se puede subir nada (el servidor la exige): solo se
+        // avisa, para que nadie crea que se perdieron ni borre el navegador.
+        var sinCaja = document.getElementById('avisoPendientesSinCaja');
+        if (P && !SESION && sinCaja) {
+            P.leer().then(function (cola) {
+                var r = P.resumen(cola);
+                if (!r.total) return;
+                sinCaja.textContent = 'Este equipo tiene ' + ventas(r.total) + ' por ' + clp(r.monto) + ' de un turno anterior sin subir. ' +
+                    'No se ' + (r.total === 1 ? 'ha' : 'han') + ' perdido: al abrir caja y entrar a Ventas ' +
+                    (r.total === 1 ? 'se enviará' : 'se enviarán') + ' a un administrador para su revisión, sin sumarse a la caja nueva.';
+                sinCaja.hidden = false;
+            }).catch(function () {});
+        }
+        if (!P || !SESION || !caja) return;
+
+        function todos(sel, fn) { Array.prototype.forEach.call(document.querySelectorAll(sel), fn); }
+
+        function pintar(cola, res) {
+            var r = P.resumen(cola);
+            var nRev = REVISION.length, mRev = REVISION.reduce(function (s, v) { return s + v.total; }, 0);
+            var n = r.total + nRev, monto = r.monto + mRev;
+            caja.hidden = n === 0;
+            caja.innerHTML = '';
+            if (n > 0) {
+                var titulo = document.createElement('strong');
+                titulo.textContent = 'Este turno tiene ' + ventas(n) + ' por ' + clp(monto) + ' que no ' +
+                    (n === 1 ? 'está incluida' : 'están incluidas') + ' en el efectivo ni en los totales de esta página.';
+                caja.appendChild(titulo);
+                var detalle = [];
+                if (r.total) {
+                    var causa = !res ? '' : res.corte === 'conexion' ? ' Falta conexión con el servidor.'
+                        : res.corte ? ' ' + res.mensaje : '';
+                    detalle.push((r.total === 1 ? '1 sigue guardada' : r.total + ' siguen guardadas') + ' en este equipo y se ' +
+                        (r.total === 1 ? 'subirá' : 'subirán') + ' sola' + (r.total === 1 ? '' : 's') + '.' + causa +
+                        ' Conviene esperar antes de cerrar.');
+                }
+                if (nRev) {
+                    detalle.push((nRev === 1 ? '1 está guardada' : nRev + ' están guardadas') +
+                        ' en revisión. Avisa a un administrador antes de cerrar, para que ' +
+                        (nRev === 1 ? 'la resuelva' : 'las resuelva') + ' dentro de este turno.');
+                }
+                detalle.forEach(function (t) {
+                    var p = document.createElement('p');
+                    p.textContent = t;
+                    caja.appendChild(p);
+                });
+                if (r.total) {
+                    var b = document.createElement('button');
+                    b.type = 'button'; b.className = 'btn gris sm'; b.textContent = 'Intentar subirlas ahora';
+                    b.addEventListener('click', function () { subir(true); });
+                    caja.appendChild(b);
+                }
+            }
+            todos('.js-pend-n', function (i) { i.value = r.total; });
+            todos('.js-pend-total', function (i) { i.value = Math.round(r.monto); });
+            todos('.js-pend-acepta', function (l) {
+                l.hidden = n === 0;
+                var c = l.querySelector('input');
+                c.required = n > 0;
+                l.querySelector('.js-pend-texto').textContent =
+                    'Entiendo que ' + ventas(n) + ' por ' + clp(monto) + ' no ' +
+                    (n === 1 ? 'quedará incluida' : 'quedarán incluidas') + ' en este cierre.';
+            });
+            todos('.js-pend-fila', function (f) { f.hidden = n === 0; });
+            todos('.js-pend-resumen', function (d) { d.textContent = n + ' por ' + clp(monto); });
+        }
+
+        function subir(forzar) {
+            var bloqueado = btnCerrar && !btnCerrar.disabled;
+            return P.leer().then(function (cola) {
+                if (!cola.length) { pintar([], null); return; }
+                // Mientras se intenta, no se cierra: el turno podría cambiar.
+                if (bloqueado) { btnCerrar.disabled = true; btnCerrar.title = 'Subiendo las ventas pendientes...'; }
+                caja.hidden = false;
+                caja.textContent = 'Subiendo ' + ventas(cola.length) + ' que ' + (cola.length === 1 ? 'estaba guardada' : 'estaban guardadas') + ' en este equipo...';
+                return P.sincronizar(function (payload) {
+                    return P.pedir('pos_api.php?accion=cobrar', { metodo: 'POST', espera: 15000,
+                        cuerpo: Object.assign({}, payload, { _token: <?= json_encode($csrfToken) ?> }) })
+                        .then(function (r) { return r.datos; });
+                }, { forzar: forzar }).then(function (res) {
+                    // Algo entró: los totales de esta página ya no son los reales.
+                    if (res.subidas || res.revision) { window.location.reload(); return; }
+                    return P.leer().then(function (c) { pintar(c, res); });
+                });
+            }).catch(function () {
+                caja.hidden = false;
+                caja.textContent = 'No se pudo revisar si quedan ventas guardadas en este equipo. Vuelve a cargar la página antes de cerrar la caja.';
+            }).then(function () {
+                if (bloqueado) { btnCerrar.disabled = false; btnCerrar.title = ''; }
+            });
+        }
+        subir(true);
+        window.addEventListener('online', function () { subir(true); });
+    })();
+    </script>
     <script>
     // Campos de dinero: solo números (dígitos y el punto de los miles). Va al
     // final y fuera de todo if, para que alcance tanto al fondo de apertura

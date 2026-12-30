@@ -150,7 +150,7 @@ $ed = $edicion ?? [
             <div class="modal-confirmar-icono"><?= icono('lapiz') ?></div>
             <h2>Editar factura</h2>
             <p class="modal-confirmar-ayuda">
-                Corrige los datos que estén mal. El PDF original no se toca.
+                Corrige los datos que estén mal. El documento original no se toca.
             </p>
 
             <?php if ($f['origen'] === 'sync'): ?>

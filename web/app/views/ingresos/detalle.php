@@ -1,7 +1,8 @@
 <?php
 /**
  * Vista de app/Controllers/IngresosController::detalle().
- * Variables disponibles: $usuario, $esAdmin, $corte, $movimientos, $departamentos, $proveedores, $correo.
+ * Variables disponibles: $usuario, $esAdmin, $corte, $movimientos, $departamentos, $proveedores, $correo,
+ * $fueraCierre (ventas registradas después de este cierre), $sinRegistrar (las que siguen en revisión, solo admin).
  */
 
 require_once dirname(__DIR__, 3) . '/lib/ui.php';
@@ -53,6 +54,69 @@ $difCab = ($corte['diferencia'] ?? null) !== null ? (float)$corte['diferencia'] 
             </div>
             <?php endif; ?>
         </div>
+
+        <?php if (($_GET['msg'] ?? '') === 'conciliada'): ?><p class="aviso-flash flash-ok">Listo, quedó anotado. El corte no cambió.</p>
+        <?php elseif (!empty($_GET['error'])): ?><p class="aviso-flash flash-error"><?= h((string)$_GET['error']) ?></p><?php endif; ?>
+
+        <?php if ($sinRegistrar): ?>
+            <p class="aviso-flash flash-aviso">
+                <?= count($sinRegistrar) === 1 ? 'Hay 1 venta de este turno sin registrar' : 'Hay ' . count($sinRegistrar) . ' ventas de este turno sin registrar' ?>
+                por <?= clp(array_sum(array_column($sinRegistrar, 'total'))) ?>.
+                <a href="configuracion_auditoria.php?tab=pendientes&estado_vr=pendiente">Revisar</a>
+            </p>
+        <?php endif; ?>
+
+        <?php if ($fueraCierre): ?>
+        <?php
+        // El corte no se toca: acá solo se muestra cómo quedaría el arqueo si se
+        // cuentan estas ventas. Las hechas después de cerrar no pasaron por él.
+        $efDentro = 0.0;
+        foreach ($fueraCierre as $v) if (!$v['posterior_cierre'] && $v['venta_estado'] === 'completada') $efDentro += (float)$v['efectivo'];
+        $txtDif = fn(float $d) => abs($d) < 0.5 ? 'Cuadra' : (($d > 0 ? 'Sobra ' : 'Falta ') . clp(abs($d)));
+        $claseDif = fn(float $d) => abs($d) < 0.5 ? 'dif-ok' : ($d < 0 ? 'dif-falta' : 'dif-sobra');
+        ?>
+        <div class="panel bloque-sep" id="fuera-cierre">
+            <h2 class="panel-titulo"><?= icono('historial') ?> Ventas registradas después de este cierre</h2>
+            <p class="texto-tenue" style="margin:0 0 12px;">El corte se conserva tal como se cerró. Estas ventas se suman aparte en Ingresos.</p>
+            <?php foreach ($fueraCierre as $v): ?>
+                <?php [$txtC, $claseC] = conciliacion_vfc($v); ?>
+                <table class="tabla-corte" style="margin-bottom:6px;">
+                    <tr><td><strong>Venta N° <?= (int)$v['folio'] ?></strong> · <?= e($fmtFH($v['fecha'])) ?> · <?= e($v['vendedora'] ?: '—') ?>
+                            <?php if ($v['posterior_cierre']): ?><br><small class="texto-tenue">Vendida después de cerrar: no pudo entrar en este arqueo.</small><?php endif; ?>
+                            <br><small class="texto-tenue">Registrada el <?= e($fmtFH($v['regularizada_en'])) ?> por <?= e($v['regularizada_nombre']) ?></small>
+                            <?php if ($v['conciliada_en']): ?><br><small class="texto-tenue">Efectivo revisado el <?= e($fmtFH($v['conciliada_en'])) ?> por <?= e($v['conciliada_nombre']) ?><?= $v['conciliacion_nota'] ? ': ' . e($v['conciliacion_nota']) : '' ?></small><?php endif; ?></td>
+                        <td><strong><?= clp($v['total']) ?></strong><br><small class="texto-tenue"><?= (float)$v['efectivo'] > 0 ? clp($v['efectivo']) . ' en efectivo' : 'Sin efectivo' ?></small>
+                            <br><span class="badge-carga <?= $claseC ?>"><?= e($txtC) ?></span></td></tr>
+                </table>
+                <?php if ($esAdmin && (float)$v['efectivo'] > 0): ?>
+                    <details<?= $v['conciliacion'] === 'pendiente' ? ' open' : '' ?> style="margin-bottom:14px;">
+                        <summary style="cursor:pointer; font-size:13.5px;"><?= $v['conciliacion'] === 'pendiente' ? '¿Qué pasó con el efectivo?' : 'Corregir' ?></summary>
+                        <form method="post" action="corte.php?id=<?= (int)$corte['id'] ?>" class="filtros" style="margin-top:8px;">
+                            <?= campo_csrf() ?>
+                            <input type="hidden" name="accion" value="conciliar">
+                            <input type="hidden" name="venta_id" value="<?= (int)$v['venta_id'] ?>">
+                            <div class="campo"><label>Resultado</label>
+                                <select name="conciliacion" required>
+                                    <option value="">Elige una opción</option>
+                                    <option value="en_caja" <?= $v['conciliacion'] === 'en_caja' ? 'selected' : '' ?>>Estaba en esa caja al cerrar</option>
+                                    <option value="no_en_caja" <?= $v['conciliacion'] === 'no_en_caja' ? 'selected' : '' ?>>No estaba en esa caja (explicar)</option>
+                                </select></div>
+                            <div class="campo" style="flex:1 1 220px;"><label>Nota</label>
+                                <input type="text" name="nota" maxlength="255" value="<?= h((string)$v['conciliacion_nota']) ?>" style="width:100%" autocomplete="off"></div>
+                            <button class="btn" type="submit">Guardar</button>
+                        </form>
+                    </details>
+                <?php endif; ?>
+            <?php endforeach; ?>
+            <?php if ($difCab !== null): ?>
+            <table class="tabla-corte">
+                <tr><td>Arqueo al cerrar (no cambia)</td><td><span class="dif <?= $claseDif($difCab) ?>"><?= $txtDif($difCab) ?></span></td></tr>
+                <tr><td>Efectivo de estas ventas</td><td><?= clp($efDentro) ?: '$0' ?></td></tr>
+                <tr class="fila-total"><td>Diferencia contando estas ventas</td><td><span class="dif <?= $claseDif($difCab - $efDentro) ?>"><?= $txtDif($difCab - $efDentro) ?></span></td></tr>
+            </table>
+            <?php endif; ?>
+        </div>
+        <?php endif; ?>
 
         <div class="cortes-detalle-grid bloque-sep">
             <div class="panel">

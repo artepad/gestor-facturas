@@ -21,8 +21,8 @@ $fmtFH = fn($v) => $v ? date('d-m-Y H:i', strtotime($v)) : '—';
                 </div>
                 <a class="btn gris" href="<?= h($volverA) ?>">Volver</a>
             </div>
-            <?php if ($error): ?><div class="error"><?= e($error) ?></div><?php endif; ?>
-            <?php if ($aviso): ?><div class="aviso-ok"><?= e($aviso) ?></div><?php endif; ?>
+            <?php if ($error): ?><div class="aviso-flash flash-error"><?= e($error) ?></div><?php endif; ?>
+            <?php if ($aviso): ?><div class="aviso-flash flash-ok"><?= e($aviso) ?></div><?php endif; ?>
 
             <?php if ($cajaInfo): ?>
             <div class="panel">

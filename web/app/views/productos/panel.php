@@ -82,7 +82,9 @@ require_once dirname(__DIR__, 3) . '/lib/ui.php';
                 cambios, categorías/proveedores nuevos, cambios de estado) — recién ahí confirmas o
                 descartas. Nunca borra productos que falten en el archivo. Si el mismo código ya tiene
                 datos distintos en el otro negocio, usa "Unificar catálogos" en vez de subir el Excel
-                directo, para decidir cuál dato dejar.</p>
+                directo, para decidir cuál dato dejar.
+                <strong>Los costos deben venir netos (sin IVA)</strong>: si tu archivo los trae con IVA,
+                deja vacía esa columna.</p>
 
             <form method="post" enctype="multipart/form-data">
                 <?= campo_csrf() ?>

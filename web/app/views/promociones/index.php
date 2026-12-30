@@ -30,11 +30,11 @@ require_once dirname(__DIR__, 3) . '/lib/pos.php';
         </div>
 
         <?php if ($msg === 'guardada'): ?>
-            <div class="panel exito"><p>Promoción guardada. El POS la aplicará sola en la próxima venta.</p></div>
+            <div class="aviso-flash flash-ok">Promoción guardada. El POS la aplicará sola en la próxima venta.</div>
         <?php elseif ($msg === 'eliminada'): ?>
-            <div class="panel exito"><p>Promoción eliminada.</p></div>
+            <div class="aviso-flash flash-ok">Promoción eliminada.</div>
         <?php endif; ?>
-        <?php if ($error): ?><div class="error"><?= e($error) ?></div><?php endif; ?>
+        <?php if ($error): ?><div class="aviso-flash flash-error"><?= e($error) ?></div><?php endif; ?>
 
         <?php if ($editando): ?>
         <!-- ================= Crear / editar ================= -->

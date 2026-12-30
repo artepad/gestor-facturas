@@ -40,7 +40,7 @@ require_once dirname(__DIR__, 3) . '/lib/ui.php';
 
         <!-- Registrar fiado / abono -->
         <div class="panel fd-panel">
-            <?php if ($error): ?><div class="error"><?= e($error) ?></div><?php endif; ?>
+            <?php if ($error): ?><div class="aviso-flash flash-error"><?= e($error) ?></div><?php endif; ?>
 
             <div class="acciones-cc acciones-cc-cliente" id="registrar">
                 <details class="accion-cc" <?= $abrirFiado ? 'open' : '' ?>>

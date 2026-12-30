@@ -13,7 +13,10 @@ use App\Core\Database;
  */
 final class Home
 {
-    /** Mapa negocio_id => total vendido (de `cortes`) en el período. */
+    /**
+     * Mapa negocio_id => total vendido en el período: los `cortes` más las ventas
+     * fuera de cierre (que no están en ningún corte, ver VentaFueraCierre).
+     */
     public static function ventasPorNegocio(array $ids, string $desde, string $hasta): array
     {
         if (!$ids) return [];
@@ -27,6 +30,9 @@ final class Home
         ) as $r) {
             $mapa[(int)$r['negocio_id']] = (float)$r['v'];
         }
+        foreach (VentaFueraCierre::sumas($ids, $desde, $hasta, 'negocio') as $id => $m) {
+            $mapa[(int)$id] = ($mapa[(int)$id] ?? 0.0) + $m;
+        }
         return $mapa;
     }
 
@@ -39,7 +45,7 @@ final class Home
             "SELECT COALESCE(SUM(ventas_totales),0) FROM cortes
               WHERE negocio_id IN ($ph) AND DATE(cerrado_en) BETWEEN ? AND ?",
             [...$ids, $desde, $hasta]
-        );
+        ) + array_sum(VentaFueraCierre::sumas($ids, $desde, $hasta, 'negocio'));
     }
 
     /** Ventas día a día del período (para el gráfico de barras). */
@@ -47,12 +53,18 @@ final class Home
     {
         if (!$ids) return [];
         $ph = implode(',', array_fill(0, count($ids), '?'));
-        return Database::todos(
+        $filas = Database::todos(
             "SELECT DATE(cerrado_en) d, COALESCE(SUM(ventas_totales),0) v
                FROM cortes WHERE negocio_id IN ($ph) AND DATE(cerrado_en) BETWEEN ? AND ?
               GROUP BY DATE(cerrado_en) ORDER BY d",
             [...$ids, $desde, $hasta]
         );
+        $extra = VentaFueraCierre::sumas($ids, $desde, $hasta, 'dia');
+        if (!$extra) return $filas;
+        $mapa = array_column($filas, 'v', 'd');
+        foreach ($extra as $d => $m) $mapa[$d] = (float)($mapa[$d] ?? 0) + $m;
+        ksort($mapa);
+        return array_map(fn($d, $v) => ['d' => $d, 'v' => $v], array_keys($mapa), $mapa);
     }
 
     /** Mapa negocio_id => ['m' => monto comprado, 'n' => cantidad de facturas] en el período. */
@@ -258,18 +270,6 @@ final class Home
             $mapa[(int)$r['negocio_id']] = (int)$r['n'];
         }
         return $mapa;
-    }
-
-    /** Cortes de Eleventa que llegaron por correo pero no se pudieron leer. */
-    public static function correosErrorCount(array $ids): int
-    {
-        if (!$ids) return 0;
-        $ph = implode(',', array_fill(0, count($ids), '?'));
-        return (int)Database::valor(
-            "SELECT COUNT(*) FROM correos_corte
-              WHERE estado = 'error' AND (negocio_id IS NULL OR negocio_id IN ($ph))",
-            $ids
-        );
     }
 
     /**

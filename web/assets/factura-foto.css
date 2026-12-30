@@ -1,0 +1,191 @@
+/* "Agregar factura" en ventanas emergentes (panel_facturas.php): elegir PDF o
+   imágenes, revisar las páginas, leer y verificar los datos. Todo con prefijo
+   .ff- y cargado solo en esa pantalla. Ver web/CLAUDE.md, "Facturas: subir imágenes". */
+
+#facturaNueva, #ffPendiente { --ff-naranjo: #e67e22; --ff-naranjo-osc: #b9590e; }
+#facturaNueva [hidden], #ffGuardada[hidden], #ffPendiente[hidden] { display: none !important; }
+#facturaNueva :focus-visible { outline: 3px solid #f6b57a; outline-offset: 2px; }
+
+.ff-ventana { position: fixed; z-index: 61; top: 50%; left: 50%; transform: translate(-50%, -50%);
+  display: flex; flex-direction: column; width: min(460px, 92vw); max-height: 94vh; max-height: 94dvh;
+  background: #fff; border-radius: 16px; box-shadow: 0 24px 60px rgba(0,0,0,.28);
+  overscroll-behavior: contain; }
+.ff-previa { width: min(620px, 94vw); height: 94vh; height: 94dvh; }
+.ff-revisar { width: min(880px, 95vw); }
+.modal-fondo.ff-sobre { z-index: 62; }
+.modal-confirmar.ff-sobre { z-index: 63; }
+
+.ff-cab { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 16px 12px 12px 22px; }
+.ff-cab h2 { margin: 0; font-size: 18px; }
+.ff-x { width: 44px; height: 44px; border: 0; border-radius: 10px; background: none; cursor: pointer;
+  font-size: 26px; line-height: 1; color: #5f6b76; }
+.ff-x:hover { background: #f1f3f5; }
+.ff-cuerpo { padding: 0 22px 22px; overflow: auto; min-height: 0; overscroll-behavior: contain; }
+.ff-cuerpo > .aviso-flash { margin: 0 0 14px; }
+
+.ff-campo { display: block; }
+.ff-campo > span, .ff-campo > label { display: block; margin-bottom: 4px; font-size: 12.5px; font-weight: 700; color: #5f6b76; }
+/* 16px: con menos, el iPhone agranda la página al tocar un campo. */
+.ff-campo input, .ff-campo select, .ff-campo textarea { width: 100%; min-height: 44px; padding: 10px 12px;
+  font: inherit; font-size: 16px; color: var(--texto); background: #fff; border: 1px solid #cbd2d9; border-radius: 8px; }
+.ff-campo textarea { display: block; resize: vertical; }
+
+/* --- 1. Elegir --- */
+.ff-opciones { display: grid; gap: 10px; }
+#ffElegir .ff-campo { margin-bottom: 16px; }
+.ff-opcion { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 74px; padding: 14px;
+  text-align: left; font: inherit; color: var(--texto); cursor: pointer;
+  background: #fff; border: 1px solid var(--borde); border-radius: 14px; transition: border-color .15s, background .15s; }
+.ff-opcion:hover { border-color: var(--ff-naranjo); background: #fffaf4; }
+.ff-opcion b { display: block; font-size: 15.5px; }
+.ff-opcion small { display: block; font-size: 13px; color: #5f6b76; }
+.ff-opcion-ic { display: grid; place-items: center; flex: none; width: 46px; height: 46px; border-radius: 12px;
+  background: #fdf0e3; color: var(--ff-naranjo-osc); }
+.ff-opcion-ic .ic { width: 24px; height: 24px; }
+.ff-arrastrar { margin: 14px 0 0; text-align: center; font-size: 13px; color: #5f6b76; }
+.ff-sobrevolando { box-shadow: 0 0 0 4px var(--ff-naranjo), 0 24px 60px rgba(0,0,0,.28); }
+
+/* --- Botones --- */
+.ff-btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 46px; padding: 8px 14px;
+  font: inherit; font-weight: 600; color: var(--texto); cursor: pointer;
+  background: #fff; border: 1px solid #cbd2d9; border-radius: 10px; }
+.ff-btn:hover { background: #f6f7f8; }
+.ff-btn .ic { width: 19px; height: 19px; flex: none; }
+.ff-btn:disabled { opacity: .5; cursor: default; }
+.ff-btn[aria-pressed=true] { background: #fdf0e3; border-color: var(--ff-naranjo); color: #8a4408; }
+.ff-principal { background: var(--ff-naranjo-osc); border-color: var(--ff-naranjo-osc); color: #fff; }
+.ff-principal:hover { background: #a04c0a; }
+.ff-guardar { background: #1e8449; border-color: #1e8449; color: #fff; }
+.ff-guardar:hover { background: #196f3d; }
+.ff-enlace { min-height: 44px; padding: 0 10px; font: inherit; font-weight: 600; color: #8a4408; cursor: pointer; background: none; border: 0; }
+.ff-ancho { width: 100%; }
+.ff-dos { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+
+/* --- 2. Revisar las páginas --- */
+.ff-aviso-previa { margin: 0 18px 12px; }
+.ff-zona { position: relative; display: flex; flex: 1; min-height: 110px; background: #262d36; }
+.ff-visor { display: flex; flex: 1; min-width: 0; overflow: auto; touch-action: pan-x pan-y; overscroll-behavior: contain; }
+.ff-hoja { position: relative; flex: none; margin: auto; }
+.ff-hoja canvas { display: block; }
+.ff-preparando { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 10px;
+  color: #fff; background: rgba(38,45,54,.8); }
+.ff-zoom { position: absolute; right: 12px; bottom: 12px; display: flex; overflow: hidden; background: #fff;
+  border-radius: 12px; box-shadow: 0 3px 12px rgba(0,0,0,.35); }
+.ff-zoom button { width: 46px; height: 44px; font-size: 22px; line-height: 1; color: var(--texto); background: none; border: 0; cursor: pointer; }
+.ff-zoom button:disabled { color: #a9b1b9; cursor: default; }
+.ff-editar { position: absolute; left: 12px; bottom: 12px; display: flex; align-items: center; gap: 6px; height: 44px; padding: 0 14px;
+  font: inherit; font-size: 14px; font-weight: 600; color: var(--texto); cursor: pointer; background: #fff; border: 0; border-radius: 12px;
+  box-shadow: 0 3px 12px rgba(0,0,0,.35); }
+.ff-editar .ic { width: 17px; height: 17px; }
+.ff-editar[aria-expanded=true] { background: #fdf0e3; color: #8a4408; }
+.ff-automatico { display: flex; align-items: center; justify-content: center; font-size: 13px; color: #fff; background: #262f39; }
+.ff-automatico button { min-height: 44px; padding: 0 14px 0 10px; font: inherit; font-weight: 700; color: #ffc48a; cursor: pointer; background: none; border: 0; }
+.ff-marco { position: absolute; border: 2px solid var(--ff-naranjo); cursor: move; touch-action: none;
+  box-shadow: 0 0 0 9999px rgba(15,20,28,.6); }
+.ff-recortando .ff-hoja { overflow: hidden; }
+.ff-recortando .ff-visor { overflow: hidden; }
+.ff-marco i { position: absolute; width: 44px; height: 44px; touch-action: none; }
+.ff-marco i::after { content: ""; position: absolute; inset: 12px; border-radius: 50%; background: #fff; border: 3px solid var(--ff-naranjo); }
+/* Las esquinas quedan hacia adentro: afuera del marco la hoja las cortaría. */
+.ff-marco i[data-esquina=no] { left: -12px; top: -12px; cursor: nwse-resize; }
+.ff-marco i[data-esquina=ne] { right: -12px; top: -12px; cursor: nesw-resize; }
+.ff-marco i[data-esquina=so] { left: -12px; bottom: -12px; cursor: nesw-resize; }
+.ff-marco i[data-esquina=se] { right: -12px; bottom: -12px; cursor: nwse-resize; }
+
+.ff-pie { display: grid; gap: 10px; padding: 12px 18px 16px; }
+.ff-ayuda { margin: 0; text-align: center; font-size: 13.5px; color: #5f6b76; }
+.ff-herramientas { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.ff-herramientas .ff-btn { min-height: 44px; padding: 8px 6px; font-size: 14px; font-weight: 400; }
+.ff-herramientas .ff-btn[aria-pressed=true] { font-weight: 600; }
+.ff-herramientas .ff-enlace { grid-column: 1 / -1; min-height: 40px; }
+.ff-enlace:disabled { opacity: .45; cursor: default; }
+.ff-problema { display: grid; gap: 8px; }
+.ff-problema .ff-btn { min-height: 50px; font-size: 16px; }
+.ff-minis { display: flex; gap: 8px; padding: 3px 3px 8px; overflow-x: auto; }
+.ff-mini { position: relative; flex: none; width: 50px; height: 64px; padding: 0; overflow: hidden; cursor: pointer;
+  background: #eef0f3; border: 1px solid #cbd2d9; border-radius: 7px; }
+.ff-mini img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top; }
+.ff-mini span { position: absolute; left: 3px; bottom: 3px; min-width: 20px; padding: 0 5px; font-size: 12px; font-weight: 700;
+  line-height: 19px; text-align: center; color: #fff; background: rgba(28,37,47,.85); border-radius: 10px; }
+.ff-mini[aria-current=true] { border-color: var(--ff-naranjo); box-shadow: 0 0 0 2px var(--ff-naranjo); }
+.ff-mini-ojo::after { content: "!"; position: absolute; top: 3px; right: 3px; width: 19px; height: 19px; border-radius: 50%;
+  font-size: 13px; font-weight: 700; line-height: 19px; color: #fff; background: #b9590e; }
+.ff-mini-mas { font-size: 24px; color: var(--ff-naranjo-osc); background: #fff; border-style: dashed; }
+.ff-mover { display: grid; grid-template-columns: 48px 48px 1fr 1fr; gap: 8px; }
+.ff-mover .ff-btn { min-height: 44px; padding: 8px 6px; font-size: 14px; }
+.ff-flecha-izq .ic { transform: rotate(90deg); }
+.ff-flecha-der .ic { transform: rotate(-90deg); }
+.ff-eliminar { color: #a51e2c; }
+#ffUsar { min-height: 50px; font-size: 16px; }
+#ffUna { display: grid; gap: 4px; }
+
+/* --- 3. Leyendo --- */
+.ff-centro { padding: 32px 26px 20px; text-align: center; }
+.ff-centro h2 { margin: 0 0 4px; font-size: 18px; }
+.ff-centro p { margin: 0 0 18px; font-size: 14px; color: #5f6b76; overflow-wrap: anywhere; }
+.ff-giro { width: 46px; height: 46px; margin: 0 auto 16px; border-radius: 50%; border: 4px solid #f4dcc4;
+  border-top-color: var(--ff-naranjo); animation: ff-girar .8s linear infinite; }
+@keyframes ff-girar { to { transform: rotate(360deg); } }
+.ff-pasos { width: 230px; margin: 0 auto 12px; padding: 0; list-style: none; text-align: left; }
+.ff-pasos li { position: relative; padding: 5px 0 5px 28px; color: #6f7982; }
+.ff-pasos li::before { content: ""; position: absolute; left: 3px; top: 10px; width: 12px; height: 12px; border-radius: 50%; border: 2px solid #c3cad1; }
+.ff-pasos .ff-ya, .ff-pasos .ff-va { color: var(--texto); }
+.ff-pasos .ff-ya::before { content: "✓"; top: 4px; left: 2px; border: 0; color: #1e8449; font-weight: 700; }
+.ff-pasos .ff-va { font-weight: 600; }
+.ff-pasos .ff-va::before { border-color: var(--ff-naranjo); background: var(--ff-naranjo); }
+
+.ff-salidas { display: grid; gap: 8px; }
+.ff-salidas img { justify-self: center; max-width: 96px; max-height: 120px; margin-bottom: 8px; border: 1px solid #cbd2d9; border-radius: 6px; }
+
+/* --- 4. Verificar --- */
+.ff-rev { display: grid; grid-template-columns: 300px 1fr; gap: 18px; }
+.ff-doc { max-height: 440px; padding: 10px; overflow: auto; background: #262d36; border-radius: 10px; }
+.ff-doc img { display: block; width: 100%; border-radius: 3px; }
+.ff-doc img + img { margin-top: 8px; }
+.ff-doc.ff-doc-pdf { padding: 0; overflow: hidden; }
+.ff-doc iframe { display: block; width: 100%; height: 430px; border: 0; }
+.ff-doc a { display: flex; align-items: center; justify-content: center; min-height: 48px; color: #fff; font-weight: 600; }
+.ff-datos { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 14px; align-content: start; }
+.ff-ancho-total { grid-column: 1 / -1; }
+.ff-negocio { margin: 0; font-size: 14px; color: #5f6b76; }
+.ff-negocio strong { color: var(--texto); }
+#ffRevisa strong { display: block; }
+/* Un dato por comprobar: se destaca el campo, se dice por qué y se confirma ahí mismo. */
+.ff-dudoso input { border: 2px solid #d98200; background: #fff8ec; }
+.ff-dudoso.ff-visto input { border: 1px solid #1e8449; background: #fff; }
+.ff-motivo { margin: 5px 0 0; font-size: 13px; line-height: 1.35; color: #8a4408; }
+.ff-visto .ff-motivo { color: #1e7e44; }
+.ff-confirmar { min-height: 44px; margin-top: 6px; padding: 6px 12px; font-size: 14px; border-color: #d98200; }
+.ff-sugerencia { margin: -6px 0 0; font-size: 13px; color: #5f6b76; }
+.ff-sugerencia .ff-enlace { padding: 0 4px; font-size: 13px; }
+.ff-mas summary { display: flex; align-items: center; min-height: 44px; font-size: 14px; font-weight: 600; color: #8a4408; cursor: pointer; }
+.ff-mas summary::before { content: "+"; width: 18px; font-size: 18px; }
+.ff-mas[open] summary::before { content: "−"; }
+.ff-mas[open] .ff-datos { padding-top: 6px; }
+.ff-botones { display: grid; grid-template-columns: 1fr 1.6fr; gap: 10px; padding: 14px 22px 18px; border-top: 1px solid var(--borde); }
+
+/* --- Listado --- */
+#ffGuardada, #ffPendiente { margin: 0 0 16px; }
+#ffPendiente { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+#ffPendiente span { flex: 1 1 100%; }
+.tabla-facturas tr.ff-nueva td { background: #fff3e4; }
+
+@media (max-width: 768px) {
+  .ff-ventana { top: auto; bottom: 0; left: 0; transform: none; width: 100%; max-height: 95vh; max-height: 95dvh; border-radius: 20px 20px 0 0; }
+  .ff-previa, .ff-revisar { top: 0; height: auto; max-height: none; border-radius: 0; }
+  .ff-cab { padding-left: 18px; }
+  .ff-cuerpo { padding: 0 18px 20px; }
+  .ff-revisar .ff-cuerpo { flex: 1; }
+  .ff-botones { padding: 12px 18px max(18px, env(safe-area-inset-bottom)); }
+  .ff-pie { padding-bottom: max(14px, env(safe-area-inset-bottom)); }
+  .ff-arrastrar { display: none; }
+  .ff-rev { grid-template-columns: 1fr; gap: 10px; }
+  .ff-doc { max-height: 130px; }
+  .ff-doc.ff-doc-abierto { max-height: 60vh; }
+  /* En el celular Estado y Documento quedan como punto e ícono, para que la tabla quepa en la pantalla. */
+  .tabla-facturas th, .tabla-facturas td { padding-left: 4px; padding-right: 4px; font-size: 12px; }
+  .tabla-facturas th.col-documento, .tabla-facturas th.celda-estado { font-size: 0; }
+  .tabla-facturas .col-documento .btn-ver-corte { padding: 9px 8px; }
+  .tabla-facturas .col-documento .btn-ver-corte span { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { .ff-giro { animation-duration: 2.4s; } }

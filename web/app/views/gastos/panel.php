@@ -40,7 +40,7 @@ function url_pagina_gasto(int $n): string
             </div>
         </div>
 
-        <?php if ($flash): ?><div class="aviso-ok"><?= e($flash) ?></div><?php endif; ?>
+        <?php if ($flash): ?><div class="aviso-flash flash-ok"><?= e($flash) ?></div><?php endif; ?>
 
         <!-- Filtros (plegable: mismo patrón que Facturas/Fiados) -->
         <?php // $fDesde/$fHasta siempre vienen con un valor por defecto (mes actual) desde el

@@ -103,6 +103,7 @@ CREATE TABLE IF NOT EXISTS facturas (
   moneda         VARCHAR(10) DEFAULT 'CLP',
   confianza      DOUBLE,
   notas          TEXT,
+  lectura_ia     TEXT NULL,                           -- JSON: que leyo la IA, que se corrigio a mano, receptor, neto, IVA... (solo origen='web')
   ruta_pdf       VARCHAR(255),
   origen         VARCHAR(10) NOT NULL DEFAULT 'sync', -- 'sync' (app de escritorio) | 'web' (subida directa con IA)
   creada_por     INT NULL,                            -- usuario que la subió (solo origen='web')
@@ -736,6 +737,18 @@ CREATE TABLE IF NOT EXISTS venta_pagos (
   -- una que la vendedora dio por buena a mano (palabra del cliente). Nunca
   -- cambia el comportamiento de cobro -- es solo un dato de auditoria.
   verificado_automaticamente TINYINT(1) NOT NULL DEFAULT 0,
+  -- Mercado Pago Point (2026-12-27): que maquina proceso este pago, si fue
+  -- con tarjeta vía Point -- NULL para efectivo/transferencia/credito y
+  -- para tarjeta cobrada manualmente (integracion desactivada o "Cobro
+  -- manual"). Junto con "referencia" (el payment_id de Mercado Pago, mismo
+  -- campo que ya usa transferencia) y verificado_automaticamente, alcanza
+  -- para distinguir en el historial que venta se cobro por la integracion.
+  mp_terminal_id VARCHAR(80) NULL,
+  -- Etapa 2 (efectivo + IVA seleccionable, Mercado Pago Point): condicion
+  -- tributaria con la que quedo registrado este pago ('afecta'/'exenta'),
+  -- solo para efectivo/tarjeta cuando el negocio tiene el selector activado
+  -- -- NULL para transferencia/credito y para quien no usa esta funcion.
+  condicion_tributaria VARCHAR(10) NULL,
   FOREIGN KEY (venta_id) REFERENCES ventas(id) ON DELETE CASCADE,
   INDEX idx_vpago_venta (venta_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
@@ -761,12 +774,20 @@ CREATE TABLE IF NOT EXISTS ventas_revision (
   resuelto_en     DATETIME NULL,
   resuelto_por    INT NULL,
   -- Gestión de incidencias (Configuración -> Auditoría -> "Ventas pendientes
-  -- de revisión", 2026-12-20): por ahora solo dos estados -- la
-  -- regularización (convertirla en una venta real) es una etapa posterior,
-  -- a propósito, para no complicar cierres/inventario/fiados ya históricos.
-  estado          VARCHAR(20) NOT NULL DEFAULT 'pendiente',   -- pendiente | descartada
+  -- de revisión"). Ninguna fila se borra, tampoco las descartadas.
+  estado          VARCHAR(20) NOT NULL DEFAULT 'pendiente',   -- pendiente | registrada | revisada | descartada
   motivo_descarte VARCHAR(255) NULL,
   observaciones   TEXT NULL,
+  -- 2026-12-29 (ver CLAUDE.md "Protección de las ventas pendientes"):
+  -- 'bloqueada' = no se pudo registrar, está resguardada aquí;
+  -- 'diferencia' = SÍ se registró (venta_id), pero cambió precio/promo/producto.
+  tipo              VARCHAR(20) NOT NULL DEFAULT 'bloqueada',
+  venta_id          INT NULL,
+  intentos          INT NOT NULL DEFAULT 0,          -- reintentos hechos desde Auditoría
+  ultimo_intento_en DATETIME NULL,
+  ultimo_error      VARCHAR(255) NULL,
+  responsable_nombre VARCHAR(150) NULL,             -- copia del nombre: sobrevive si se elimina la cuenta
+  vendedora_nombre   VARCHAR(150) NULL,
   FOREIGN KEY (negocio_id)     REFERENCES negocios(id)       ON DELETE SET NULL,
   FOREIGN KEY (usuario_id)     REFERENCES usuarios(id)       ON DELETE SET NULL,
   FOREIGN KEY (caja_sesion_id) REFERENCES caja_sesiones(id)  ON DELETE SET NULL,
@@ -1142,7 +1163,7 @@ CREATE TABLE IF NOT EXISTS configuracion (
   -- "Identificador de instalación".
   instalacion_id         CHAR(36) NULL,
   ia_activada            TINYINT(1) NOT NULL DEFAULT 1,
-  ia_modelo              VARCHAR(80) NULL,
+  ia_modelo              VARCHAR(80) NULL,        -- NULL = el predeterminado de lib/ia_modelos.php
   ia_api_key_cifrada     TEXT NULL,
   ia_api_key_iv          VARCHAR(32) NULL,
   ia_api_key_tag         VARCHAR(32) NULL,
@@ -1434,6 +1455,15 @@ CREATE TABLE IF NOT EXISTS dispositivos_autorizados (
 -- -- ver lib/cifrado.php), nunca en texto plano ni visible desde el
 -- navegador. ventana_minutos es cuanto hacia atras se buscan transferencias
 -- recientes al verificar (configurable por negocio, default 5 minutos).
+-- Point (2026-12-27, ver web/CLAUDE.md "Mercado Pago Point"): reutiliza EL
+-- MISMO Access Token ya guardado arriba para transferencias (confirmado en
+-- la documentacion oficial: una aplicacion ya existente sirve, solo hay que
+-- activar sus credenciales de prueba) -- point_activado es un interruptor
+-- INDEPENDIENTE a proposito (desactivar transferencias no apaga Point, y
+-- viceversa). point_webhook_secret_* guarda la clave secreta que Mercado
+-- Pago entrega al configurar el Webhook de "Order" (panel Tus
+-- integraciones), cifrada igual que el token -- se usa para validar la
+-- firma x-signature de cada notificacion antes de confiar en ella.
 CREATE TABLE IF NOT EXISTS negocio_mercadopago (
   negocio_id                 INT PRIMARY KEY,
   activado                   TINYINT(1) NOT NULL DEFAULT 0,
@@ -1444,10 +1474,131 @@ CREATE TABLE IF NOT EXISTS negocio_mercadopago (
   ultima_prueba_en           TIMESTAMP NULL,
   ultima_prueba_ok           TINYINT(1) NULL,
   ultima_prueba_detalle      VARCHAR(255) NULL,
+  point_activado              TINYINT(1) NOT NULL DEFAULT 0,
+  point_webhook_secret_cifrado TEXT NULL,
+  point_webhook_secret_iv      VARCHAR(32) NULL,
+  point_webhook_secret_tag     VARCHAR(32) NULL,
+  point_ultima_prueba_en       TIMESTAMP NULL,
+  point_ultima_prueba_ok       TINYINT(1) NULL,
+  point_ultima_prueba_detalle  VARCHAR(255) NULL,
+  -- Etapa 2 (efectivo + IVA seleccionable, ver web/CLAUDE.md "Mercado Pago
+  -- Point"): 3 interruptores mas, cada uno independiente a propósito --
+  -- point_cash_activado NO depende de point_activado (tarjeta): un negocio
+  -- puede activar efectivo por Point sin activar tarjeta por Point y
+  -- viceversa, pero ambos comparten las mismas máquinas (mp_point_terminal).
+  point_cash_activado          TINYINT(1) NOT NULL DEFAULT 0,
+  point_iva_seleccionable      TINYINT(1) NOT NULL DEFAULT 0,
+  point_print_automatico       TINYINT(1) NOT NULL DEFAULT 0,
   actualizado_por            INT NULL,
   actualizado_en             TIMESTAMP NULL,
   FOREIGN KEY (negocio_id) REFERENCES negocios(id) ON DELETE CASCADE,
   FOREIGN KEY (actualizado_por) REFERENCES usuarios(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Terminales Point conocidas de cada negocio (2026-12-27): copia local de lo
+-- que devuelve GET /terminals/v1/list, para no tener que consultar la API
+-- cada vez que se abre el selector de "Tarjeta" en Cobrar. "habilitada" es
+-- un apagado SOLO dentro de Minimark (ej. una maquina en reparacion) -- no
+-- cambia nada en Mercado Pago. nombre_personalizado es el que elige el
+-- dueño (ej. "Caja 1"); si esta vacio se muestra el modelo + serie.
+CREATE TABLE IF NOT EXISTS mp_point_terminal (
+  id                   INT AUTO_INCREMENT PRIMARY KEY,
+  negocio_id           INT NOT NULL,
+  terminal_id          VARCHAR(80) NOT NULL,
+  pos_id               VARCHAR(40) NULL,
+  store_id             VARCHAR(40) NULL,
+  external_pos_id      VARCHAR(80) NULL,
+  operating_mode       VARCHAR(20) NULL,
+  nombre_personalizado VARCHAR(60) NULL,
+  habilitada           TINYINT(1) NOT NULL DEFAULT 1,
+  actualizado_en       TIMESTAMP NULL,
+  UNIQUE KEY uq_point_terminal (negocio_id, terminal_id),
+  FOREIGN KEY (negocio_id) REFERENCES negocios(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Máquina predeterminada por caja (2026-12-27): "caja" es el mismo texto
+-- libre que ya usa caja_sesiones.caja ("Principal"/"Secundaria"/"Express"/
+-- cualquier nombre que el negocio use). terminal_id NULL = "Seleccionar al
+-- cobrar" (sin predeterminada). Vive aparte de mp_point_terminal porque es
+-- configuracion de LA CAJA, no de la maquina.
+CREATE TABLE IF NOT EXISTS caja_terminal_predeterminada (
+  negocio_id   INT NOT NULL,
+  caja         VARCHAR(40) NOT NULL,
+  terminal_id  VARCHAR(80) NULL,
+  actualizado_en TIMESTAMP NULL,
+  PRIMARY KEY (negocio_id, caja),
+  FOREIGN KEY (negocio_id) REFERENCES negocios(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Ordenes de cobro con Point (2026-12-27): equivalente de
+-- transferencia_reservas pero para tarjeta presencial. external_reference
+-- es el "intento_id" que genera el navegador en CADA clic de "Enviar a
+-- máquina" (app/views/pos/index.php::iniciarEnvioCobroPoint()) -- CORREGIDO
+-- 2026-12-28: antes era la misma uuid de la venta, lo que hacia que
+-- cancelar un cobro y reintentar encontrara siempre la misma orden ya
+-- cancelada en vez de mandar una nueva de verdad. El UNIQUE sobre
+-- (negocio_id, external_reference) sigue resolviendo "doble clic antes de
+-- que el boton se oculte" y "dos cajas mandando el mismo intento" sin
+-- inventar nada nuevo: un segundo intento con el mismo id choca contra la
+-- fila que ya existe y el servidor devuelve la orden ya creada en vez de
+-- abrir una nueva -- pero cada intento NUEVO (tras cancelar/rechazar y
+-- reintentar) recibe su propio id, asi que SI abre una orden nueva de
+-- verdad. La identidad de la venta (uuid propia, ver lib/pos.php::
+-- registrar_venta()) es un concepto aparte: nunca es igual al
+-- external_reference de la orden, y una misma venta puede acumular varios
+-- intentos en su historial (cancelados, rechazados) antes del que
+-- finalmente se consume. order_id/payment_id son los ids que devuelve
+-- Mercado Pago. estado es el estado LOCAL simplificado que usa el POS para
+-- pintar colores (ver "Mensajes del sistema" en CLAUDE.md para la
+-- paleta); mp_status/mp_status_detail guardan el valor crudo de la API,
+-- por si hace falta diagnosticar algo despues. venta_id queda NULL hasta
+-- que registrar_venta() la consume (mismo patron que
+-- transferencia_reservas) y vuelve a NULL si la venta se anula -- anular
+-- NUNCA dispara un reembolso real, solo libera el vinculo local.
+CREATE TABLE IF NOT EXISTS mp_point_orden (
+  id               INT AUTO_INCREMENT PRIMARY KEY,
+  negocio_id       INT NOT NULL,
+  caja_sesion_id   INT NULL,
+  usuario_id       INT NULL,
+  terminal_id      VARCHAR(80) NOT NULL,
+  external_reference VARCHAR(64) NOT NULL,
+  order_id         VARCHAR(40) NULL,
+  payment_id       VARCHAR(40) NULL,
+  monto            DECIMAL(14,2) NOT NULL,
+  estado           VARCHAR(20) NOT NULL DEFAULT 'creando',
+  mp_status        VARCHAR(30) NULL,
+  mp_status_detail VARCHAR(40) NULL,
+  mp_payment_method_tipo VARCHAR(30) NULL,
+  mp_payment_method_id   VARCHAR(30) NULL,
+  mp_payment_monto DECIMAL(14,2) NULL,
+  mensaje_error    VARCHAR(255) NULL,
+  -- Etapa 2 (efectivo + IVA seleccionable): "medio" distingue si esta orden
+  -- es de tarjeta o de efectivo -- mapearEstadoLocal() valida el medio real
+  -- devuelto por la API contra la lista correcta según este campo.
+  -- "condicion_tributaria" es lo que Minimark le pidió a la máquina
+  -- (payer_condition), guardado ANTES de mandar la orden para que una
+  -- recuperación de cobro huérfano sepa qué se había pedido.
+  medio            VARCHAR(10) NOT NULL DEFAULT 'tarjeta',
+  condicion_tributaria VARCHAR(10) NULL,
+  -- La venta a la que pertenece el cobro (2026-12-30): se guardan ANTES de
+  -- llamar a Mercado Pago. "venta_uuid" es la identidad de la venta y
+  -- "venta_datos" su contenido completo (JSON, lo mismo que recibe "cobrar"),
+  -- para poder registrarla aunque la página se cierre o el equipo se apague.
+  venta_uuid       VARCHAR(36) NULL,
+  venta_datos      MEDIUMTEXT NULL,
+  venta_id         INT NULL,
+  idempotency_key  VARCHAR(64) NOT NULL,
+  creado_en        TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  actualizado_en   TIMESTAMP NULL,
+  consumida_en     DATETIME NULL,
+  UNIQUE KEY uq_point_orden_ref (negocio_id, external_reference),
+  FOREIGN KEY (negocio_id) REFERENCES negocios(id) ON DELETE CASCADE,
+  FOREIGN KEY (caja_sesion_id) REFERENCES caja_sesiones(id) ON DELETE SET NULL,
+  FOREIGN KEY (usuario_id) REFERENCES usuarios(id) ON DELETE SET NULL,
+  FOREIGN KEY (venta_id) REFERENCES ventas(id) ON DELETE SET NULL,
+  INDEX idx_point_orden_venta (venta_id),
+  INDEX idx_point_orden_venta_uuid (venta_uuid),
+  INDEX idx_point_orden_orderid (order_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- Reservas de transferencias ya verificadas: el UNIQUE (negocio_id,
@@ -1481,4 +1632,93 @@ CREATE TABLE IF NOT EXISTS transferencia_reservas (
   FOREIGN KEY (usuario_id) REFERENCES usuarios(id) ON DELETE SET NULL,
   FOREIGN KEY (venta_id) REFERENCES ventas(id) ON DELETE SET NULL,
   INDEX idx_reserva_venta (venta_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Ventas de una caja que ya estaba cerrada, registradas después por un
+-- administrador (2026-12-30, ver CLAUDE.md "Ventas fuera de cierre"). La venta
+-- vive en `ventas` con sus datos originales; acá queda quién la autorizó, cuándo
+-- y qué pasó con el efectivo. El corte original no se modifica.
+-- efectivo: parte pagada en efectivo. posterior_cierre: se vendió después de
+-- cerrar, no pudo entrar al arqueo. conciliacion: pendiente | en_caja |
+-- no_en_caja | no_aplica.
+CREATE TABLE IF NOT EXISTS ventas_fuera_cierre (
+  venta_id            INT PRIMARY KEY,
+  revision_id         INT NULL,
+  negocio_id          INT NOT NULL,
+  caja_sesion_id      INT NULL,
+  corte_id            INT NULL,
+  efectivo            DECIMAL(14,2) NOT NULL DEFAULT 0,
+  posterior_cierre    TINYINT(1) NOT NULL DEFAULT 0,
+  inventario_omitido  VARCHAR(255) NULL,
+  regularizada_en     DATETIME NOT NULL,
+  regularizada_por    INT NULL,
+  regularizada_nombre VARCHAR(150) NOT NULL,
+  conciliacion        VARCHAR(20) NOT NULL DEFAULT 'pendiente',
+  conciliacion_nota   VARCHAR(255) NULL,
+  conciliada_en       DATETIME NULL,
+  conciliada_por      INT NULL,
+  conciliada_nombre   VARCHAR(150) NULL,
+  FOREIGN KEY (venta_id)         REFERENCES ventas(id)        ON DELETE CASCADE,
+  FOREIGN KEY (negocio_id)       REFERENCES negocios(id)      ON DELETE CASCADE,
+  FOREIGN KEY (caja_sesion_id)   REFERENCES caja_sesiones(id) ON DELETE SET NULL,
+  FOREIGN KEY (corte_id)         REFERENCES cortes(id)        ON DELETE SET NULL,
+  FOREIGN KEY (regularizada_por) REFERENCES usuarios(id)      ON DELETE SET NULL,
+  FOREIGN KEY (conciliada_por)   REFERENCES usuarios(id)      ON DELETE SET NULL,
+  INDEX idx_vfc_corte (corte_id),
+  INDEX idx_vfc_sesion (caja_sesion_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Reportes y sugerencias (2026-12-30, ver CLAUDE.md "Reportes y sugerencias").
+-- El número visible es el id. solicitud: identificador que crea el navegador por
+-- formulario; su UNIQUE impide duplicar un envío repetido. Los nombres se copian
+-- para que el historial sobreviva si se elimina la cuenta o el negocio.
+-- prioridad: 1 crítica, 2 alta, 3 media, 4 baja.
+CREATE TABLE IF NOT EXISTS reportes (
+  id              INT AUTO_INCREMENT PRIMARY KEY,
+  solicitud       CHAR(32) NOT NULL UNIQUE,
+  tipo            VARCHAR(10) NOT NULL,
+  modulo          VARCHAR(20) NOT NULL,
+  descripcion     TEXT NOT NULL,
+  estado          VARCHAR(12) NOT NULL DEFAULT 'pendiente',
+  prioridad       TINYINT NOT NULL DEFAULT 3,
+  usuario_id      INT NULL,
+  usuario_nombre  VARCHAR(150) NOT NULL,
+  negocio_id      INT NULL,
+  negocio_nombre  VARCHAR(150) NULL,
+  caja            VARCHAR(80) NULL,
+  pagina          VARCHAR(80) NULL,
+  dispositivo     VARCHAR(20) NULL,
+  sistema         VARCHAR(40) NULL,
+  navegador       VARCHAR(40) NULL,
+  resolucion      VARCHAR(40) NULL,
+  version         VARCHAR(20) NULL,
+  respuesta       TEXT NULL,
+  notas_privadas  TEXT NULL,
+  creado_en       DATETIME NOT NULL,
+  actualizado_en  DATETIME NOT NULL,
+  FOREIGN KEY (usuario_id) REFERENCES usuarios(id) ON DELETE SET NULL,
+  FOREIGN KEY (negocio_id) REFERENCES negocios(id) ON DELETE SET NULL,
+  INDEX idx_reporte_estado (estado, prioridad),
+  INDEX idx_reporte_fecha (creado_en)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS reporte_imagenes (
+  id          INT AUTO_INCREMENT PRIMARY KEY,
+  reporte_id  INT NOT NULL,
+  archivo     VARCHAR(60) NOT NULL,
+  ancho       INT NOT NULL,
+  alto        INT NOT NULL,
+  FOREIGN KEY (reporte_id) REFERENCES reportes(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS reporte_historial (
+  id              INT AUTO_INCREMENT PRIMARY KEY,
+  reporte_id      INT NOT NULL,
+  usuario_id      INT NULL,
+  usuario_nombre  VARCHAR(150) NOT NULL,
+  accion          VARCHAR(20) NOT NULL,
+  detalle         TEXT NULL,
+  creado_en       DATETIME NOT NULL,
+  FOREIGN KEY (reporte_id) REFERENCES reportes(id) ON DELETE CASCADE,
+  FOREIGN KEY (usuario_id) REFERENCES usuarios(id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

@@ -33,6 +33,10 @@ $negocioActual = null;
 foreach ($negocios as $n) { if ((int)$n['id'] === $negocioId) { $negocioActual = $n; break; } }
 
 $registrarAbierto = $error !== '';
+// Si algo no se entendió, lo escrito vuelve a la pantalla para corregirlo.
+$previo = $error !== '' && ($_POST['accion'] ?? '') === 'compra' ? $_POST : [];
+$previoProv = '';
+foreach ($proveedores as $p) if ((int)$p['id'] === (int)($previo['proveedor_id'] ?? 0)) $previoProv = $p['nombre'];
 $filtrosActivos = (isset($_GET['desde']) || isset($_GET['hasta']) || $fProveedor !== 0);
 ?>
 <?php cabecera_dashboard($usuario, 'compras', 'Compras'); ?>
@@ -67,17 +71,15 @@ $filtrosActivos = (isset($_GET['desde']) || isset($_GET['hasta']) || $fProveedor
             </div>
         </div>
 
-        <?php if ($error): ?><div class="error"><?= e($error) ?></div><?php endif; ?>
-        <?php if ($aviso): ?><div class="panel exito"><p><?= e($aviso) ?></p></div><?php endif; ?>
+        <?php if ($error): ?><div class="aviso-flash flash-error"><?= e($error) ?></div><?php endif; ?>
+        <?php if ($aviso): ?><div class="aviso-flash flash-ok"><?= e($aviso) ?></div><?php endif; ?>
 
         <?php if (!$controla): ?>
-            <div class="panel aviso-compartido">
-                <p>
-                    El <strong>inventario está apagado</strong> en este negocio: las compras se
-                    guardan como registro de lo que llegó, pero <strong>no suman stock</strong>.
-                    <a href="inventario.php?negocio_id=<?= $negocioId ?>">Encenderlo</a> si quieres
-                    llevar existencias.
-                </p>
+            <div class="aviso-flash flash-info">
+                El <strong>inventario está apagado</strong> en este negocio: las compras se
+                guardan como registro de lo que llegó, pero <strong>no suman stock</strong>.
+                <a href="inventario.php?negocio_id=<?= $negocioId ?>">Encenderlo</a> si quieres
+                llevar existencias.
             </div>
         <?php endif; ?>
 
@@ -103,16 +105,16 @@ $filtrosActivos = (isset($_GET['desde']) || isset($_GET['hasta']) || $fProveedor
                             <label>Proveedor</label>
                             <div class="combo-proveedor" id="comboProveedorCompra">
                                 <input type="text" id="inputProveedorCompra" autocomplete="off"
-                                       placeholder="Buscar proveedor (opcional)" style="width:100%">
+                                       value="<?= e($previoProv) ?>" placeholder="Buscar proveedor (opcional)" style="width:100%">
                                 <div class="combo-proveedor-lista" id="listaComboProveedorCompra" hidden>
                                     <p class="combo-proveedor-vacio" hidden>Ningún proveedor coincide.</p>
                                 </div>
                             </div>
-                            <input type="hidden" name="proveedor_id" id="proveedorIdCompra" value="">
+                            <input type="hidden" name="proveedor_id" id="proveedorIdCompra" value="<?= $previoProv !== '' ? (int)$previo['proveedor_id'] : '' ?>">
                         </div>
                         <div class="campo">
                             <label>Fecha</label>
-                            <input type="date" name="fecha" value="<?= date('Y-m-d') ?>" max="<?= date('Y-m-d') ?>">
+                            <input type="date" name="fecha" value="<?= e($previo['fecha'] ?? date('Y-m-d')) ?>" max="<?= date('Y-m-d') ?>">
                         </div>
                         <?php if ($facturas): ?>
                         <div class="campo" style="flex:1 1 260px">
@@ -120,7 +122,7 @@ $filtrosActivos = (isset($_GET['desde']) || isset($_GET['hasta']) || $fProveedor
                             <select name="factura_id" style="width:100%">
                                 <option value="">— Ninguna —</option>
                                 <?php foreach ($facturas as $f): ?>
-                                    <option value="<?= (int)$f['id'] ?>">
+                                    <option value="<?= (int)$f['id'] ?>"<?= (int)($previo['factura_id'] ?? 0) === (int)$f['id'] ? ' selected' : '' ?>>
                                         <?= e($f['proveedor'] ?: 'Sin proveedor') ?>
                                         <?= $f['numero_factura'] ? '· N° ' . e($f['numero_factura']) : '' ?>
                                         · <?= e(fecha_dmy($f['fecha'])) ?> · <?= clp($f['total']) ?>
@@ -134,12 +136,22 @@ $filtrosActivos = (isset($_GET['desde']) || isset($_GET['hasta']) || $fProveedor
                         <label>Lo que llegó (código, cantidad y costo por línea)</label>
                         <textarea name="detalle" rows="8" required style="width:100%;font-family:monospace" placeholder="7801234567890 24 850
 1100000100 10 1200
-7802820331530 6"></textarea>
-                        <small class="texto-tenue">El costo es opcional; sirve para saber cuánto vale tu inventario.</small>
+7802820331530 6"><?= e($previo['detalle'] ?? '') ?></textarea>
+                        <small class="texto-tenue">Para decimales puedes usar coma o punto: 1,5 kilos. El costo es opcional: queda en
+                            el historial de la compra y no cambia el costo del producto.</small>
+                    </div>
+                    <div class="campo">
+                        <label>Los costos que escribí son</label>
+                        <?php foreach (['neto' => 'Netos (sin IVA)', 'iva' => 'Con IVA incluido'] as $v => $t): ?>
+                            <label style="display:inline-flex;align-items:center;gap:6px;margin-right:18px;font-weight:400">
+                                <input type="radio" name="costo_base" value="<?= $v ?>" style="min-width:0"<?= ($previo['costo_base'] ?? '') === $v ? ' checked' : '' ?>> <?= $t ?>
+                            </label>
+                        <?php endforeach; ?>
+                        <small class="texto-tenue" style="display:block">Siempre se guardan netos.</small>
                     </div>
                     <div class="campo">
                         <label>Nota (opcional)</label>
-                        <input type="text" name="nota" placeholder="Pedido del martes">
+                        <input type="text" name="nota" value="<?= e($previo['nota'] ?? '') ?>" placeholder="Pedido del martes">
                     </div>
                     <div class="form-acciones">
                         <button class="btn verde" type="submit">Registrar y sumar al stock</button>
@@ -179,7 +191,7 @@ $filtrosActivos = (isset($_GET['desde']) || isset($_GET['hasta']) || $fProveedor
             try {
               datos = JSON.parse(document.getElementById('datosProveedoresCompra').textContent || '[]');
             } catch (e) { datos = []; }
-            var seleccionNombre = '';
+            var seleccionNombre = input.value;
 
             function cerrar() { lista.hidden = true; }
 
@@ -275,7 +287,7 @@ $filtrosActivos = (isset($_GET['desde']) || isset($_GET['hasta']) || $fProveedor
                     <table>
                         <thead><tr>
                             <th>Fecha</th><th>Proveedor</th><th class="col-num">Productos</th>
-                            <th class="col-num">Total</th><th class="col-ocultar-movil">Nota</th>
+                            <th class="col-num">Total neto</th><th class="col-ocultar-movil">Nota</th>
                             <th class="col-ocultar-movil">Quién</th><th></th>
                         </tr></thead>
                         <tbody>
@@ -319,7 +331,7 @@ $filtrosActivos = (isset($_GET['desde']) || isset($_GET['hasta']) || $fProveedor
                 <table>
                     <thead><tr>
                         <th>Código</th><th>Producto</th>
-                        <th class="col-num">Cantidad</th><th class="col-num">Costo</th><th class="col-num">Total</th>
+                        <th class="col-num">Cantidad</th><th class="col-num">Costo neto</th><th class="col-num">Total neto</th>
                     </tr></thead>
                     <tbody>
                     <?php foreach ($detalle as $d): ?>
@@ -327,7 +339,7 @@ $filtrosActivos = (isset($_GET['desde']) || isset($_GET['hasta']) || $fProveedor
                             <td class="texto-tenue"><?= e($d['codigo']) ?></td>
                             <td><?= e($d['nombre']) ?></td>
                             <td class="col-num"><?= n3c_vista($d['cantidad']) ?></td>
-                            <td class="col-num"><?= $d['costo_unitario'] !== null ? clp($d['costo_unitario']) : '—' ?></td>
+                            <td class="col-num"><?= $d['costo_unitario'] !== null ? clp_costo($d['costo_unitario']) : '—' ?></td>
                             <td class="col-num"><?= $d['total'] !== null ? clp($d['total']) : '—' ?></td>
                         </tr>
                     <?php endforeach; ?>

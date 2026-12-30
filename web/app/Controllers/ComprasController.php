@@ -53,19 +53,11 @@ final class ComprasController extends BaseController
 
                     $texto = trim(Request::post('detalle'));
                     if ($texto === '') throw new \RuntimeException('Pega lo que llegó (un producto por línea).');
-                    $items = [];
-                    foreach (preg_split('/\R/', $texto) as $linea) {
-                        $linea = trim($linea);
-                        if ($linea === '') continue;
-                        $p = preg_split('/[\s;]+/', $linea, -1, PREG_SPLIT_NO_EMPTY);
-                        if (count($p) < 2) continue;
-                        $cod = $p[0];
-                        $cant = \parsear_monto($p[1]);
-                        $costo = isset($p[2]) ? \parsear_monto($p[2]) : null;
-                        if ($cant === null || $cant <= 0) continue;
-                        $items[] = ['codigo' => $cod, 'cantidad' => $cant, 'costo_unitario' => $costo];
+                    $base = Request::post('costo_base');
+                    $items = Compra::leerLineas($texto, $base === 'iva');
+                    if (!in_array($base, ['neto', 'iva'], true) && array_filter(array_column($items, 'costo_unitario'))) {
+                        throw new \RuntimeException('Indica si los costos que escribiste son netos o con IVA.');
                     }
-                    if (!$items) throw new \RuntimeException('No se entendió ninguna línea. Usa: código cantidad [costo].');
 
                     $r = Compra::registrar($usuario, $neg,
                                           Request::entero('proveedor_id') ?: null,
@@ -73,7 +65,7 @@ final class ComprasController extends BaseController
                                           Request::entero('factura_id') ?: null);
                     \registrar_auditoria(\App\Core\Database::pdo(), $usuario, 'productos', 'compra', null,
                         'Registró una compra de ' . $r['cargados'] . ' producto(s)'
-                        . ($r['total'] > 0 ? ' por ' . \clp($r['total']) : ''),
+                        . ($r['total'] > 0 ? ' por ' . \clp($r['total']) . ' neto' : ''),
                         null, 'compra', $r['id'], $neg);
                     $aviso = 'Compra registrada: ' . $r['cargados'] . ' producto(s)'
                            . (Inventario::controla($neg) ? ' sumados al stock.' : ' (el inventario está apagado, no se movió stock).')

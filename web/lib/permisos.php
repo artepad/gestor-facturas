@@ -79,9 +79,12 @@
 // El modulo Asistencia en si no se tocó: sigue igual para admin/vendedor;
 // una "ficha de trabajador" (tabla trabajadores) siempre se arma sobre una
 // cuenta admin/vendedor que ya existe (Trabajador::usuariosElegibles()).
+// 'reportes_crear' (2026-12-30) = enviar un reporte o sugerencia y ver los PROPIOS.
+// 'reportes' = bandeja completa: ver todos, cambiar estado y prioridad, responder y
+// anotar en privado. Solo admin. Ver web/CLAUDE.md, "Reportes y sugerencias".
 const PERMISOS = [
-    'admin'          => ['ventas', 'facturas', 'fiados', 'ingresos', 'gastos', 'productos', 'herramientas', 'negocios', 'usuarios', 'avisos', 'reposicion', 'configuracion', 'asistencia', 'mi_asistencia'],
-    'vendedor'       => ['ventas', 'facturas', 'fiados', 'productos', 'herramientas', 'gastos_registrar', 'gastos_propios', 'reposicion', 'mi_asistencia'],
+    'admin'          => ['ventas', 'facturas', 'fiados', 'ingresos', 'gastos', 'productos', 'herramientas', 'negocios', 'usuarios', 'avisos', 'reposicion', 'configuracion', 'asistencia', 'mi_asistencia', 'reportes', 'reportes_crear'],
+    'vendedor'       => ['ventas', 'facturas', 'fiados', 'productos', 'herramientas', 'gastos_registrar', 'gastos_propios', 'reposicion', 'mi_asistencia', 'reportes_crear'],
     'representante'  => ['portal_proveedor'],
 ];
 

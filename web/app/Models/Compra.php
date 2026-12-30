@@ -194,6 +194,13 @@ final class Compra
         );
     }
 
+    /** Líneas "código cantidad [costo]" → items con el costo neto. */
+    public static function leerLineas(string $texto, bool $costoConIva): array
+    {
+        self::cargar();
+        return \leer_lineas_compra($texto, $costoConIva);
+    }
+
     public static function registrar(
         array $usuario, int $negocioId, ?int $proveedorId, string $fecha, array $items,
         string $nota = '', ?int $facturaId = null

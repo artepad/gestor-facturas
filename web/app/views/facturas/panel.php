@@ -6,14 +6,16 @@
  * $porPag, $total, $paginas.
  *
  * "Agregar factura" (botón de la cabecera) pasa todo dentro de esta misma
- * pantalla — sin navegar a otra página — con un panel que se despliega y un
- * pop-up de verificación encima. El trabajo real (llamar a la IA, guardar)
- * lo hace FacturaIaController por fetch() (ver factura_ia.php); esta vista
- * solo arma la interfaz. Ver web/CLAUDE.md, sección "Facturas: subida
- * directa con IA".
+ * pantalla, en ventanas emergentes: elegir PDF, imágenes o cámara, revisar las
+ * páginas, leer y verificar los datos. Esta vista solo arma las ventanas; el
+ * comportamiento está en assets/factura-foto.js, los estilos (prefijo .ff-) en
+ * assets/factura-foto.css y el trabajo del servidor en FacturaIaController
+ * (factura_ia.php). Ver web/CLAUDE.md, "Facturas: subir imágenes".
  */
 
 require_once dirname(__DIR__, 3) . '/lib/ui.php';
+require_once dirname(__DIR__, 3) . '/lib/factura_ia.php'; // topes de tamaño
+require_once dirname(__DIR__, 3) . '/lib/imagen_pdf.php';
 
 /** Arma la URL de la página N conservando los filtros activos. */
 function url_pagina_factura(int $n): string
@@ -22,7 +24,13 @@ function url_pagina_factura(int $n): string
     return 'panel_facturas.php?' . http_build_query($p);
 }
 ?>
-<?php cabecera_dashboard($usuario, 'facturas', 'Facturas'); ?>
+<?php
+$cssV = @filemtime(dirname(__DIR__, 3) . '/assets/factura-foto.css') ?: time();
+$jsV = @filemtime(dirname(__DIR__, 3) . '/assets/factura-foto.js') ?: time();
+$jsCalidadV = @filemtime(dirname(__DIR__, 3) . '/assets/factura-calidad.js') ?: time();
+cabecera_dashboard($usuario, 'facturas', 'Facturas');
+?>
+<link rel="stylesheet" href="assets/factura-foto.css?v=<?= $cssV ?>">
 
     <div class="contenido">
         <div class="cab-modulo modulo-naranjo">
@@ -48,97 +56,214 @@ function url_pagina_factura(int $n): string
             </div>
         </div>
 
-        <!-- ====== Agregar factura (desplegable, sin cambiar de pantalla) ====== -->
-        <section class="panel panel-agregar-factura" id="panelAgregarFactura" hidden aria-label="Agregar factura con IA">
-            <div class="panel-agregar-cab">
-                <h2><?= icono('subir') ?> Agregar factura con IA</h2>
-                <button type="button" class="btn-cerrar-panel" id="btnCerrarAgregar" aria-label="Cerrar">&times;</button>
-            </div>
-            <p class="campo-ayuda" style="margin-top:-4px">
-                Sube el PDF de la factura: la IA lee los datos y los puedes corregir antes de guardar.
-            </p>
+        <p class="aviso-flash flash-ok" id="ffGuardada" role="status" hidden>Factura guardada.</p>
+        <div class="aviso-flash flash-info" id="ffPendiente" role="status" hidden>
+            <span>Tienes una factura sin terminar.</span>
+            <button type="button" class="ff-btn" id="ffPendienteNo">Descartar</button>
+            <button type="button" class="ff-btn ff-principal" id="ffPendienteSi">Continuar</button>
+        </div>
 
-            <?php if (count($negocios) > 1): ?>
-                <div class="campo" style="max-width:280px;margin-bottom:14px">
-                    <label>Negocio</label>
-                    <select id="agregarNegocioId">
-                        <?php foreach ($negocios as $n): ?>
-                            <option value="<?= (int)$n['id'] ?>"><?= e($n['nombre']) ?></option>
-                        <?php endforeach; ?>
-                    </select>
+        <?php if ($iaActivada): ?>
+        <!-- ====== Agregar factura: ventanas emergentes ====== -->
+        <div id="facturaNueva" data-token="<?= e($csrfToken) ?>" data-usuario="<?= (int)$usuario['id'] ?>" data-max-paginas="<?= FACTURA_IMG_MAX_PAGINAS ?>"
+             data-max-bytes="<?= FACTURA_IA_MAX_BYTES ?>">
+            <div class="modal-fondo" id="ffFondo" hidden></div>
+
+            <!-- 1. Elegir de dónde viene la factura -->
+            <section class="ff-ventana" id="ffElegir" role="dialog" aria-modal="true" aria-labelledby="ffElegirTit" hidden>
+                <div class="ff-cab">
+                    <h2 id="ffElegirTit">Agregar factura</h2>
+                    <button type="button" class="ff-x" data-ff-cerrar aria-label="Cerrar">&times;</button>
                 </div>
-            <?php else: ?>
-                <input type="hidden" id="agregarNegocioId" value="<?= (int)($negocios[0]['id'] ?? 0) ?>">
-            <?php endif; ?>
-
-            <label class="factura-dropzone" id="dropzone" for="inputPdf">
-                <input type="file" id="inputPdf" accept="application/pdf,.pdf" hidden>
-                <?= icono('subir') ?>
-                <p><strong>Arrastra el PDF aquí</strong> o haz clic para elegir un archivo</p>
-                <p class="campo-ayuda">Solo PDF, máximo 15 MB.</p>
-            </label>
-
-            <div class="factura-cargando" id="cargando" hidden>
-                <span class="spinner"></span> Leyendo la factura con IA, espera un momento…
-            </div>
-
-            <p class="error" id="errorSubida" hidden></p>
-        </section>
-
-        <!-- ====== Pop-up de verificación (editable) ====== -->
-        <div class="modal-fondo" id="verifFondo" hidden></div>
-        <section class="modal-confirmar modal-confirmar-ancho" id="verifModal" hidden aria-label="Verificar datos de la factura">
-            <div class="modal-confirmar-icono"><?= icono('facturas') ?></div>
-            <h2>Revisa los datos antes de guardar</h2>
-            <p class="modal-confirmar-ayuda">
-                Esto es lo que la IA leyó de la factura. Corrige lo que haga falta: nada se
-                guarda hasta que confirmes.
-            </p>
-
-            <p class="modal-confirmar-aviso" id="avisoNoFactura" hidden></p>
-
-            <input type="hidden" id="verifToken">
-            <input type="hidden" id="verifConfianza">
-            <input type="hidden" id="verifConfirmarDuplicada" value="0">
-
-            <div class="factura-campos">
-                <div class="campo campo-ancho">
-                    <label>Proveedor (marca)</label>
-                    <input type="text" id="fProveedor">
+                <div class="ff-cuerpo">
+                    <?php if (count($negocios) > 1): ?>
+                        <label class="ff-campo"><span>Negocio</span>
+                            <select id="ffNegocio">
+                                <?php foreach ($negocios as $n): ?>
+                                    <option value="<?= (int)$n['id'] ?>" <?= $fNegocio === (int)$n['id'] ? 'selected' : '' ?>><?= e($n['nombre']) ?></option>
+                                <?php endforeach; ?>
+                            </select>
+                        </label>
+                    <?php else: ?>
+                        <input type="hidden" id="ffNegocio" value="<?= (int)($negocios[0]['id'] ?? 0) ?>">
+                    <?php endif; ?>
+                    <p class="aviso-flash flash-error" id="ffElegirError" role="alert" hidden></p>
+                    <p class="aviso-flash flash-info" id="ffElegirInfo" role="status" hidden></p>
+                    <div class="ff-opciones">
+                        <!-- Solo en celulares y tabletas: la muestra factura-foto.js. -->
+                        <button type="button" class="ff-opcion" id="ffOpcionCamara" hidden>
+                            <span class="ff-opcion-ic"><?= icono('camara') ?></span>
+                            <span><b>Tomar fotografía</b><small>Hoja completa y con buena luz</small></span>
+                        </button>
+                        <button type="button" class="ff-opcion" id="ffOpcionArchivo">
+                            <span class="ff-opcion-ic"><?= icono('documento') ?></span>
+                            <span><b>Subir archivo</b><small>PDF o imágenes JPG, JPEG y PNG</small></span>
+                        </button>
+                    </div>
+                    <p class="ff-arrastrar">También puedes arrastrar los archivos hasta aquí</p>
                 </div>
-                <div class="campo campo-ancho">
-                    <label>Razón social</label>
-                    <input type="text" id="fRazonSocial">
-                </div>
-                <div class="campo">
-                    <label>RUT emisor</label>
-                    <input type="text" id="fRut" placeholder="XX.XXX.XXX-X">
-                </div>
-                <div class="campo">
-                    <label>N° Factura</label>
-                    <input type="text" id="fNumero">
-                </div>
-                <div class="campo">
-                    <label>Fecha de emisión</label>
-                    <input type="date" id="fFecha">
-                </div>
-                <div class="campo">
-                    <label>Total</label>
-                    <input type="text" inputmode="numeric" id="fTotal" placeholder="0">
-                </div>
-                <div class="campo campo-ancho">
-                    <label>Notas</label>
-                    <textarea id="fNotas" rows="2" placeholder="Observaciones (opcional)"></textarea>
-                </div>
-            </div>
+            </section>
+            <input type="file" id="ffArchivo" accept="application/pdf,.pdf,image/jpeg,image/png" multiple hidden>
+            <!-- Más páginas de una factura con imágenes. Solo JPG y PNG: así el iPhone entrega sus fotos HEIC ya convertidas a JPG. -->
+            <input type="file" id="ffArchivoImagenes" accept="image/jpeg,image/png" multiple hidden>
+            <input type="file" id="ffArchivoReemplazo" accept="image/jpeg,image/png" hidden>
+            <!-- Abre la cámara del teléfono, con preferencia por la trasera. -->
+            <input type="file" id="ffArchivoCamara" accept="image/*" capture="environment" hidden>
 
-            <p class="modal-confirmar-aviso" id="avisoDuplicada" hidden></p>
+            <!-- 2. Revisar las páginas -->
+            <section class="ff-ventana ff-previa" id="ffPrevia" role="dialog" aria-modal="true" aria-labelledby="ffPreviaTit" hidden>
+                <div class="ff-cab">
+                    <h2 id="ffPreviaTit">¿Se lee bien?</h2>
+                    <button type="button" class="ff-x" data-ff-cerrar aria-label="Cancelar">&times;</button>
+                </div>
+                <p class="aviso-flash flash-error ff-aviso-previa" id="ffPreviaError" role="alert" hidden></p>
+                <p class="aviso-flash flash-info ff-aviso-previa" id="ffPreviaInfo" role="status" hidden></p>
+                <p class="aviso-flash flash-aviso ff-aviso-previa" id="ffCalidad" role="alert" hidden></p>
+                <div class="ff-automatico" id="ffAutomatico" hidden>Recorte automático <button type="button" id="ffDeshacer">Deshacer</button></div>
+                <div class="ff-zona">
+                    <div class="ff-visor" id="ffVisor" tabindex="0" aria-label="Página de la factura">
+                        <div class="ff-hoja" id="ffHoja">
+                            <canvas id="ffLienzo"></canvas>
+                            <div class="ff-marco" id="ffMarco" hidden>
+                                <i data-esquina="no"></i><i data-esquina="ne"></i><i data-esquina="so"></i><i data-esquina="se"></i>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="ff-preparando" id="ffPreparando" role="status" hidden><span class="spinner"></span> Preparando…</div>
+                    <button type="button" class="ff-editar" id="ffEditar" aria-expanded="false" aria-controls="ffHerramientas" hidden><?= icono('lapiz') ?>Editar</button>
+                    <div class="ff-zoom" id="ffZoom">
+                        <button type="button" id="ffAlejar" aria-label="Alejar">−</button>
+                        <button type="button" id="ffAcercar" aria-label="Acercar">+</button>
+                    </div>
+                </div>
+                <div class="ff-pie" id="ffPieRecorte" hidden>
+                    <p class="ff-ayuda">Mueve las esquinas hasta dejar solo la factura.</p>
+                    <div class="ff-dos">
+                        <button type="button" class="ff-btn" id="ffFotoCompleta">Foto completa</button>
+                        <button type="button" class="ff-btn ff-principal" id="ffRecorteListo">Listo</button>
+                    </div>
+                </div>
+                <div class="ff-pie" id="ffPiePagina">
+                    <div class="ff-herramientas" id="ffHerramientas" hidden>
+                        <button type="button" class="ff-btn" id="ffGirar"><?= icono('girar') ?>Girar</button>
+                        <button type="button" class="ff-btn" id="ffRecortar" aria-pressed="false"><?= icono('recortar') ?>Recortar</button>
+                        <button type="button" class="ff-btn" id="ffAclarar" aria-pressed="false"><?= icono('aclarar') ?>Aclarar</button>
+                        <button type="button" class="ff-enlace" id="ffRestaurar">Restaurar original</button>
+                    </div>
+                    <div id="ffVarias" hidden>
+                        <div class="ff-minis" id="ffMinis" role="group" aria-label="Páginas de la factura"></div>
+                        <div class="ff-mover">
+                            <button type="button" class="ff-btn ff-flecha-izq" id="ffAntes" aria-label="Mover la página antes" title="Mover antes"><?= icono('chevron') ?></button>
+                            <button type="button" class="ff-btn ff-flecha-der" id="ffDespues" aria-label="Mover la página después" title="Mover después"><?= icono('chevron') ?></button>
+                            <button type="button" class="ff-btn" id="ffReemplazar">Reemplazar</button>
+                            <button type="button" class="ff-btn ff-eliminar" id="ffEliminar">Eliminar</button>
+                        </div>
+                    </div>
+                    <div class="ff-problema" id="ffProblema" hidden>
+                        <button type="button" class="ff-btn ff-principal" id="ffRetomar">Volver a tomar fotografía</button>
+                        <button type="button" class="ff-btn" id="ffUsarIgual">Usar de todas formas</button>
+                    </div>
+                    <button type="button" class="ff-btn ff-principal" id="ffUsar">Usar esta imagen</button>
+                    <div id="ffUna">
+                        <button type="button" class="ff-btn ff-ancho" id="ffOtra">Elegir otra</button>
+                        <button type="button" class="ff-enlace" id="ffOtraPagina">+ La factura tiene otra página</button>
+                    </div>
+                </div>
+            </section>
 
-            <div class="modal-confirmar-btns">
-                <button type="button" class="btn gris" id="btnCancelarVerif">Cancelar</button>
-                <button type="button" class="btn verde" id="btnGuardarVerif">Guardar factura</button>
-            </div>
-        </section>
+            <!-- 3. Leyendo -->
+            <section class="ff-ventana" id="ffLeyendo" role="dialog" aria-modal="true" aria-labelledby="ffLeyendoTit" hidden>
+                <div class="ff-centro" id="ffEnCurso">
+                    <div class="ff-giro"></div>
+                    <h2 id="ffLeyendoTit">Leyendo la factura</h2>
+                    <p>Tarda unos segundos.</p>
+                    <ul class="ff-pasos" id="ffPasos" aria-live="polite">
+                        <li>Preparar el documento</li><li>Subirlo</li><li>Leer los datos</li>
+                    </ul>
+                    <button type="button" class="ff-enlace" id="ffCancelarLectura">Cancelar</button>
+                </div>
+                <div class="ff-centro" id="ffFallo" role="alert" hidden>
+                    <h2 id="ffFalloTit"></h2>
+                    <p id="ffFalloTexto"></p>
+                    <p id="ffFalloSesion" hidden><a href="login.php" target="_blank" rel="noopener">Iniciar sesión en otra pestaña</a></p>
+                    <div class="ff-dos" id="ffFalloRed">
+                        <button type="button" class="ff-btn" id="ffVolver">Volver</button>
+                        <button type="button" class="ff-btn ff-principal" id="ffReintentar">Reintentar</button>
+                    </div>
+                    <!-- El documento no se puede leer, o no es una factura: qué hacer con él. -->
+                    <div class="ff-salidas" id="ffFalloDoc" hidden>
+                        <img id="ffFalloMini" alt="">
+                        <button type="button" class="ff-btn ff-principal" id="ffOtraFoto"></button>
+                        <button type="button" class="ff-btn" id="ffOtroArchivo">Reemplazar imagen</button>
+                        <button type="button" class="ff-btn" id="ffEditarFoto">Editar fotografía</button>
+                        <button type="button" class="ff-enlace" id="ffAMano">Completar los datos a mano</button>
+                        <button type="button" class="ff-enlace" data-ff-cerrar>Cancelar</button>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 4. Verificar los datos -->
+            <section class="ff-ventana ff-revisar" id="ffRevisar" role="dialog" aria-modal="true" aria-labelledby="ffRevisarTit" hidden>
+                <div class="ff-cab">
+                    <h2 id="ffRevisarTit">Revisa los datos</h2>
+                    <button type="button" class="ff-x" data-ff-cerrar aria-label="Cancelar">&times;</button>
+                </div>
+                <div class="ff-cuerpo" id="ffRevisarCuerpo">
+                    <p class="aviso-flash flash-error" id="ffError" role="alert" hidden></p>
+                    <div class="aviso-flash flash-aviso" id="ffRevisa" hidden><strong></strong><span></span></div>
+                    <p class="aviso-flash flash-aviso" id="ffDuplicada" hidden></p>
+                    <div class="ff-rev">
+                        <div>
+                            <div class="ff-doc" id="ffDoc"></div>
+                            <button type="button" class="ff-enlace ff-ancho" id="ffCambiarFotos">Volver a las imágenes</button>
+                        </div>
+                        <div class="ff-datos">
+                            <?php if (count($negocios) > 1): ?>
+                                <p class="ff-ancho-total ff-negocio">Negocio: <strong id="ffNegocioNombre"></strong></p>
+                            <?php endif; ?>
+                            <div class="ff-campo ff-ancho-total"><label for="ffProveedor">Proveedor (marca)</label><input type="text" maxlength="255" id="ffProveedor"></div>
+                            <p class="ff-sugerencia ff-ancho-total" id="ffSugerencia" hidden>Antes lo registraste como <b></b>. <button type="button" class="ff-enlace">Usar ese nombre</button></p>
+                            <div class="ff-campo ff-ancho-total"><label for="ffRazon">Razón social</label><input type="text" maxlength="255" id="ffRazon"></div>
+                            <div class="ff-campo"><label for="ffRut">RUT emisor</label><input type="text" maxlength="20" placeholder="XX.XXX.XXX-X" id="ffRut"></div>
+                            <div class="ff-campo"><label for="ffNumero">N° factura</label><input type="text" maxlength="50" id="ffNumero"></div>
+                            <div class="ff-campo"><label for="ffFecha">Fecha de emisión</label><input type="date" id="ffFecha"></div>
+                            <div class="ff-campo"><label for="ffTotal">Total</label><input type="text" inputmode="numeric" placeholder="0" id="ffTotal"></div>
+                            <label class="ff-campo ff-ancho-total"><span>Notas</span><textarea id="ffNotas" rows="2" placeholder="Observaciones (opcional)"></textarea></label>
+                            <!-- Con estos montos se comprueba el total. No hace falta completarlos. -->
+                            <details class="ff-mas ff-ancho-total" id="ffMas">
+                                <summary>Neto, IVA y otros datos</summary>
+                                <div class="ff-datos">
+                                <div class="ff-campo ff-ancho-total"><label for="ffReceptor">A nombre de</label><input type="text" maxlength="255" id="ffReceptor"></div>
+                                <div class="ff-campo"><label for="ffRutReceptor">RUT del cliente</label><input type="text" maxlength="20" id="ffRutReceptor"></div>
+                                <div class="ff-campo"><label for="ffVence">Vencimiento</label><input type="date" id="ffVence"></div>
+                                <div class="ff-campo"><label for="ffNeto">Neto</label><input type="text" inputmode="numeric" id="ffNeto"></div>
+                                <div class="ff-campo"><label for="ffIva">IVA</label><input type="text" inputmode="numeric" id="ffIva"></div>
+                                <div class="ff-campo"><label for="ffExento">Exento</label><input type="text" inputmode="numeric" id="ffExento"></div>
+                                <div class="ff-campo"><label for="ffImpuestos">Otros impuestos</label><input type="text" inputmode="text" id="ffImpuestos"></div>
+                                <div class="ff-campo"><label for="ffDescuento">Descuento</label><input type="text" inputmode="numeric" id="ffDescuento"></div>
+                                </div>
+                            </details>
+                        </div>
+                    </div>
+                </div>
+                <div class="ff-botones">
+                    <button type="button" class="ff-btn" data-ff-cerrar>Cancelar</button>
+                    <button type="button" class="ff-btn ff-guardar" id="ffGuardar">Guardar factura</button>
+                </div>
+            </section>
+
+            <!-- Confirmar antes de perder lo hecho -->
+            <div class="modal-fondo ff-sobre" id="ffDescartarFondo" hidden></div>
+            <section class="modal-confirmar ff-sobre" id="ffDescartar" role="alertdialog" aria-modal="true" aria-labelledby="ffDescartarTit" hidden>
+                <h2 id="ffDescartarTit">¿Descartar esta factura?</h2>
+                <p class="modal-confirmar-ayuda">Todavía no se ha guardado.</p>
+                <div class="ff-dos">
+                    <button type="button" class="ff-btn" id="ffDescartarSi">Descartar</button>
+                    <button type="button" class="ff-btn ff-principal" id="ffDescartarNo">Seguir</button>
+                </div>
+            </section>
+        </div>
+        <?php endif; ?>
 
         <?php
         $fechasActivas = ($fDesde !== '' || $fHasta !== '');
@@ -224,7 +349,7 @@ function url_pagina_factura(int $n): string
                         <th class="col-ocultar-movil">Razón Social</th>
                         <?php if (count($negocios) > 1): ?><th class="col-ocultar-movil">Negocio</th><?php endif; ?>
                         <th class="celda-estado col-centro">Estado</th>
-                        <th class="col-ocultar-movil col-centro">PDF</th>
+                        <th class="col-documento col-centro">Documento</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -232,7 +357,7 @@ function url_pagina_factura(int $n): string
                     <tr><td class="vacio" colspan="8">No hay facturas con esos filtros.</td></tr>
                 <?php else: foreach ($facturas as $f):
                     [$color, $txtEstado] = estado_factura($f); ?>
-                    <tr class="fila-click" onclick="location.href='factura.php?id=<?= (int)$f['id'] ?>'">
+                    <tr class="fila-click" data-factura="<?= (int)$f['id'] ?>" onclick="location.href='factura.php?id=<?= (int)$f['id'] ?>'">
                         <td class="nowrap hist-fecha">
                             <span class="hf-dia"><?= e(fecha_dmy($f['fecha'])) ?></span>
                             <?php if ($f['creada_en']): ?><span class="hf-hora"><?= e(date('H:i', strtotime($f['creada_en']))) ?></span><?php endif; ?>
@@ -245,10 +370,10 @@ function url_pagina_factura(int $n): string
                             <td class="col-ocultar-movil"><?= chip_negocio((int)$f['negocio_id'], $f['negocio_nombre'], false) ?></td>
                         <?php endif; ?>
                         <td class="celda-estado col-centro"><span class="estado"><span class="punto <?= $color ?>"></span><span class="estado-txt"><?= $txtEstado ?></span></span></td>
-                        <td class="col-ocultar-movil col-centro">
+                        <td class="col-documento col-centro">
                             <?php if ($f['ruta_pdf']): ?>
                                 <a class="btn-ver-corte" href="ver_pdf.php?id=<?= (int)$f['id'] ?>" target="_blank"
-                                   onclick="event.stopPropagation()"><?= icono('documento') ?> Ver</a>
+                                   title="Ver documento" onclick="event.stopPropagation()"><?= icono('documento') ?> <span>Ver</span></a>
                             <?php else: ?>
                                 <span style="color:#aaa">—</span>
                             <?php endif; ?>
@@ -298,192 +423,9 @@ function url_pagina_factura(int $n): string
           }
         });
       })();
-
-      // "Agregar factura": sube un PDF, la IA lee la cabecera, la vendedora
-      // revisa/corrige en el pop-up y confirma — todo sin salir de este panel.
-      // Ver web/app/Controllers/FacturaIaController.php (factura_ia.php).
-      (function () {
-        var token = <?= json_encode($csrfToken) ?>;
-        var btnAbrir = document.getElementById('btnAbrirAgregar'),
-            btnCerrar = document.getElementById('btnCerrarAgregar'),
-            panelAgregar = document.getElementById('panelAgregarFactura'),
-            dropzone = document.getElementById('dropzone'),
-            inputPdf = document.getElementById('inputPdf'),
-            negocioIdEl = document.getElementById('agregarNegocioId'),
-            cargando = document.getElementById('cargando'),
-            errorSubida = document.getElementById('errorSubida'),
-            fondo = document.getElementById('verifFondo'),
-            modal = document.getElementById('verifModal'),
-            avisoNoFactura = document.getElementById('avisoNoFactura'),
-            avisoDuplicada = document.getElementById('avisoDuplicada'),
-            verifToken = document.getElementById('verifToken'),
-            verifConfianza = document.getElementById('verifConfianza'),
-            verifConfirmarDuplicada = document.getElementById('verifConfirmarDuplicada'),
-            fProveedor = document.getElementById('fProveedor'),
-            fRazonSocial = document.getElementById('fRazonSocial'),
-            fRut = document.getElementById('fRut'),
-            fNumero = document.getElementById('fNumero'),
-            fFecha = document.getElementById('fFecha'),
-            fTotal = document.getElementById('fTotal'),
-            fNotas = document.getElementById('fNotas'),
-            btnCancelarVerif = document.getElementById('btnCancelarVerif'),
-            btnGuardarVerif = document.getElementById('btnGuardarVerif');
-        if (!btnAbrir || !panelAgregar) return;
-
-        btnAbrir.addEventListener('click', function () {
-          panelAgregar.hidden = !panelAgregar.hidden;
-          if (!panelAgregar.hidden) panelAgregar.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        });
-        btnCerrar.addEventListener('click', function () { panelAgregar.hidden = true; });
-
-        function negocioId() {
-          return parseInt(negocioIdEl.value, 10) || 0;
-        }
-        function mostrarError(msg) {
-          errorSubida.textContent = msg;
-          errorSubida.hidden = false;
-        }
-        function limpiarError() {
-          errorSubida.hidden = true;
-        }
-        function formatoMiles(v) {
-          v = String(v || '').replace(/[^0-9]/g, '');
-          return v === '' ? '' : v.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
-        }
-
-        // --- Elegir / arrastrar archivo ---
-        dropzone.addEventListener('dragover', function (e) { e.preventDefault(); dropzone.classList.add('sobre'); });
-        dropzone.addEventListener('dragleave', function () { dropzone.classList.remove('sobre'); });
-        dropzone.addEventListener('drop', function (e) {
-          e.preventDefault();
-          dropzone.classList.remove('sobre');
-          if (e.dataTransfer.files && e.dataTransfer.files[0]) {
-            subirArchivo(e.dataTransfer.files[0]);
-          }
-        });
-        inputPdf.addEventListener('change', function () {
-          if (inputPdf.files && inputPdf.files[0]) subirArchivo(inputPdf.files[0]);
-        });
-
-        function subirArchivo(archivo) {
-          limpiarError();
-          if (!negocioId()) { mostrarError('Elige un negocio.'); return; }
-          if (archivo.type && archivo.type !== 'application/pdf' && !archivo.name.toLowerCase().endsWith('.pdf')) {
-            mostrarError('Solo se aceptan archivos PDF.');
-            return;
-          }
-
-          var datos = new FormData();
-          datos.append('_token', token);
-          datos.append('accion', 'analizar');
-          datos.append('negocio_id', negocioId());
-          datos.append('pdf', archivo);
-
-          cargando.hidden = false;
-          dropzone.classList.add('deshabilitado');
-          fetch('factura_ia.php', { method: 'POST', body: datos })
-            .then(function (r) { return r.json(); })
-            .then(function (res) {
-              cargando.hidden = true;
-              dropzone.classList.remove('deshabilitado');
-              if (!res.ok) { mostrarError(res.error || 'No se pudo leer la factura.'); return; }
-              mostrarVerificacion(res);
-            })
-            .catch(function () {
-              cargando.hidden = true;
-              dropzone.classList.remove('deshabilitado');
-              mostrarError('No se pudo conectar con el servidor. Intenta de nuevo.');
-            });
-        }
-
-        // --- Pop-up de verificación ---
-        function mostrarVerificacion(res) {
-          var d = res.datos;
-          verifToken.value = res.token;
-          verifConfianza.value = d.confianza || '';
-          verifConfirmarDuplicada.value = '0';
-
-          avisoNoFactura.hidden = d.es_factura !== false;
-          if (!avisoNoFactura.hidden) {
-            avisoNoFactura.textContent = 'La IA no reconoció esto como una factura (parece "'
-              + (d.tipo_documento || 'otro documento') + '"). Revisa los datos igual, o cancela si subiste el PDF equivocado.';
-          }
-
-          fProveedor.value = d.proveedor || '';
-          fRazonSocial.value = d.razon_social || '';
-          fRut.value = d.rut_emisor || '';
-          fNumero.value = d.numero_factura || '';
-          fFecha.value = d.fecha || '';
-          fTotal.value = d.total ? formatoMiles(d.total) : '';
-          fNotas.value = d.notas || '';
-
-          mostrarAvisoDuplicada(res.duplicada);
-
-          fondo.hidden = false;
-          modal.hidden = false;
-        }
-        function mostrarAvisoDuplicada(dup) {
-          if (!dup) { avisoDuplicada.hidden = true; return; }
-          avisoDuplicada.hidden = false;
-          avisoDuplicada.textContent = 'Ya existe una factura con este folio de este proveedor '
-            + '(guardada el ' + (dup.fecha || '?') + ', por $' + formatoMiles(dup.total) + '). '
-            + 'Si guardas, se registrará como una factura aparte.';
-        }
-        function cerrarVerificacion() {
-          fondo.hidden = true;
-          modal.hidden = true;
-        }
-        btnCancelarVerif.addEventListener('click', cerrarVerificacion);
-        fTotal.addEventListener('input', function () {
-          var pos = fTotal.selectionStart, antes = fTotal.value.length;
-          fTotal.value = formatoMiles(fTotal.value);
-          fTotal.selectionStart = fTotal.selectionEnd = pos + (fTotal.value.length - antes);
-        });
-
-        btnGuardarVerif.addEventListener('click', function () {
-          limpiarError();
-          if (!fProveedor.value.trim()) { mostrarError('Escribe el proveedor.'); return; }
-          if (!fFecha.value) { mostrarError('Elige la fecha de emisión.'); return; }
-          if (!fTotal.value.replace(/[^0-9]/g, '')) { mostrarError('Escribe el total.'); return; }
-
-          var datos = new FormData();
-          datos.append('_token', token);
-          datos.append('accion', 'guardar');
-          datos.append('negocio_id', negocioId());
-          datos.append('token', verifToken.value);
-          datos.append('confianza', verifConfianza.value);
-          datos.append('confirmar_duplicada', verifConfirmarDuplicada.value);
-          datos.append('proveedor', fProveedor.value.trim());
-          datos.append('razon_social', fRazonSocial.value.trim());
-          datos.append('rut_emisor', fRut.value.trim());
-          datos.append('numero_factura', fNumero.value.trim());
-          datos.append('fecha', fFecha.value);
-          datos.append('total', fTotal.value.replace(/[^0-9]/g, ''));
-          datos.append('notas', fNotas.value.trim());
-
-          btnGuardarVerif.disabled = true;
-          fetch('factura_ia.php', { method: 'POST', body: datos })
-            .then(function (r) { return r.json(); })
-            .then(function (res) {
-              btnGuardarVerif.disabled = false;
-              if (res.duplicada) {
-                // El servidor vuelve a confirmar el duplicado (nunca confía en lo que ya se mostró):
-                // se pide una segunda confirmación explícita antes de reintentar.
-                mostrarAvisoDuplicada(res.duplicada);
-                verifConfirmarDuplicada.value = '1';
-                mostrarError('Esa factura ya existe. Vuelve a apretar "Guardar factura" para guardarla igual.');
-                return;
-              }
-              if (!res.ok) { mostrarError(res.error || 'No se pudo guardar la factura.'); return; }
-              // Se queda en esta misma pantalla: recarga para ver la factura
-              // recién guardada arriba del listado, conservando los filtros activos.
-              window.location.reload();
-            })
-            .catch(function () {
-              btnGuardarVerif.disabled = false;
-              mostrarError('No se pudo conectar con el servidor. Intenta de nuevo.');
-            });
-        });
-      })();
     </script>
+    <?php if ($iaActivada): ?>
+        <script src="assets/factura-calidad.js?v=<?= $jsCalidadV ?>"></script>
+        <script src="assets/factura-foto.js?v=<?= $jsV ?>"></script>
+    <?php endif; ?>
     <?php pie_dashboard(); ?>

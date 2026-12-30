@@ -195,12 +195,10 @@ $urlTab = function (string $t) use ($negocioId, $embebido) {
                     <p class="vacio">No hay otro negocio activo para recibir este pedido.</p>
                 </div>
             <?php else: ?>
-                <div class="panel aviso-compartido">
-                    <p>
-                        Este pedido es un <strong>borrador compartido</strong>: cualquier usuario de
-                        <?= e($negocioActual['nombre'] ?? '') ?> puede seguir agregándole productos durante
-                        el día. Mientras no lo envíes, <strong><?= e($negocioEntrega['nombre']) ?></strong> no lo ve.
-                    </p>
+                <div class="aviso-flash flash-info">
+                    Este pedido es un <strong>borrador compartido</strong>: cualquier usuario de
+                    <?= e($negocioActual['nombre'] ?? '') ?> puede seguir agregándole productos durante
+                    el día. Mientras no lo envíes, <strong><?= e($negocioEntrega['nombre']) ?></strong> no lo ve.
                 </div>
                 <div class="panel repo-armar">
                     <div class="repo-armar-cab">

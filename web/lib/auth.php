@@ -207,21 +207,6 @@ function exigir_login(): array
 }
 
 /**
- * Exige sesion Y rol admin. Si no es admin, manda al inicio.
- * (Para módulos usa preferentemente exigir_permiso(); esto queda para chequeos
- * puntuales de "solo administrador".)
- */
-function exigir_admin(): array
-{
-    $u = exigir_login();
-    if (($u['rol'] ?? '') !== 'admin') {
-        header('Location: home.php');
-        exit;
-    }
-    return $u;
-}
-
-/**
  * IDs de negocios que el usuario puede ver.
  * admin = todos; cualquier otro rol = solo los asignados en usuario_negocio.
  */

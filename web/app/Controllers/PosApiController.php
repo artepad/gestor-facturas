@@ -8,13 +8,18 @@ use App\Core\Session;
 use App\Core\Database;
 use App\Models\Aviso;
 use App\Models\CajaSesion;
+use App\Models\CajaTerminalPredeterminada;
 use App\Models\Configuracion;
 use App\Models\Gasto;
+use App\Models\MpPointOrden;
+use App\Models\MpPointTerminal;
 use App\Models\NegocioMercadoPago;
 use App\Models\Promocion;
 use App\Models\TransferenciaReserva;
 use App\Models\Usuario;
 use App\Models\Venta;
+use App\Models\VentaFueraCierre;
+use App\Models\VentaRevision;
 
 /**
  * Endpoints JSON de la pantalla de venta. Corte 2b de la Fase 6 (el más
@@ -66,25 +71,47 @@ final class PosApiController
         $esPost = Request::metodo() === 'POST';
 
         try {
-            // ---------- Catálogo completo (la caja lo guarda en el PC) ----------
-            if ($accion === 'catalogo') {
-                $firma = Venta::firmaCatalogo();
-                if (($_GET['firma'] ?? '') === $firma) {
-                    \responder_json(['ok' => true, 'sin_cambios' => true, 'firma' => $firma,
-                                      'instalacion_id' => Configuracion::instalacionId()]);
-                }
-                \responder_json([
-                    'ok' => true,
-                    'sin_cambios' => false,
-                    'firma' => $firma,
-                    'instalacion_id' => Configuracion::instalacionId(),
-                    'productos' => Venta::catalogoParaPos(),
-                    'promos' => Promocion::vigentes($negocioId),
-                ]);
+            // Las consultas de solo lectura sueltan la sesión al tiro: una lenta (el
+            // catálogo) no deja esperando a un cobro que venga detrás.
+            if (!$esPost && session_status() === PHP_SESSION_ACTIVE) session_write_close();
+
+            // Solo dice "el servidor responde y tu caja sigue abierta": lo usa
+            // el indicador de conexión del POS (ver web/CLAUDE.md).
+            if ($accion === 'ping') {
+                \responder_json(['ok' => true]);
             }
 
-            if ($accion === 'promos') {
-                \responder_json(['ok' => true, 'promos' => Promocion::vigentes($negocioId)]);
+            // ---------- Catálogo completo (la caja lo guarda en el PC) ----------
+            // Las promociones y el aviso de ventas por revisar van SIEMPRE,
+            // haya cambiado o no el catálogo: pesan muy poco y así la caja se
+            // entera de una promoción nueva, editada, apagada o vencida en la
+            // misma consulta periódica.
+            if ($accion === 'catalogo') {
+                $firma = Venta::firmaCatalogo();
+                $esAdmin = ($usuario['rol'] ?? '') === 'admin';
+                $base = [
+                    'ok' => true,
+                    'sin_cambios' => ($_GET['firma'] ?? '') === $firma,
+                    'firma' => $firma,
+                    'instalacion_id' => Configuracion::instalacionId(),
+                    'negocio_id' => $negocioId,
+                    'promos' => Promocion::paraCaja($negocioId),
+                    'en_revision' => VentaRevision::contarBloqueadas($negocioId, $esAdmin ? null : (int)$usuario['id']),
+                ];
+                if (!$base['sin_cambios']) {
+                    $productos = Venta::catalogoParaPos();
+                    // `total` le permite a la caja comprobar que llegó completo.
+                    $base += ['total' => count($productos), 'productos' => $productos];
+                }
+                \responder_json($base);
+            }
+
+            // Detalle del indicador "N ventas requieren revisión": la vendedora
+            // ve solo las suyas; el administrador, las del negocio.
+            if ($accion === 'ventas_revision') {
+                $esAdmin = ($usuario['rol'] ?? '') === 'admin';
+                \responder_json(['ok' => true, 'es_admin' => $esAdmin,
+                    'ventas' => VentaRevision::bloqueadasDe($negocioId, $esAdmin ? null : (int)$usuario['id'])]);
             }
 
             if ($accion === 'buscar') {
@@ -95,9 +122,7 @@ final class PosApiController
                     'codigo'          => $p['codigo'],
                     'nombre'          => $p['nombre'],
                     'precio_unitario' => (float)$p['precio_venta'],
-                    'costo_unitario'  => $p['precio_costo'] !== null ? (float)$p['precio_costo'] : null,
                     'departamento'    => $p['departamento'],
-                    'proveedor'       => $p['proveedor'],
                     'afecto_iva'      => (int)$p['afecto_iva'],
                 ], $filas);
                 \responder_json([
@@ -150,6 +175,7 @@ final class PosApiController
                     'motivo'       => $v['motivo_anulacion'],
                     'cliente'      => $v['cliente_nombre'] ?? null,
                     'caja_abierta' => ($v['estado_caja'] ?? '') === 'abierta',
+                    'fuera_cierre' => VentaFueraCierre::esDe((int)$v['id']),
                     'items'        => array_map(fn($i) => [
                         'id'        => (int)$i['id'],
                         'nombre'    => $i['nombre'],
@@ -282,6 +308,325 @@ final class PosApiController
                 ]);
             }
 
+            // ---------- Mercado Pago Point: cobro con tarjeta (ver web/CLAUDE.md) ----------
+            // Terminales habilitadas de este negocio + la predeterminada de esta
+            // caja, para llenar el selector apenas se elige "Tarjeta" en Cobrar.
+            if ($accion === 'punto_terminales') {
+                if (!NegocioMercadoPago::activadoPointPara($negocioId)) {
+                    \responder_json(['ok' => true, 'activado' => false, 'terminales' => []]);
+                }
+                $terminales = array_map(fn($t) => [
+                    'terminal_id' => $t['terminal_id'],
+                    'nombre'      => MpPointTerminal::nombreMostrar($t),
+                ], MpPointTerminal::habilitadas($negocioId));
+                \responder_json([
+                    'ok' => true, 'activado' => true, 'terminales' => $terminales,
+                    'predeterminada' => CajaTerminalPredeterminada::obtener($negocioId, (string)($sesion['caja'] ?? '')),
+                ]);
+            }
+
+            // Recuperación de cobros huérfanos (2026-12-28, ver web/CLAUDE.md
+            // "Mercado Pago Point"): el POS llama a esto al elegir "Tarjeta" en
+            // Cobrar, ANTES de ofrecer el selector de máquina normal -- si esta
+            // caja tiene algún cobro que todavía necesita atención (sigue
+            // pendiente de verdad, o se aprobó pero nunca se registró), se
+            // refresca contra la API real y se informa con el monto/máquina
+            // originales para que la ventana de seguimiento lo muestre en vez
+            // del selector vacío de siempre.
+            if ($accion === 'punto_pendiente') {
+                session_write_close();
+                \responder_json(['ok' => true, 'pendiente' => $this->cobroPendiente($sesion, $usuario, $negocioId)]);
+            }
+
+            // ¿Esta venta ya quedó guardada? Se pregunta ANTES de reintentar un
+            // registro: la caja pudo perder solo la respuesta (2026-12-30).
+            if ($accion === 'venta_estado') {
+                $uuidVenta = trim((string)($datos['uuid'] ?? Request::get('uuid', '')));
+                $v = $uuidVenta !== '' ? Venta::porUuid($uuidVenta) : null;
+                \responder_json(['ok' => true, 'registrada' => $v !== null,
+                    'folio' => $v ? (int)$v['folio'] : null, 'total' => $v ? (float)$v['total'] : null,
+                    'revision' => $uuidVenta !== '' && VentaRevision::porUuid($uuidVenta) !== null]);
+            }
+
+            // Crea la orden de cobro y la envía a la terminal elegida. Idempotente
+            // por diseño: external_reference es el identificador de ESTE intento
+            // de envío en particular (`intento_id`, 2026-12-28 -- ANTES era la
+            // misma uuid de la venta, ver corrección más abajo) -- un doble clic
+            // antes de que el botón se oculte, o un reintento de la misma
+            // solicitud HTTP, encuentra la orden ya creada en vez de mandar una
+            // segunda de verdad (ver App\Models\MpPointOrden::crearPendiente()).
+            // `intento_id` NUNCA es la identidad de la venta (ventaUuidActual,
+            // que sigue intacta para cobrar() y para la recuperación por caja) --
+            // antes sí lo era, y por eso cancelar un cobro y reintentar
+            // encontraba siempre la misma orden ya cancelada (crearPendiente()
+            // la devolvía tal cual por el UNIQUE) en vez de mandar un cobro
+            // nuevo de verdad. Cada intento (enviar, cancelar, reintentar,
+            // volver a enviar) usa su propio `intento_id`, generado en el
+            // navegador -- el historial de intentos anteriores de esa misma
+            // venta queda completo en la tabla, nunca se pierde ni se reemplaza.
+            if ($accion === 'punto_enviar_cobro') {
+                require_once dirname(__DIR__, 2) . '/lib/mercadopago_point.php';
+
+                $intentoId = trim((string)($datos['intento_id'] ?? ''));
+                $terminalId = trim((string)($datos['terminal_id'] ?? ''));
+                $monto = round((float)($datos['monto'] ?? 0), 2);
+                // Etapa 2 (efectivo + IVA seleccionable, ver web/CLAUDE.md
+                // "Mercado Pago Point"): 'medio_pago' distingue tarjeta/efectivo
+                // -- sin este dato (llamadas de antes de esta etapa) se asume
+                // 'tarjeta', el único medio que existía.
+                $medioPago = (string)($datos['medio_pago'] ?? 'tarjeta');
+                if (!in_array($medioPago, ['tarjeta', 'efectivo'], true)) $medioPago = 'tarjeta';
+                if ($intentoId === '' || $terminalId === '' || $monto <= 0) {
+                    \responder_json(['error' => 'Faltan datos para enviar el cobro.'], 400);
+                }
+                $activadoParaEsteMedio = $medioPago === 'efectivo'
+                    ? NegocioMercadoPago::activadoPointCashPara($negocioId)
+                    : NegocioMercadoPago::activadoPointPara($negocioId);
+                if (!$activadoParaEsteMedio) {
+                    \responder_json(['estado' => 'error_conexion', 'mensaje' => 'El cobro '
+                        . ($medioPago === 'efectivo' ? 'en efectivo' : 'con tarjeta')
+                        . ' por Mercado Pago Point no está activado para este negocio.']);
+                }
+                if (!MpPointTerminal::habilitadaPara($negocioId, $terminalId)) {
+                    \responder_json(['estado' => 'error_conexion', 'mensaje' => 'Esa máquina no está habilitada para este negocio.']);
+                }
+                // Condición tributaria: solo se confía en lo que mande el
+                // navegador si el negocio tiene el selector activado -- si no,
+                // SIEMPRE se fuerza 'afecta' (nunca se confía en el cliente
+                // para auto-restringirse, ver web/CLAUDE.md).
+                $condicionTributaria = NegocioMercadoPago::ivaSeleccionablePara($negocioId)
+                    ? (string)($datos['condicion_tributaria'] ?? 'afecta')
+                    : 'afecta';
+                if (!in_array($condicionTributaria, ['afecta', 'exenta'], true)) $condicionTributaria = 'afecta';
+                $printOnTerminal = NegocioMercadoPago::printAutomaticoPara($negocioId) ? 'seller_ticket' : 'no_ticket';
+                // La venta completa viaja junto al cobro y queda guardada ANTES de
+                // llamar a Mercado Pago (2026-12-30, ver CLAUDE.md "Ventana
+                // Cobrar"): si el pago se aprueba y la página se cierra, se
+                // registra ESA venta, no lo que haya en el carrito después.
+                $ventaCobro = is_array($datos['venta'] ?? null) ? $datos['venta'] : null;
+                $ventaUuid = null;
+                $ventaJson = null;
+                if ($ventaCobro !== null) {
+                    $ventaUuid = trim((string)($ventaCobro['uuid'] ?? ''));
+                    $montoVenta = 0.0;
+                    foreach ((array)($ventaCobro['pagos'] ?? []) as $p) {
+                        if (($p['medio'] ?? '') === $medioPago) $montoVenta += (float)($p['monto'] ?? 0);
+                    }
+                    if (!preg_match('/^[0-9a-f-]{36}$/i', $ventaUuid) || empty($ventaCobro['items'])
+                        || abs($montoVenta - $monto) >= 1) {
+                        \responder_json(['error' => 'El monto del cobro no coincide con la venta. Cierra la ventana y vuelve a presionar Cobrar.'], 400);
+                    }
+                    unset($ventaCobro['_token'], $ventaCobro['diferida'], $ventaCobro['resguardar']);
+                    $ventaJson = json_encode($ventaCobro, JSON_UNESCAPED_UNICODE);
+                }
+
+                // Nada de acá en adelante usa la sesión: se suelta para que otra
+                // petición de la misma caja no quede esperando a Mercado Pago.
+                session_write_close();
+
+                // Dos pestañas de la misma caja enviando a la vez: el candado
+                // hace que la segunda vea la orden de la primera.
+                $candado = 'mpp_caja_' . (int)$sesion['id'];
+                if (!(int)Database::valor('SELECT GET_LOCK(?, 25)', [$candado])) {
+                    \responder_json(['error' => 'Hay otro cobro enviándose en esta caja. Espera un momento.'], 409);
+                }
+
+                if ($ventaUuid !== null) {
+                    // La venta ya existe: no hay nada que cobrar.
+                    if ($previa = Venta::porUuid($ventaUuid)) {
+                        \responder_json(['error' => 'Este ticket ya se cobró como la venta N° ' . $previa['folio'] . ' por '
+                            . \clp($previa['total']) . '. No se envió ningún cobro a la máquina.', 'uuid_usado' => true], 409);
+                    }
+                    if (VentaRevision::porUuid($ventaUuid)) {
+                        \responder_json(['error' => 'Esta venta ya se cobró y está pendiente de revisión. No se envió ningún cobro a la máquina.',
+                            'uuid_usado' => true], 409);
+                    }
+                }
+
+                $propia = MpPointOrden::porExternalReference($negocioId, $intentoId);
+                // Ya hay un cobro en curso en ESTA caja: nunca se manda un segundo
+                // mientras el primero no termine (aprobado/rechazado/cancelado/etc).
+                // Antes de bloquear, se refresca contra la API real -- el navegador
+                // que mandó esa orden pudo haberse cerrado/recargado sin alcanzar a
+                // ver que ya se resolvió sola (expiró, se canceló en la máquina,
+                // etc.), y nunca hay que confiar en que el dato guardado siga
+                // vigente (ver web/CLAUDE.md "Mercado Pago Point" -- recuperación de
+                // cobros huérfanos, 2026-12-28).
+                $activa = MpPointOrden::activaParaCaja((int)$sesion['id']);
+                if ($activa && $activa['external_reference'] !== $intentoId) {
+                    MpPointOrden::refrescar($activa);
+                    $this->cobroPendiente($sesion, $usuario, $negocioId); // une las que ya tienen venta
+                    $activa = MpPointOrden::activaParaCaja((int)$sesion['id']);
+                }
+                if ($activa && $activa['external_reference'] !== $intentoId) {
+                    \responder_json(['estado' => 'conflicto_pendiente', 'estado_orden' => $activa['estado'],
+                        'mensaje' => 'Hay un cobro anterior sin terminar en esta caja.']
+                        + $this->describirOrden($activa, $negocioId));
+                }
+
+                if ($ventaUuid !== null) {
+                    // El cliente ya pagó esta venta: se devuelve ese pago. Va DESPUÉS de
+                    // refrescar: pudo aprobarse recién, mientras se comprobaba arriba.
+                    if ($conTarjeta = MpPointOrden::aprobadaSinRegistrar($negocioId, $ventaUuid, 'tarjeta')) {
+                        \responder_json(['ya_pagado' => true] + $this->describirOrden($conTarjeta, $negocioId));
+                    }
+                    $pagada = MpPointOrden::aprobadaSinRegistrar($negocioId, $ventaUuid, 'efectivo');
+                    if ($pagada && ($medioPago === 'efectivo'
+                            && (abs((float)$pagada['monto'] - $monto) < 1 && $pagada['condicion_tributaria'] === $condicionTributaria))) {
+                        \responder_json(['ya_pagado' => true] + $this->describirOrden($pagada, $negocioId));
+                    }
+                }
+
+                $reenviando = false;
+                if ($propia) {
+                    // Este MISMO intento ya se había enviado (doble clic, respuesta
+                    // perdida): nunca se crea otra orden. Solo se repite el envío si
+                    // la persona lo pidió y la anterior quedó sin respuesta; va con la
+                    // misma clave de idempotencia y los datos GUARDADOS, así Mercado
+                    // Pago devuelve la misma orden en vez de crear una segunda.
+                    $orden = MpPointOrden::refrescar($propia);
+                    if ($orden['estado'] !== 'envio_incierto' || empty($datos['reenviar'])) {
+                        \responder_json($this->describirOrden($orden, $negocioId));
+                    }
+                    // Mercado Pago recuerda la clave 24 horas. Después, repetir el
+                    // envío podría crear un cobro nuevo: ya no se intenta.
+                    if (MpPointOrden::horasDesdeCreada((int)$orden['id']) >= 23) {
+                        \responder_json(['mensaje' => 'Pasó demasiado tiempo para consultar este cobro desde aquí. Pide al administrador que lo revise en Mercado Pago.']
+                            + $this->describirOrden($orden, $negocioId));
+                    }
+                    $reenviando = true;
+                    $terminalId = (string)$orden['terminal_id'];
+                    $monto = (float)$orden['monto'];
+                    $medioPago = (string)$orden['medio'];
+                    $condicionTributaria = $orden['condicion_tributaria'] ?? 'afecta';
+                } else {
+                    [$orden] = MpPointOrden::crearPendiente(
+                        $negocioId, (int)$sesion['id'], (int)$usuario['id'], $terminalId, $intentoId, $monto,
+                        \mpp_idempotency_key($intentoId), $medioPago, $condicionTributaria, $ventaUuid, $ventaJson
+                    );
+                }
+
+                $config = \cargar_config();
+                $token = NegocioMercadoPago::tokenPlano($negocioId, $config);
+                if (!$token) {
+                    if (!$reenviando) MpPointOrden::marcarError((int)$orden['id'], 'Sin Access Token configurado.');
+                    \responder_json(['error' => 'No hay un Access Token configurado para este negocio.'], 409);
+                }
+
+                // expiration_time explícito (ver lib/mercadopago_point.php):
+                // 3 minutos (el máximo documentado) para darle tiempo real al
+                // cliente de sacar y acercar su tarjeta, en vez de confiar en
+                // el default de Mercado Pago (documentación contradictoria
+                // entre 15 segundos y 15 minutos según el país -- ver
+                // web/CLAUDE.md "Mercado Pago Point").
+                $r = \mpp_crear_orden($token, $terminalId, (int)round($monto), $intentoId, 'PT3M', null,
+                    $medioPago, $condicionTributaria, $printOnTerminal);
+                if (!$r['ok'] || !$r['order_id']) {
+                    // Un 4xx es un "no" claro: la máquina no recibió nada. Sin
+                    // respuesta, o con un error interno de Mercado Pago, NO se
+                    // sabe: tratarlo como error dejaría cobrar dos veces. Al
+                    // consultar (repetir el envío) solo cuenta como "no" que los
+                    // datos sean inválidos: lo demás no dice qué pasó con el primero.
+                    $http = (int)($r['http'] ?? 0);
+                    $rechazoClaro = !$r['ok'] && ($reenviando ? in_array($http, [400, 422], true)
+                        : $http >= 400 && $http < 500 && $http !== 408);
+                    if ($rechazoClaro) {
+                        MpPointOrden::marcarError((int)$orden['id'], (string)$r['error']);
+                    } else {
+                        MpPointOrden::marcarIncierta((int)$orden['id'],
+                            'No recibimos la respuesta de Mercado Pago. Puede que la máquina sí tenga el cobro.');
+                    }
+                    \responder_json($this->describirOrden(MpPointOrden::porId((int)$orden['id']), $negocioId));
+                }
+                MpPointOrden::marcarEnviada(
+                    (int)$orden['id'], (string)$r['order_id'], $r['payment_id'], (string)$r['status'], $r['status_detail'],
+                    $r['payment_method_tipo'], $r['payment_method_id'], $r['payment_monto'], $monto,
+                    $medioPago, $condicionTributaria, $r['taxes_payer_condition']
+                );
+                // Al consultar, lo que devuelve el envío repetido puede ser la foto del
+                // comienzo: se pregunta por el estado actual de esa orden.
+                if ($reenviando) MpPointOrden::refrescar(MpPointOrden::porId((int)$orden['id']));
+                // Se responde al tiro (antes se quedaba 9 segundos preguntando): la
+                // caja necesita conocer cuanto antes el número de esta orden, y el
+                // seguimiento ya lo hace ella con 'punto_estado'.
+                \responder_json($this->describirOrden(MpPointOrden::porId((int)$orden['id']), $negocioId));
+            }
+
+            // Sondeo liviano: el navegador lo llama cada pocos segundos mientras
+            // espera. Primero lee la fila local (barata); si no llegó Webhook hace
+            // rato Y la orden sigue sin estado final, vuelve a consultar la API UNA
+            // vez (nunca en bucle acá -- el bucle lo hace el navegador).
+            if ($accion === 'punto_estado') {
+                $ordenId = (int)($datos['orden_id'] ?? 0);
+                $orden = $ordenId ? MpPointOrden::porId($ordenId) : null;
+                if (!$orden || (int)$orden['negocio_id'] !== $negocioId) {
+                    \responder_json(['error' => 'Esa orden no existe.'], 404);
+                }
+                session_write_close();
+                if (MpPointOrden::creandoVencida($orden)) $orden = MpPointOrden::refrescar($orden);
+                $finales = ['aprobada', 'rechazada', 'cancelada', 'expirada', 'reembolsada', 'revisar_medio'];
+                $estaViejita = $orden['actualizado_en'] === null
+                    || (time() - strtotime($orden['actualizado_en'])) >= 4;
+                if (!in_array($orden['estado'], $finales, true) && $estaViejita && $orden['order_id']) {
+                    require_once dirname(__DIR__, 2) . '/lib/mercadopago_point.php';
+                    $config = \cargar_config();
+                    $token = NegocioMercadoPago::tokenPlano($negocioId, $config);
+                    if ($token) {
+                        $c = \mpp_consultar_orden($token, (string)$orden['order_id']);
+                        if ($c['ok']) {
+                            MpPointOrden::actualizarDesdeApi(
+                                $ordenId, (string)$c['status'], $c['status_detail'], $c['payment_id'],
+                                $c['payment_method_tipo'], $c['payment_method_id'], $c['payment_monto'], (float)$orden['monto'],
+                                (string)($orden['medio'] ?? 'tarjeta'), $orden['condicion_tributaria'] ?? null, $c['taxes_payer_condition']
+                            );
+                            $orden = MpPointOrden::porId($ordenId);
+                        }
+                    }
+                }
+                // Se cobró sin conexión y la venta subió antes de que Mercado Pago
+                // confirmara: el pago se une a esa venta apenas aparece.
+                if ($orden['estado'] === 'aprobada' && !$orden['venta_id'] && !empty($orden['venta_uuid'])
+                        && ($ya = Venta::porUuid((string)$orden['venta_uuid'])) && ($ya['estado'] ?? '') !== 'anulada') {
+                    $this->unirConVenta($orden, $ya, $usuario, $negocioId);
+                }
+                \responder_json(['ok' => true, 'estado' => $orden['estado'], 'mensaje' => $orden['mensaje_error']]);
+            }
+
+            // Cancela una orden en curso (botón "Cancelar" mientras se espera, o al
+            // cambiar de máquina/medio de pago). Nunca dispara un reembolso: solo
+            // aplica a órdenes que todavía no están aprobadas.
+            if ($accion === 'punto_cancelar') {
+                require_once dirname(__DIR__, 2) . '/lib/mercadopago_point.php';
+                $ordenId = (int)($datos['orden_id'] ?? 0);
+                $orden = $ordenId ? MpPointOrden::porId($ordenId) : null;
+                if (!$orden || (int)$orden['negocio_id'] !== $negocioId) {
+                    \responder_json(['error' => 'Esa orden no existe.'], 404);
+                }
+                if ($orden['estado'] === 'aprobada') {
+                    \responder_json(['error' => 'Ese cobro ya fue aprobado, no se puede cancelar.'], 409);
+                }
+                $config = \cargar_config();
+                $token = NegocioMercadoPago::tokenPlano($negocioId, $config);
+                if (in_array($orden['estado'], ['rechazada', 'cancelada', 'expirada', 'error_conexion'], true)) {
+                    \responder_json(['ok' => true, 'estado' => $orden['estado']]);
+                }
+                if (!$token || !$orden['order_id']) {
+                    // Sin número de orden no hay cómo pedirle a Mercado Pago que la
+                    // cancele, y la máquina podría tenerla: no se da por cancelada.
+                    \responder_json(['error' => 'No se pudo confirmar la cancelación. Revisa la máquina antes de cobrar de nuevo.',
+                        'estado' => $orden['estado']], 409);
+                }
+                session_write_close();
+                $r = \mpp_cancelar_orden($token, (string)$orden['order_id'], $orden['estado'] === 'esperando');
+                if (!$r['ok']) {
+                    \responder_json(['error' => $r['error']], 409);
+                }
+                if (!$r['asincrono']) {
+                    MpPointOrden::marcarCancelada($ordenId);
+                }
+                \responder_json(['ok' => true, 'estado' => $r['asincrono'] ? 'cancelando' : 'cancelada']);
+            }
+
             // ---------- Tema visual (preferencia personal, sin auditoría) ----------
             if ($accion === 'tema') {
                 $tema = (string)($datos['tema'] ?? '');
@@ -307,181 +652,7 @@ final class PosApiController
 
             // ---------- Cobrar ----------
             if ($accion === 'cobrar') {
-                $uuid = trim((string)($datos['uuid'] ?? ''));
-                if ($uuid === '') \responder_json(['error' => 'Falta el identificador de la venta.'], 400);
-
-                $items = $datos['items'] ?? [];
-                // Sin "efectivo" en la lista, cualquier intento de pagar en
-                // efectivo cae solo en el "Medio de pago desconocido" de más
-                // abajo — mismo mensaje, sin duplicar la validación.
-                $MEDIOS = $esExpress
-                        ? ['tarjeta', 'transferencia', 'credito']
-                        : ['efectivo', 'tarjeta', 'transferencia', 'credito'];
-
-                // Total CON promociones, igual que registrar_venta(): si se usara
-                // el precio de lista, los pagos no cuadrarían con lo que el
-                // cliente realmente debe pagar.
-                $total = round(Promocion::totalDelCarrito($negocioId, $items), 2);
-
-                $pagos = [];
-                if (!empty($datos['pagos']) && is_array($datos['pagos'])) {
-                    foreach ($datos['pagos'] as $p) {
-                        $m = (string)($p['medio'] ?? '');
-                        $mo = round((float)($p['monto'] ?? 0), 2);
-                        if (!in_array($m, $MEDIOS, true)) {
-                            \responder_json(['error' => $esExpress && $m === 'efectivo'
-                                ? 'La Caja Express no acepta efectivo.'
-                                : 'Medio de pago desconocido: ' . $m], 400);
-                        }
-                        if ($mo <= 0) continue;
-                        // reserva_token: id de la reserva de transferencia_reservas que
-                        // dejó 'verificar_transferencia' (ver más arriba) -- opcional,
-                        // solo cuando esa transferencia se verificó antes de cobrar.
-                        // Se revalida de nuevo acá abajo, dentro de la transacción de
-                        // la venta (Venta::registrar -> registrar_venta(), lib/pos.php):
-                        // nunca se confía en que sigue vigente solo porque el navegador
-                        // lo mande.
-                        $pagos[] = ['medio' => $m, 'monto' => $mo,
-                                    'referencia' => trim((string)($p['referencia'] ?? '')),
-                                    'reserva_token' => isset($p['reserva_token']) && $p['reserva_token']
-                                        ? (int)$p['reserva_token'] : null];
-                    }
-                } else {
-                    $medio = (string)($datos['medio'] ?? ($esExpress ? 'tarjeta' : 'efectivo'));
-                    if (!in_array($medio, $MEDIOS, true)) {
-                        \responder_json(['error' => $esExpress && $medio === 'efectivo'
-                            ? 'La Caja Express no acepta efectivo.'
-                            : 'Medio de pago desconocido: ' . $medio], 400);
-                    }
-                    $pagos = [['medio' => $medio, 'monto' => $total]];
-                }
-                if (!$pagos) \responder_json(['error' => 'Indica cómo paga el cliente.'], 400);
-
-                $sumaPagos = 0.0;
-                $efectivo = 0.0;
-                foreach ($pagos as $p) {
-                    $sumaPagos += $p['monto'];
-                    if ($p['medio'] === 'efectivo') $efectivo += $p['monto'];
-                }
-                if (abs($sumaPagos - $total) > 1) {
-                    $falta = $total - $sumaPagos;
-                    \responder_json(['error' => $falta > 0
-                        ? 'Faltan ' . \clp($falta) . ' por cubrir.'
-                        : 'Los pagos superan el total en ' . \clp(-$falta) . '.'], 400);
-                }
-
-                $pagoCon = isset($datos['pago_con']) && $datos['pago_con'] !== ''
-                         ? (float)$datos['pago_con'] : null;
-                if ($pagoCon !== null && $efectivo > 0 && $pagoCon + 1 < $efectivo) {
-                    \responder_json(['error' => 'El efectivo recibido es menor que la parte en efectivo.'], 400);
-                }
-                if ($efectivo <= 0) $pagoCon = null;
-
-                $clienteId = isset($datos['cliente_id']) && $datos['cliente_id']
-                           ? (int)$datos['cliente_id'] : null;
-
-                // ---------- Atribución de ventas offline (ver web/CLAUDE.md
-                // "Atribución de ventas offline"): una venta encolada sin
-                // conexión puede llegar a sincronizar mucho después, desde
-                // OTRO dispositivo/sesión (ej. una vendedora vendió sin
-                // señal, cerró sesión, y otra persona abrió su propia caja en
-                // el mismo celular antes de que esa venta lograra subir). El
-                // navegador manda quién/dónde fue la venta REALMENTE
-                // (instalacion_id/usuario_id/caja_sesion_id/creado_en, además
-                // del uuid de siempre) -- nunca se reasigna en silencio a
-                // quien esté sincronizando ahora. Campos opcionales: un
-                // navegador viejo que no los mande sigue funcionando igual
-                // que antes (camino normal, sesión actual). ----------
-                $instalacionIdServidor = Configuracion::instalacionId();
-                $instalacionIdPayload  = trim((string)($datos['instalacion_id'] ?? ''));
-                $usuarioIdPayload      = (int)($datos['usuario_id'] ?? 0);
-                $cajaSesionIdPayload   = (int)($datos['caja_sesion_id'] ?? 0);
-                $creadoEnPayload       = trim((string)($datos['creado_en'] ?? '')) ?: null;
-
-                $pareceSesionActual =
-                    ($instalacionIdPayload === '' || $instalacionIdPayload === $instalacionIdServidor)
-                    && ($usuarioIdPayload === 0 || $usuarioIdPayload === (int)$usuario['id'])
-                    && ($cajaSesionIdPayload === 0 || $cajaSesionIdPayload === (int)$sesion['id']);
-
-                $sesionReg = $sesion;
-                $usuarioReg = $usuario;
-                $origenReg = 'online';
-                $motivoRevision = null;
-
-                if (!$pareceSesionActual) {
-                    $origenReg = 'offline';
-                    if ($instalacionIdPayload !== '' && $instalacionIdPayload !== $instalacionIdServidor) {
-                        $motivoRevision = 'Instalación distinta a esta (el dispositivo tenía datos de otra base de datos/instalación).';
-                    } elseif ($instalacionIdPayload === '') {
-                        $motivoRevision = 'Venta sin identificador de instalación (quedó en cola antes de este control).';
-                    } elseif (!$cajaSesionIdPayload) {
-                        $motivoRevision = 'Faltan los datos de la caja/usuario original de la venta.';
-                    } else {
-                        $sesionOriginal = CajaSesion::porId($cajaSesionIdPayload);
-                        if (!$sesionOriginal) {
-                            $motivoRevision = 'La sesión de caja original ya no existe.';
-                        } elseif (($sesionOriginal['estado'] ?? '') !== 'abierta') {
-                            $motivoRevision = 'La caja original ya está cerrada; su corte ya pudo haberse generado.';
-                        } else {
-                            $usuarioOriginal = $usuarioIdPayload ? Usuario::porId($usuarioIdPayload) : null;
-                            if (!$usuarioOriginal) {
-                                $motivoRevision = 'El usuario original de la venta ya no existe.';
-                            } elseif ((int)$sesionOriginal['usuario_apertura'] !== $usuarioIdPayload) {
-                                $motivoRevision = 'La caja original no pertenece a ese usuario.';
-                            } elseif (!\puede_ver_negocio($usuarioOriginal, (int)$sesionOriginal['negocio_id'])) {
-                                $motivoRevision = 'El usuario original ya no tiene acceso a ese negocio.';
-                            } else {
-                                // Todo coherente y la caja original SIGUE abierta:
-                                // se registra con la identidad ORIGINAL (nunca con
-                                // la de quien está sincronizando ahora).
-                                $sesionReg = $sesionOriginal;
-                                $usuarioReg = $usuarioOriginal;
-                                $motivoRevision = null;
-                            }
-                        }
-                    }
-                }
-
-                if ($motivoRevision !== null) {
-                    // Nunca se pierde ni se reasigna en silencio: queda guardada
-                    // completa para que un administrador la revise (Auditoría).
-                    Venta::registrarParaRevision([
-                        'uuid' => $uuid, 'negocio_id' => $negocioId,
-                        'usuario_id' => $usuarioIdPayload ?: null,
-                        'caja_sesion_id' => $cajaSesionIdPayload ?: null,
-                        'instalacion_id' => $instalacionIdPayload ?: null,
-                        'motivo' => $motivoRevision,
-                        'payload' => json_encode($datos, JSON_UNESCAPED_UNICODE),
-                    ]);
-                    \registrar_auditoria(\App\Core\Database::pdo(), $usuario, 'ventas', 'venta_pendiente_revision',
-                        null, 'Venta ' . $uuid . ' quedó pendiente de revisión: ' . $motivoRevision,
-                        null, 'venta_revision', null, $negocioId);
-                    \responder_json(['ok' => true, 'revision' => true, 'motivo' => $motivoRevision]);
-                }
-
-                $r = Venta::registrar($usuarioReg, $sesionReg, $uuid, $items, $pagos, $pagoCon, $origenReg,
-                    '', $clienteId, $creadoEnPayload);
-                $v = $r['venta'];
-                if (!$r['duplicada']) {
-                    $desc = [];
-                    foreach ($pagos as $p) $desc[] = $p['medio'] . ' ' . \clp($p['monto']);
-                    \registrar_auditoria(\App\Core\Database::pdo(), $usuario, 'ventas', 'venta', $clienteId,
-                        'Venta N° ' . $v['folio'] . ' por ' . \clp($v['total']) .
-                        ' (' . implode(' + ', $desc) . ')', null, 'venta', (int)$v['id'], $negocioId);
-                }
-                \responder_json([
-                    'ok' => true,
-                    'duplicada' => $r['duplicada'],
-                    'venta' => [
-                        'id' => (int)$v['id'], 'folio' => (int)$v['folio'],
-                        'total' => (float)$v['total'],
-                        'pago_con' => $v['pago_con'] !== null ? (float)$v['pago_con'] : null,
-                        'vuelto' => (float)$v['vuelto'],
-                        'fiado'  => array_sum(array_map(
-                            fn($p) => $p['medio'] === 'credito' ? $p['monto'] : 0, $pagos)),
-                        'medios' => implode('+', array_map(fn($p) => $p['medio'], $pagos)),
-                    ],
-                ]);
+                $this->cobrar($datos, $usuario, $sesion);
             }
 
             // ---------- Anular una venta del turno ----------
@@ -497,7 +668,9 @@ final class PosApiController
                     'ok' => true,
                     'folio' => (int)$v['folio'],
                     'fiado_revertido' => $r['fiado_revertido'],
-                    'resumen' => CajaSesion::resumen((int)$sesion['id']),
+                    // Sin costo ni ganancia: no le corresponden a la vendedora.
+                    'resumen' => array_diff_key(CajaSesion::resumen((int)$sesion['id']),
+                        ['costo_total' => 0, 'ganancia' => 0, 'ganancia_parcial' => 0, 'ventas_sin_costo' => 0]),
                 ]);
             }
 
@@ -534,6 +707,8 @@ final class PosApiController
 
             if ($accion === 'espera_tomar') {
                 $t = Venta::tomarEspera((int)$sesion['id'], (int)($datos['id'] ?? 0));
+                // Tickets guardados por versiones anteriores: traían el costo.
+                foreach ($t['items'] ?? [] as $i => $_) unset($t['items'][$i]['costo_unitario']);
                 \responder_json(['ok' => true, 'ticket' => $t,
                     'espera' => Venta::listarEspera((int)$sesion['id'])]);
             }
@@ -598,6 +773,12 @@ final class PosApiController
             }
 
             \responder_json(['error' => 'Acción desconocida.'], 400);
+        } catch (\PDOException $e) {
+            // Va antes que RuntimeException (PDOException la extiende): un error
+            // de base de datos es una falla interna, no un dato mal ingresado, y
+            // su texto técnico nunca se le muestra a la vendedora.
+            error_log('pos_api (base de datos): ' . $e->getMessage());
+            \responder_json(['error' => 'Ocurrió un error al procesar la operación.'], 500);
         } catch (\RuntimeException $e) {
             \responder_json(['error' => $e->getMessage()], 400);
         } catch (\Throwable $e) {
@@ -606,11 +787,228 @@ final class PosApiController
         }
     }
 
+    /**
+     * Cobrar. Ver web/CLAUDE.md "Protección de las ventas pendientes".
+     *
+     * `diferida` = la venta YA se cobró (cola sin conexión) y recién ahora llega.
+     * Para esas la respuesta es siempre definitiva -- registrada, ya estaba
+     * registrada, o resguardada para revisión --, porque la caja borra su copia
+     * al recibirla. Un rechazo sin resguardo solo existe para un cobro en vivo,
+     * donde la vendedora está mirando la pantalla y puede corregirlo.
+     */
+    private function cobrar(array $datos, array $usuario, array $sesion): void
+    {
+        $pdo = Database::pdo();
+        $negocioId = (int)$sesion['negocio_id'];
+        $uuid = trim((string)($datos['uuid'] ?? ''));
+        if ($uuid === '') \responder_json(['error' => 'Falta el identificador de la venta.'], 400);
+        $diferida = !empty($datos['diferida']);
+
+        // 1) ¿Ya está? Primero que todo: si la venta quedó registrada pero la
+        // respuesta no alcanzó a llegar a la caja, el reintento debe enterarse
+        // aunque entretanto se haya cerrado esa caja o cambiado un precio.
+        if ($previa = Venta::porUuid($uuid)) {
+            $sumaPagos = array_sum(array_map(fn($p) => (float)($p['monto'] ?? 0), (array)($datos['pagos'] ?? [])));
+            if ($sumaPagos <= 0 || abs($sumaPagos - Venta::totalOriginal((int)$previa['id'])) <= 1) {
+                $this->responderVenta($uuid, $previa, true, (array)($datos['pagos'] ?? []));
+            }
+            // Mismo identificador pero OTRO importe: no es un reintento, es otra
+            // venta (ej. el mismo ticket abierto en dos pestañas).
+            if (!$diferida) {
+                \responder_json(['error' => 'Este ticket ya se cobró como la venta N° ' . $previa['folio'] . ' por '
+                    . \clp($previa['total']) . '. Revisa los productos y vuelve a presionar Cobrar solo si es otra venta.',
+                    'uuid_usado' => true], 409);
+            }
+            $this->resguardar($this->uuidDerivado($uuid, $datos), $uuid, $datos, $usuario, $negocioId,
+                'Tiene el mismo identificador que la venta N° ' . $previa['folio'] . ', pero otro importe.');
+        }
+        if ($enRevision = VentaRevision::porUuid($uuid)) {
+            \responder_json(['ok' => true, 'uuid' => $uuid, 'revision' => true, 'motivo' => $enRevision['motivo']]);
+        }
+
+        // El cliente ya pagó ESTA venta con la máquina (o no se sabe) y ese pago no
+        // viene incluido: registrarla con otro medio sería cobrarle dos veces.
+        if (!$diferida && ($pagada = MpPointOrden::tarjetaSinResolver($negocioId, $uuid))) {
+            $incluida = false;
+            foreach ((array)($datos['pagos'] ?? []) as $p) $incluida = $incluida || (int)($p['orden_id'] ?? 0) === (int)$pagada['id'];
+            if (!$incluida) {
+                \responder_json(['error' => $pagada['estado'] === 'aprobada'
+                        ? 'El cliente ya pagó esta venta con tarjeta en la máquina. No vuelvas a cobrarle.'
+                        : 'Esta venta tiene un cobro con tarjeta sin resolver. Consulta el estado del pago antes de cobrar.',
+                    'ya_pagado' => $this->describirOrden($pagada, $negocioId)], 409);
+            }
+        }
+
+        // 2) ¿De quién es? Una venta puede llegar mucho después, desde otra
+        // sesión: nunca se reasigna en silencio a quien esté sincronizando.
+        $instalacion = trim((string)($datos['instalacion_id'] ?? ''));
+        $usuarioId   = (int)($datos['usuario_id'] ?? 0);
+        $sesionId    = (int)($datos['caja_sesion_id'] ?? 0);
+        $esDeEstaSesion = ($instalacion === '' || $instalacion === Configuracion::instalacionId())
+            && ($usuarioId === 0 || $usuarioId === (int)$usuario['id'])
+            && ($sesionId === 0 || $sesionId === (int)$sesion['id']);
+        if (!empty($datos['resguardar'])) {
+            // La caja ya lo intentó varias veces y el servidor falló siempre.
+            $this->resguardar($uuid, $uuid, $datos, $usuario, $negocioId,
+                'No se pudo registrar tras varios intentos: ' . trim((string)($datos['motivo_caja'] ?? 'error interno.')));
+        }
+        // Venta en cola de una versión antigua, sin identificar la caja: no hay
+        // cómo saber de qué turno es.
+        if ($esDeEstaSesion && $diferida && ($usuarioId === 0 || $sesionId === 0)) $esDeEstaSesion = false;
+        if (!$esDeEstaSesion) {
+            $a = Venta::atribuir($datos);
+            if ($a['motivo'] !== null) {
+                $this->resguardar($uuid, $uuid, $datos, $usuario, $negocioId, $a['motivo']);
+            }
+            [$sesion, $vendedora] = [$a['sesion'], $a['usuario']];
+        } else {
+            $vendedora = $usuario;
+        }
+
+        // 3) Registrar.
+        try {
+            $c = Venta::prepararCobro($datos, $sesion, $diferida);
+            $r = Venta::registrar($vendedora, $sesion, $uuid, $c['items'], $c['pagos'], $c['pago_con'],
+                $diferida || !$esDeEstaSesion ? 'offline' : 'online', '', $c['cliente_id'],
+                trim((string)($datos['creado_en'] ?? '')) ?: null, $diferida);
+        } catch (\PDOException $e) {
+            throw $e;                       // falla interna: la caja lo reintenta
+        } catch (\RuntimeException $e) {
+            if (!$diferida) throw $e;       // cobro en vivo: la vendedora corrige
+            $this->resguardar($uuid, $uuid, $datos, $usuario, $negocioId, $e->getMessage());
+        }
+
+        $v = $r['venta'];
+        if (!$r['duplicada']) {
+            $desc = [];
+            foreach ($c['pagos'] as $p) $desc[] = $p['medio'] . ' ' . \clp($p['monto']);
+            \registrar_auditoria($pdo, $usuario, 'ventas', 'venta', $c['cliente_id'],
+                'Venta N° ' . $v['folio'] . ' por ' . \clp($v['total']) . ' (' . implode(' + ', $desc) . ')'
+                . ($diferida ? ' · cobrada sin conexión el ' . date('d-m-Y H:i', strtotime($v['fecha'])) : ''),
+                null, 'venta', (int)$v['id'], (int)$v['negocio_id']);
+        }
+        $this->responderVenta($uuid, $v, $r['duplicada'], $c['pagos']);
+    }
+
+    /** Responde una venta registrada (y termina). */
+    private function responderVenta(string $uuid, array $v, bool $duplicada, array $pagos): void
+    {
+        \responder_json([
+            'ok' => true,
+            'uuid' => $uuid,
+            'duplicada' => $duplicada,
+            'venta' => [
+                'id' => (int)$v['id'], 'folio' => (int)$v['folio'],
+                'total' => (float)$v['total'],
+                'pago_con' => $v['pago_con'] !== null ? (float)$v['pago_con'] : null,
+                'vuelto' => (float)$v['vuelto'],
+                'fiado'  => array_sum(array_map(
+                    fn($p) => ($p['medio'] ?? '') === 'credito' ? (float)$p['monto'] : 0, $pagos)),
+                'medios' => implode('+', array_map(fn($p) => (string)($p['medio'] ?? ''), $pagos)),
+            ],
+        ]);
+    }
+
+    /**
+     * Guarda la venta completa para que un administrador la resuelva (Auditoría)
+     * y responde que quedó resguardada. $uuidCaja es el que espera la caja.
+     */
+    private function resguardar(string $uuid, string $uuidCaja, array $datos, array $usuario,
+                                int $negocioId, string $motivo): void
+    {
+        // El negocio de la caja original, no el de quien esté sincronizando.
+        $original = CajaSesion::porId((int)($datos['caja_sesion_id'] ?? 0));
+        if ($original) $negocioId = (int)$original['negocio_id'];
+
+        $nueva = VentaRevision::porUuid($uuid) === null;
+        VentaRevision::guardar($uuid, $datos, $motivo, $negocioId);
+        if ($nueva) {
+            \registrar_auditoria(Database::pdo(), $usuario, 'ventas', 'venta_pendiente_revision',
+                null, 'Venta ' . $uuid . ' quedó pendiente de revisión: ' . $motivo,
+                null, 'venta_revision', null, $negocioId);
+        }
+        \responder_json(['ok' => true, 'uuid' => $uuidCaja, 'revision' => true, 'motivo' => $motivo]);
+    }
+
+    /** uuid estable para una venta que llegó con el identificador de otra: el
+     *  mismo contenido da siempre el mismo uuid, así reintentar no la repite. */
+    private function uuidDerivado(string $uuid, array $datos): string
+    {
+        $h = md5($uuid . json_encode([$datos['items'] ?? [], $datos['pagos'] ?? []]));
+        return substr($h, 0, 8) . '-' . substr($h, 8, 4) . '-' . substr($h, 12, 4) . '-'
+             . substr($h, 16, 4) . '-' . substr($h, 20, 12);
+    }
+
     /** Lee el cuerpo JSON de la petición (igual que pos_api.php). */
     private function cuerpoJson(): array
     {
         $raw = file_get_contents('php://input') ?: '';
         $d = json_decode($raw, true);
         return is_array($d) ? $d : [];
+    }
+
+    /** Lo que la caja necesita saber de una orden, siempre con la misma forma. */
+    private function describirOrden(array $orden, int $negocioId): array
+    {
+        $terminal = MpPointTerminal::porId($negocioId, (string)$orden['terminal_id']);
+        return [
+            'estado' => $orden['estado'],
+            'orden_id' => (int)$orden['id'],
+            'intento_id' => $orden['external_reference'],
+            'monto' => (float)$orden['monto'],
+            'medio' => (string)($orden['medio'] ?? 'tarjeta'),
+            'condicion_tributaria' => $orden['condicion_tributaria'] ?? null,
+            'terminal_id' => $orden['terminal_id'],
+            'terminal_nombre' => $terminal ? MpPointTerminal::nombreMostrar($terminal) : $orden['terminal_id'],
+            'mensaje' => $orden['mensaje_error'],
+            'venta_uuid' => $orden['venta_uuid'] ?? null,
+            'venta' => !empty($orden['venta_datos']) ? json_decode((string)$orden['venta_datos'], true) : null,
+        ];
+    }
+
+    /**
+     * El cobro de esta caja que todavía necesita a la vendedora: sigue en la
+     * máquina, quedó sin respuesta, o se aprobó y su venta no está registrada.
+     * Si la venta de esa orden YA existe, no hay nada pendiente: se unen. Un
+     * pago aprobado que esa venta no refleja queda en Auditoría, porque el
+     * cliente pudo pagar dos veces.
+     */
+    private function cobroPendiente(array $sesion, array $usuario, int $negocioId): ?array
+    {
+        foreach (MpPointOrden::necesitanAtencion((int)$sesion['id']) as $orden) {
+            $orden = MpPointOrden::refrescar($orden);
+            if (in_array($orden['estado'], ['rechazada', 'cancelada', 'expirada', 'error_conexion', 'reembolsada'], true)) continue;
+            $uuid = (string)($orden['venta_uuid'] ?? '');
+            if ($uuid !== '' && in_array($orden['estado'], ['aprobada', 'revisar_medio', 'envio_incierto'], true)) {
+                if ($venta = Venta::porUuid($uuid)) {
+                    if (($venta['estado'] ?? '') === 'anulada') {
+                        if ($orden['estado'] === 'aprobada') continue; // al anular se libera a propósito
+                    }
+                    $this->unirConVenta($orden, $venta, $usuario, $negocioId);
+                    continue;
+                }
+                if (VentaRevision::porUuid($uuid)) {               // la resuelve un administrador
+                    if ($orden['estado'] === 'envio_incierto') MpPointOrden::marcarError((int)$orden['id'], 'Su venta quedó en revisión.');
+                    continue;
+                }
+            }
+            return $this->describirOrden($orden, $negocioId);
+        }
+        return null;
+    }
+
+    private function unirConVenta(array $orden, array $venta, array $usuario, int $negocioId): void
+    {
+        $reflejado = $orden['estado'] !== 'aprobada' || (int)Database::valor(
+            'SELECT COUNT(*) FROM venta_pagos WHERE venta_id = ? AND medio = ? AND ABS(monto - ?) < 1',
+            [(int)$venta['id'], (string)$orden['medio'], (float)$orden['monto']]
+        ) > 0;
+        if (!MpPointOrden::vincularAVenta((int)$orden['id'], (int)$venta['id'])) return;
+        if (!$reflejado) {
+            \registrar_auditoria(Database::pdo(), $usuario, 'ventas', 'posible_cobro_repetido', null,
+                'La máquina aprobó ' . \clp($orden['monto']) . ' para la venta N° ' . $venta['folio']
+                . ', que ya estaba registrada con otro medio de pago. El cliente pudo pagar dos veces: revísalo en Mercado Pago.',
+                null, 'venta', (int)$venta['id'], $negocioId);
+        }
     }
 }

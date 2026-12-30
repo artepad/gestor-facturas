@@ -56,7 +56,7 @@ $cssV = @filemtime(__DIR__ . '/../../../assets/estilo.css') ?: time();
             <p class="sub" id="loginSub">Plataforma de gestión · Ingresa con tu cuenta</p>
 
             <?php if ($error): ?>
-                <div class="error" id="loginError"><?= e($error) ?></div>
+                <div class="aviso-flash flash-error" id="loginError"><?= e($error) ?></div>
             <?php endif; ?>
 
             <div class="login-perfil-grande" id="perfilMini" hidden>

@@ -296,6 +296,10 @@ final class ProductosController extends BaseController
             foreach (['precio_costo', 'precio_venta', 'precio_mayoreo'] as $c) {
                 $prod[$c] = $prod[$c] !== null ? number_format((float)$prod[$c], 0, ',', '.') : '';
             }
+            // El costo se muestra con sus decimales (puede venir de quitarle el IVA) y
+            // vacío si es 0, que en este catálogo significa "sin costo".
+            $costoOriginal = (float)($original['precio_costo'] ?? 0);
+            $prod['precio_costo'] = $costoOriginal > 0 ? preg_replace('/,00$/', '', number_format($costoOriginal, 2, ',', '.')) : '';
         }
 
         // Categorías de producto (reemplaza el texto libre de "Departamento",
@@ -311,6 +315,16 @@ final class ProductosController extends BaseController
         $error = '';
         $errores = [];
         if (Request::metodo() === 'POST') {
+            // La pantalla guarda sin recargar (assets/producto-form.js): si algo falla, lo
+            // escrito sigue ahí. Sin JavaScript funciona igual, con el envío normal.
+            $sinRecargar = ($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '') === 'fetch';
+            if ($sinRecargar) {
+                require_once dirname(__DIR__, 2) . '/lib/db.php'; // responder_json()
+                // Token vencido (se volvió a iniciar sesión en otra pestaña): se entrega el vigente.
+                if (!Session::csrfValido(Request::post('_token'))) {
+                    \responder_json(['ok' => false, 'token' => Session::tokenCsrf()], 403);
+                }
+            }
             $this->verificarCsrf($id ? 'producto_form.php?id=' . $id : 'producto_form.php');
             $accion = Request::post('accion') ?: 'guardar';
 
@@ -330,7 +344,13 @@ final class ProductosController extends BaseController
             $costoRaw   = trim(Request::post('precio_costo'));
 
             $precioVenta   = $ventaRaw !== '' ? \parsear_monto($ventaRaw) : null;
-            $precioCosto   = $costoRaw !== '' ? \parsear_monto($costoRaw) : null;
+            // Un punto que no separa miles ("840.34") se rechaza: parsear_monto() lo leería como 84034.
+            $formato       = '/^\$?\s*(\d+|\d{1,3}(\.\d{3})+)(,\d{1,2})?$/';
+            $precioCosto   = preg_match($formato, $costoRaw) ? \parsear_monto($costoRaw) : null;
+            // productos.precio_costo es SIEMPRE neto (2026-12-30): si se ingresó con IVA, se le quita acá.
+            if ($precioCosto !== null && Request::post('costo_base') === 'iva') $precioCosto = round($precioCosto / 1.19, 2);
+            // Costo en blanco: un 0 que ya estaba se deja igual, para no anotar un cambio que nadie hizo.
+            if ($costoRaw === '' && $original && $original['precio_costo'] !== null && (float)$original['precio_costo'] == 0) $precioCosto = 0.0;
 
             $datos = [
                 'codigo'         => $codigoPost,
@@ -384,17 +404,15 @@ final class ProductosController extends BaseController
                 $errores['precio_venta'] = 'Ingresa un precio de venta.';
             } elseif ($precioVenta === null) {
                 $errores['precio_venta'] = 'El precio de venta no es un monto válido.';
-            } elseif ($precioVenta < 0) {
-                $errores['precio_venta'] = 'El precio de venta no puede ser negativo.';
+            } elseif ($precioVenta <= 0) {
+                $errores['precio_venta'] = 'El precio de venta debe ser mayor que cero.';
             } elseif ($precioVenta > self::MAX_MONTO) {
                 $errores['precio_venta'] = 'El precio de venta es demasiado alto.';
             }
 
             if ($costoRaw !== '') {
                 if ($precioCosto === null) {
-                    $errores['precio_costo'] = 'El precio de costo no es un monto válido.';
-                } elseif ($precioCosto < 0) {
-                    $errores['precio_costo'] = 'El precio de costo no puede ser negativo.';
+                    $errores['precio_costo'] = 'Usa un costo positivo en pesos. Para decimales, usa coma.';
                 } elseif ($precioCosto > self::MAX_MONTO) {
                     $errores['precio_costo'] = 'El precio de costo es demasiado alto.';
                 }
@@ -458,10 +476,12 @@ final class ProductosController extends BaseController
                 // revalida fijarProveedorPrincipal() antes de guardar nada.
                 Compra::fijarProveedorPrincipal($id, Request::entero('proveedor_principal') ?: null);
 
+                if ($sinRecargar) \responder_json(['ok' => true, 'ir' => 'productos.php?msg=guardado']);
                 \redirigir('productos.php?msg=guardado');
             }
             $error = 'Revisa los campos marcados en rojo.';
-            $prod = array_merge($prod, $_POST);
+            if ($sinRecargar) \responder_json(['ok' => false, 'error' => $error, 'errores' => $errores], 422);
+            $prod = array_merge($prod, $_POST, ['activo' => $datos['activo']]);
         }
 
         $autor = ($id && $original) ? Producto::autorDe($id) : null;
@@ -471,11 +491,22 @@ final class ProductosController extends BaseController
         // Compra::reconciliarProveedoresDeProducto()). También se puede
         // gestionar desde Compras → Proveedores (Etapa 1).
         $proveedoresProducto = $id ? Producto::proveedoresDe($id) : [];
+        if ($error) {
+            // Vuelve con errores: se conservan los proveedores elegidos, no los guardados.
+            $elegidos = array_filter(array_map('intval', (array)($_POST['proveedores'] ?? [])));
+            $principal = Request::entero('proveedor_principal');
+            $proveedoresProducto = !$elegidos ? [] : array_map(
+                fn($p) => $p + ['principal' => (int)$p['id'] === $principal ? 1 : 0],
+                Database::todos('SELECT id, nombre FROM proveedores WHERE id IN ('
+                    . implode(',', array_fill(0, count($elegidos), '?')) . ') ORDER BY nombre', array_values($elegidos))
+            );
+        }
+        $codigoOriginal = $original['codigo'] ?? '';
 
         require_once dirname(__DIR__, 2) . '/lib/ui.php'; // icono()
         View::render('productos/formulario', compact(
             'usuario', 'id', 'prod', 'deptos', 'error', 'errores', 'autor', 'titulo',
-            'maxCodigo', 'maxNombre', 'maxMonto', 'proveedoresProducto'
+            'maxCodigo', 'maxNombre', 'maxMonto', 'proveedoresProducto', 'codigoOriginal'
         ));
     }
 
@@ -486,8 +517,8 @@ final class ProductosController extends BaseController
         require_once dirname(__DIR__, 2) . '/lib/db.php'; // responder_json()
 
         $q = trim(Request::get('q'));
-        if ($q === '') \responder_json(['proveedores' => []]);
-        \responder_json(['proveedores' => Compra::buscarProveedores($q)]);
+        // Sin texto: la lista que se abre al tocar el buscador.
+        \responder_json(['proveedores' => Compra::buscarProveedores($q, $q === '' ? 50 : 15)]);
     }
 
     /**

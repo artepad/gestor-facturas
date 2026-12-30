@@ -9,6 +9,9 @@ use App\Core\Session;
 use App\Core\View;
 use App\Models\CajaSesion;
 use App\Models\Trabajador;
+use App\Models\VentaFueraCierre;
+use App\Models\MpPointOrden;
+use App\Models\VentaRevision;
 
 /**
  * Caja: abrir/cerrar turno, movimientos de efectivo, arqueo.
@@ -40,6 +43,9 @@ final class CajaController extends BaseController
 
         $resumen       = $sesion ? CajaSesion::resumen((int)$sesion['id']) : null;
         $movimientos   = $sesion ? CajaSesion::movimientos((int)$sesion['id']) : [];
+        // Ventas de este turno que llegaron pero no se pudieron registrar: no
+        // están sumadas en el efectivo esperado, así que se avisa antes de cerrar.
+        $enRevision    = $sesion ? VentaRevision::bloqueadasDeCaja((int)$sesion['id']) : [];
         $enEspera      = $sesion ? CajaSesion::ticketsEnEspera((int)$sesion['id']) : 0;
         // Todas las sesiones abiertas en los negocios visibles: el admin las ve
         // en la tabla "Otras cajas abiertas"; TODOS los roles la necesitan
@@ -60,6 +66,10 @@ final class CajaController extends BaseController
         // compañeras); el admin sigue viendo el de todos — mismo criterio
         // que "Cajas abiertas de otros" arriba.
         $historial     = CajaSesion::cerradasEn($idsVisibles, 7, $esAdmin ? null : (int)$usuario['id']);
+        // Efectivo de ventas registradas después de cerrar: explica (sin cambiar)
+        // la diferencia que se ve en el historial.
+        foreach ($historial as &$t) $t['fuera_cierre'] = VentaFueraCierre::efectivoDeSesion((int)$t['id']);
+        unset($t);
         $avisoLarga    = $sesion ? CajaSesion::avisoSiLlevaMuchoAbierta($sesion) : null;
         // Caja Express: celular/tablet sin efectivo (ver CLAUDE.md, módulo
         // Ventas/POS). La vista oculta entradas/salidas y simplifica el cierre.
@@ -109,7 +119,7 @@ final class CajaController extends BaseController
             'resumen', 'movimientos', 'enEspera', 'otrasAbiertas', 'historial',
             'avisoLarga', 'sesionesAbiertas', 'esExpress', 'temaPos',
             'tieneFichaAsistencia', 'jornadaAbiertaPropia', 'csrfToken',
-            'debeMarcarEntrada', 'avisoJornadaLarga', 'debeDecidirJornada'
+            'debeMarcarEntrada', 'avisoJornadaLarga', 'debeDecidirJornada', 'enRevision'
         ));
     }
 
@@ -234,11 +244,13 @@ final class CajaController extends BaseController
             if ($contado < 0) {
                 throw new \RuntimeException('El efectivo contado no puede ser negativo.');
             }
-            $nota = Request::post('nota');
-            $r = CajaSesion::cerrar($usuario, (int)$sesion['id'], $contado, $nota);
+            $pendientes = $this->avisoVentasSinRegistrar((int)$sesion['id']);
+            $nota = trim($pendientes . ' ' . Request::post('nota'));
+            $r = CajaSesion::cerrar($usuario, (int)$sesion['id'], $contado, mb_substr($nota, 0, 255));
+            MpPointOrden::derivarDeCajasCerradas(true);
             \registrar_auditoria(\App\Core\Database::pdo(), $usuario, 'ventas', 'cerrar_caja', null,
                 'Cerró la caja. Esperado ' . \clp($r['efectivo_esperado']) . ', contado ' . \clp($contado)
-                . ', diferencia ' . \clp($r['diferencia']),
+                . ', diferencia ' . \clp($r['diferencia']) . ($pendientes !== '' ? '. ' . $pendientes : ''),
                 null, 'caja_sesion', (int)$sesion['id'], (int)$sesion['negocio_id']);
 
             // Integración Caja <-> Asistencia (Fase 7): la pregunta "¿finalizas
@@ -254,6 +266,26 @@ final class CajaController extends BaseController
             Session::flash('error', $e->getMessage());
             \redirigir('caja.php');
         }
+    }
+
+    /**
+     * Texto que queda en la nota del turno y en Auditoría si se cierra con
+     * ventas que no están sumadas en el corte: las que siguen guardadas en el
+     * equipo de la vendedora (lo informa su navegador) y las que están en
+     * revisión. Así una diferencia por esta causa nunca queda sin explicación.
+     */
+    private function avisoVentasSinRegistrar(int $sesionId, bool $delNavegador = true): string
+    {
+        $n = $delNavegador ? min(999, max(0, Request::entero('pendientes_n'))) : 0;
+        $partes = [];
+        if ($n > 0) {
+            $partes[] = $n . ' sin subir por ' . \clp(max(0, (float)Request::post('pendientes_total')));
+        }
+        $rev = VentaRevision::bloqueadasDeCaja($sesionId);
+        if ($rev) {
+            $partes[] = count($rev) . ' en revisión por ' . \clp(array_sum(array_column($rev, 'total')));
+        }
+        return $partes ? 'Ventas no incluidas en este corte: ' . implode(' y ', $partes) . '.' : '';
     }
 
     /**
@@ -294,10 +326,13 @@ final class CajaController extends BaseController
             }
             $cajero = $sesion['cajero'] ?: 'quien la abrió';
             $nota = Request::post('nota');
-            $notaFinal = "Cerrada por {$usuario['nombre']} (admin), no por $cajero."
-                       . ($nota !== '' ? ' ' . $nota : '');
+            $pendientes = $this->avisoVentasSinRegistrar($sesionId, false);
+            $notaFinal = mb_substr("Cerrada por {$usuario['nombre']} (admin), no por $cajero."
+                       . ($pendientes !== '' ? ' ' . $pendientes : '')
+                       . ($nota !== '' ? ' ' . $nota : ''), 0, 255);
 
             $r = CajaSesion::cerrar($usuario, $sesionId, $contado, $notaFinal);
+            MpPointOrden::derivarDeCajasCerradas(true);
             \registrar_auditoria(\App\Core\Database::pdo(), $usuario, 'ventas', 'cerrar_caja_ajena', null,
                 "Cerró la caja de $cajero ({$sesion['negocio_nombre']}"
                 . ($sesion['caja'] ? ", {$sesion['caja']}" : '') . '). Esperado '

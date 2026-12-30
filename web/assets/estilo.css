@@ -128,6 +128,12 @@ body.repo-embebido { display: block; height: auto; overflow: visible; }
 .nav-item .ic { width: 20px; height: 20px; flex-shrink: 0; }
 .app.colapsado .nav-item .txt { display: none; }
 .app.colapsado .nav-item { justify-content: center; padding: 11px 0; }
+/* Ítem con contador y nombre largo (Reportes y sugerencias): el número nunca se corta. */
+.nav-item > .badge-contador { flex-shrink: 0; margin-left: auto; }
+.nav-item:has(> .badge-contador) { gap: 9px; padding-right: 8px; }
+.nav-item:has(> .badge-contador) .txt { min-width: 0; white-space: normal; line-height: 1.2; font-size: 13px; letter-spacing: -.2px; }
+.app.colapsado .nav-item { position: relative; }
+.app.colapsado .nav-item > .badge-contador { position: absolute; top: 3px; right: 9px; }
 
 /* Grupo Administración (submenú acordeón) */
 .grupo-toggle .chevron { margin-left: auto; display: flex; transition: transform .15s; }
@@ -243,27 +249,6 @@ body.repo-embebido { display: block; height: auto; overflow: visible; }
   .hamburguesa { display: none; }
 }
 
-/* Tarjetas de negocios */
-.grid-negocios { display: grid; gap: 18px;
-  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); }
-.negocio-card {
-  background: #fff; border: 1px solid var(--borde); border-radius: 12px;
-  padding: 20px 22px; display: flex; flex-direction: column; gap: 12px;
-  transition: border-color .15s, box-shadow .15s;
-}
-.negocio-card:hover { border-color: var(--azul); box-shadow: 0 2px 12px rgba(0,0,0,.06); }
-.negocio-card.inactivo { opacity: .6; }
-.nc-cabecera { display: flex; align-items: center; gap: 12px; }
-.negocio-card h3 { margin: 0; font-size: 16px; display: flex; align-items: center; gap: 8px; }
-.negocio-card .rut { color: var(--texto-sec); font-size: 12.5px; margin-top: 2px; }
-.nc-datos { display: flex; flex-direction: column; gap: 7px; }
-.negocio-card .dato { font-size: 13px; color: var(--texto); display: flex; align-items: center; gap: 9px; }
-.negocio-card .dato .ic { width: 16px; height: 16px; color: var(--azul); flex-shrink: 0; }
-.negocio-card .nfact {
-  font-size: 12.5px; color: var(--texto-sec);
-  border-top: 1px solid var(--borde); padding-top: 12px;
-}
-.negocio-card .acciones { display: flex; gap: 8px; flex-wrap: wrap; margin-top: auto; }
 .btn.sm { padding: 7px 12px; font-size: 13px; }
 .btn.verde { background: var(--verde-ok); }
 .btn.verde:hover { background: #1e8449; }
@@ -461,28 +446,6 @@ tr:hover td { background: #eef5ff; }
 /* Evita que el nombre/chip de usuario se corte en dos líneas en la tabla */
 .col-nowrap { white-space: nowrap; }
 
-/* Proveedores asignados a un producto (solo lectura, ver
-   app/views/productos/formulario.php): mismo lenguaje de pastilla que
-   .chip-usuario, en un tono neutro (no es por persona). */
-.lista-chips { display: flex; flex-wrap: wrap; gap: 6px; }
-.chip-proveedor { display: inline-flex; align-items: center; gap: 4px; font-weight: 700; font-size: 13px;
-  padding: 3px 6px 3px 10px; border-radius: 20px; white-space: nowrap;
-  color: #475569; background: #e2e8f0; }
-/* Botón "×" del chip, solo en el selector editable de Nuevo/Editar producto
-   (en las demás pantallas el chip sigue siendo de solo lectura, sin este botón). */
-.chip-proveedor-quitar { border: none; background: none; cursor: pointer; color: inherit;
-  font-size: 15px; line-height: 1; padding: 2px 4px; border-radius: 50%; }
-.chip-proveedor-quitar:hover { background: rgba(0,0,0,.12); }
-
-/* Estrella de "proveedor principal" (ver #listaChipsProveedor en
-   app/views/productos/formulario.php): amarilla rellena en el principal,
-   vacía/gris en los demás -- uno solo por producto. */
-.chip-proveedor-estrella-btn { border: none; background: none; cursor: pointer; color: inherit;
-  display: inline-flex; padding: 1px; line-height: 0; }
-.chip-proveedor-estrella { width: 14px; height: 14px; stroke: #94a3b8; }
-.chip-proveedor-estrella.activa { fill: #f4b400; stroke: #f4b400; }
-.chip-proveedor-principal { background: #fdf3d7; }
-
 /* Buscador de proveedores en Nuevo/Editar producto: mismo patrón que
    .combo-producto (Compras), con su propia clase para no acoplar Productos
    a estilos pensados para Compras. */
@@ -502,11 +465,6 @@ tr:hover td { background: #eef5ff; }
 .campo-fila { display: flex; gap: 18px; }
 .campo-fila .campo { flex: 1; min-width: 0; }
 @media (max-width: 600px) { .campo-fila { flex-direction: column; gap: 0; } }
-
-/* Proveedores: mismo .campo de siempre, con la etiqueta en el color del
-   módulo para darle un poco más de peso visual (a pedido del dueño), sin
-   caja ni fondo de color — la estética general del formulario no cambia. */
-.campo-proveedores > label { color: var(--verde-ok); font-size: 13px; }
 
 /* Chip de "Vendidos" (ver app/views/productos/listado.php): mismo lenguaje
    de pastilla que .chip-usuario, pero con el color de acento de la tabla
@@ -664,13 +622,32 @@ tr:hover td { background: #eef5ff; }
   justify-content: center; gap: 2px; color: var(--texto-tenue); font-size: 12px; }
 .cs-vacio span { font-size: 18px; font-weight: 700; color: var(--borde); }
 
-/* ===== Base de Datos de Productos ===== */
-/* Avisos tipo "flash" (resultado de una acción / estado del catálogo) */
+/* ===== Avisos tipo "flash" (resultado de una acción) =====
+   Mensaje de éxito/error/advertencia/información de una sola línea, en
+   TODO el sistema — regla de diseño permanente desde 2026-12-27 (ver
+   web/CLAUDE.md → «Estandarización de los mensajes del sistema»). Nació en
+   Productos con éxito/error/advertencia; ahora cubre también información, y
+   reemplazó a .panel.exito usado como banner simple, .mensaje-exito,
+   .aviso-ok, .aviso-compartido usado como banner simple y el viejo .error
+   de 29+ pantallas — todos retirados o acotados a su excepción (ver abajo).
+   Los 4 colores comparten exactamente la misma tipografía, bordes
+   redondeados, espaciado y altura según contenido — nunca una proporción
+   distinta por tipo.
+   Para un panel de confirmación con título y contenido propio (ej. un
+   token de un solo uso, o un resumen con lista) usar .panel.exito
+   (éxito) o .panel.aviso-compartido (información) en su lugar, no esto.
+   Excepciones que NO usan esta clase, a propósito, por tener su propio
+   lenguaje visual ya establecido (con sus propios temas): el toast() del
+   POS, .pem-* / .mp-verif-* / .pae-* del POS, .repo-guardado de Reposición,
+   .aviso-caja-larga y .aviso-cajas-abiertas de Caja/POS (ambas con
+   overrides de tema en pos-temas.css), y el asistente de instalación
+   (instalar.php/instalador.css, herramienta aparte de un solo uso). */
 .aviso-flash { border-radius: 8px; padding: 11px 14px; font-size: 13.5px; margin-bottom: 14px;
   border: 1px solid transparent; }
 .aviso-flash.flash-ok    { background: #e8f8ef; color: #1e7e44; border-color: #b6e6c8; }
 .aviso-flash.flash-error { background: #fdecea; color: var(--rojo); border-color: #f5c6cb; }
 .aviso-flash.flash-aviso { background: #fff4e5; color: #b9690e; border-color: #ffd9a8; }
+.aviso-flash.flash-info  { background: #eaf3fb; color: #0d47a1; border-color: #cfe0f0; }
 .aviso-flash a { color: inherit; font-weight: 700; }
 
 /* Selector de negocio (reutilizable) */
@@ -988,10 +965,6 @@ tr:hover td { background: #eef5ff; }
 .login-cambiar { border: 0; background: none; color: var(--azul); font-size: 13px;
   cursor: pointer; padding: 2px; }
 .login-cambiar:hover { text-decoration: underline; }
-.error {
-  background: #fdecea; color: var(--rojo); border: 1px solid #f5c6cb;
-  border-radius: 6px; padding: 10px 12px; font-size: 13px; margin-bottom: 16px;
-}
 .pie { text-align: center; color: var(--texto-tenue); font-size: 12px;
   padding: 18px; }
 
@@ -1031,27 +1004,6 @@ tr:hover td { background: #eef5ff; }
    Reportes/Solicitar corrección) hacen juego con el celeste del módulo
    (.modulo-celeste, #3498db) en vez del ámbar genérico de .dash-titulo. */
 .contenido-mi-asistencia .dash-titulo .ic { color: #3498db; }
-/* Tarjetas de estado por negocio */
-.negocios-resumen { display: grid; gap: 14px; margin-bottom: 20px;
-  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); }
-.nr-card { background: #fff; border: 1px solid var(--borde); border-radius: 10px;
-  padding: 16px 18px; display: block; text-decoration: none; color: var(--texto);
-  transition: box-shadow .15s ease, transform .15s ease, border-color .15s ease; }
-.nr-card:hover { box-shadow: 0 4px 14px rgba(0,0,0,.10); transform: translateY(-2px);
-  border-color: var(--azul); }
-.nr-card h3 { margin: 0 0 14px; font-size: 15px; display: flex; align-items: center; gap: 8px; }
-.nr-card h3 .ic { width: 18px; height: 18px; color: var(--azul); flex-shrink: 0; }
-.nr-flecha { margin-left: auto; color: var(--texto-tenue); font-size: 16px; }
-.nr-card:hover .nr-flecha { color: var(--azul); }
-.nr-metricas { display: flex; flex-wrap: wrap; gap: 12px 14px; }
-.nr-metricas > div { flex: 1 1 0; min-width: 88px; }
-/* En móvil: 2 columnas (Ventas/Compras arriba, Gastos/Balance abajo) */
-@media (max-width: 600px) {
-  .nr-metricas { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 14px; }
-  .nr-metricas > div { min-width: 0; }
-}
-.nr-m-label { display: block; font-size: 11.5px; color: var(--texto-sec); margin-bottom: 2px; }
-.nr-m-valor { font-size: 16px; font-weight: 700; white-space: nowrap; }
 /* Dos columnas (gráfico + atención); se apilan en móvil. auto-fit hace que una
    sola columna ocupe todo el ancho si falta la otra. */
 .dash-cols { display: grid; gap: 16px; align-items: stretch;
@@ -1187,11 +1139,11 @@ tr:hover td { background: #eef5ff; }
 .form-acciones { display: flex; gap: 10px; margin-top: 18px;
   padding-top: 16px; border-top: 1px solid var(--borde); }
 
-/* Mensaje de éxito (mismo formato que .error pero verde) */
-.mensaje-exito { background: #e8f5e9; color: #1a7a3a; border: 1px solid #c8e6c9;
-  border-radius: 6px; padding: 10px 12px; font-size: 13px; margin-bottom: 16px; }
-
-/* ===== Panel de éxito (confirmaciones) ===== */
+/* ===== Panel de éxito (confirmaciones con título/contenido propio, ej. un
+   token de un solo uso o un resumen con lista) — para un mensaje de éxito
+   simple de una línea usar .aviso-flash.flash-ok en su lugar (ver "Base de
+   Datos de Productos" más abajo), no este panel. Su contraparte azul
+   (información) es .aviso-compartido, más abajo. ===== */
 .panel.exito { border-color: var(--verde-ok); }
 .panel.exito h2 { color: #1a7a3a; }
 
@@ -1644,41 +1596,6 @@ details.bloque > p, details.bloque > pre { padding: 0 18px 14px; }
    usa <div>, nunca <a>, para estas tarjetas. */
 a.act-card { text-decoration: none; }
 
-/* Selector de año, discreto arriba a la derecha del saludo (tercera
-   revisión: reemplaza al bloque de filtros de negocio/período de la ronda
-   anterior, que se eliminó por completo). */
-.saludo-cab-anio { display: flex; align-items: flex-start; justify-content: space-between;
-  flex-wrap: wrap; gap: 10px; }
-.selector-anio { display: flex; align-items: center; gap: 8px; margin: 0; }
-.selector-anio label { font-size: 12.5px; font-weight: 600; color: var(--texto-sec); }
-.selector-anio select { height: 34px; padding: 0 10px; border-radius: 6px; }
-
-/* Resumen financiero: barras horizontales simples, sin SVG — mismo
-   criterio minimalista que el resto ("evitar nuevas librerías"). Más
-   gruesas que la primera versión, y una fila sin barra (solo label+monto)
-   cuando el valor es $0, para no mostrar una barra vacía sin sentido. */
-.resumen-barras { display: flex; flex-direction: column; gap: 16px; margin-top: 8px; }
-.resumen-barra-fila { display: grid; grid-template-columns: 72px 1fr auto; align-items: center; gap: 12px; }
-.resumen-barra-label { font-size: 13px; font-weight: 700; color: var(--texto-sec); }
-.resumen-barra-pista { background: var(--fondo); border-radius: 8px; height: 20px; overflow: hidden; }
-.resumen-barra-relleno { height: 100%; border-radius: 8px; transition: width .3s ease; }
-.resumen-barra-relleno.barra-verde   { background: var(--verde-ok); }
-.resumen-barra-relleno.barra-naranjo { background: #e67e22; }
-.resumen-barra-relleno.barra-rojo    { background: var(--rojo); }
-.resumen-barra-relleno.barra-celeste { background: #0ea5e9; }
-.resumen-barra-valor { font-size: 14px; font-weight: 700; white-space: nowrap; min-width: 80px; text-align: right; }
-.resumen-barra-vacia { color: var(--texto-tenue); font-weight: 600; font-size: 13px; grid-column: span 2; }
-
-/* Personal y asistencia: lista compacta, un renglón por vendedora. */
-.personal-lista { display: flex; flex-direction: column; gap: 10px; }
-.personal-item { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.personal-detalle { font-size: 12.5px; color: var(--texto-sec); }
-
-@media (max-width: 768px) {
-  .resumen-barra-fila { grid-template-columns: 58px 1fr auto; }
-  .resumen-barra-valor { min-width: 0; }
-}
-
 /* Home del vendedor: el cursor de texto (I-beam) que el navegador muestra
    por defecto al pasar sobre cualquier letra se ve poco profesional sobre
    títulos/números/indicadores que no son editables. .contenido.home-vendedor
@@ -1791,9 +1708,6 @@ a.act-card { text-decoration: none; }
 .meta-detalle-label { display: block; font-size: 12px; color: var(--texto-sec); }
 .meta-detalle-valor { display: block; font-size: 16px; font-weight: 700; font-variant-numeric: tabular-nums; }
 /* ===== Módulo Gastos ===== */
-/* Aviso de éxito (verde), contraparte de .error */
-.aviso-ok { background: #eafaf1; border: 1px solid #b7e4c7; color: #1e7e44;
-  padding: 11px 14px; border-radius: 8px; margin-bottom: 16px; font-size: 14px; }
 /* Desglose por categoría: nombre + barra proporcional + monto */
 .cat-barras { display: flex; flex-direction: column; gap: 10px; }
 .cat-fila { display: grid; grid-template-columns: 140px 1fr auto; align-items: center; gap: 12px; }
@@ -2165,6 +2079,7 @@ th.col-num { text-align: right; }
 .pos-modal-comun { width: min(360px, 94vw); padding: 20px 22px; }
 .pos-modal-comun label { margin: 10px 0 5px; }
 .pos-modal-comun label:first-of-type { margin-top: 2px; }
+.pos-modal-comun #comunPrecio { font-weight: 700; }
 .pos-modal-comun .pos-modal-btns { margin-top: 20px; gap: 12px; }
 .pos-modal-comun .pos-modal-btns .btn { flex: 1 1 0; max-width: 150px; }
 
@@ -2209,93 +2124,6 @@ th.col-num { text-align: right; }
 .mov-salida .campo-peso-mov .campo-peso-signo { background: var(--rojo); color: #fff; border-right-color: var(--rojo); }
 .mov-salida .campo-peso-mov input:focus { border-color: var(--rojo); }
 .mov-salida .campo-peso-mov:focus-within { box-shadow: 0 0 0 3px rgba(220,53,69,.15); border-radius: 8px; }
-
-/* Cobrar: ventana de tamaño FIJO (ancho y alto no cambian con la forma de
-   pago elegida — ver .cobrar-dinamico más abajo, que absorbe el espacio que
-   sobra). Referencia visual: la ventana de cobro de Eleventa (formas de pago
-   en una fila con ícono, botones de acción centrados abajo), adaptada a los
-   colores y componentes de Minimark. */
-.pos-modal-cobrar {
-  width: min(560px, 94vw); height: min(460px, 90vh);
-  display: flex; flex-direction: column; overflow: hidden;
-}
-.pos-modal-cobrar > * { flex: none; }
-.pos-modal-cobrar h2 { margin: 0 0 8px; }
-.cobrar-total { font-size: 42px; font-weight: 800; text-align: center;
-  color: var(--azul); margin: 4px 0 10px; }
-
-/* Formas de pago: ícono arriba, nombre debajo, las 5 en una sola fila. Cada
-   una con el color que ya identifica a ese medio en el resto del POS (mismos
-   colores que los chips de "Ventas del día": ver .vd-chip-medio). */
-.cobrar-medios { display: flex; gap: 8px; }
-.cobrar-medios .medio { flex: 1 1 0; min-width: 0; min-height: 62px;
-  display: flex; flex-direction: column; align-items: center; justify-content: center;
-  gap: 5px; padding: 9px 3px; border: 2px solid var(--borde); background: #fff;
-  border-radius: 10px; cursor: pointer; font-size: 11.5px; font-weight: 600;
-  color: var(--texto-sec); text-align: center; line-height: 1.15; }
-.cobrar-medios .medio:hover { background: #f7f9fb; }
-.cobrar-medios .medio:focus-visible { outline: 2px solid var(--azul); outline-offset: 2px; }
-.cobrar-medios .medio .ic { width: 21px; height: 21px; flex: none; }
-.medio-efectivo .ic { color: var(--pos-medio-efectivo, var(--verde-ok)); }
-.medio-efectivo.activo { border-color: var(--pos-medio-efectivo, var(--verde-ok)); background: var(--pos-medio-efectivo-bg, #e8f8ef); color: var(--pos-medio-efectivo-fg, #1e7e44); }
-.medio-tarjeta .ic { color: var(--pos-medio-tarjeta, #c79100); }
-.medio-tarjeta.activo { border-color: #f0d75e; background: var(--pos-medio-tarjeta-bg, #fff8c9); color: var(--pos-medio-tarjeta-fg, #8a5a00); }
-.medio-transferencia .ic { color: var(--pos-medio-transferencia, #0d9488); }
-.medio-transferencia.activo { border-color: var(--pos-medio-transferencia, #0d9488); background: var(--pos-medio-transferencia-bg, #e7f6f5); color: var(--pos-medio-transferencia, #0d9488); }
-.medio-credito .ic { color: var(--pos-medio-credito, #8e44ad); }
-.medio-credito.activo { border-color: var(--pos-medio-credito, #8e44ad); background: var(--pos-medio-credito-bg, #f4eaf9); color: var(--pos-medio-credito, #8e44ad); }
-.medio-mixto .ic { color: var(--pos-medio-mixto, #3d5166); }
-.medio-mixto.activo { border-color: var(--pos-medio-mixto, #3d5166); background: var(--pos-medio-mixto-bg, #eceff3); color: var(--pos-medio-mixto, #3d5166); }
-
-/* Contenido que cambia según la forma de pago: ocupa siempre el resto del
-   alto disponible de la ventana (tamaño ya fijo), así el total, las formas
-   de pago y los botones de abajo quedan siempre en la misma posición.
-   Causa raíz de los campos con el foco recortado (2026-12-25): este panel
-   tiene "overflow: auto" para su propio scroll vertical, y sus campos
-   (#pagoCon, los de "Mixto", el <select> de Fiado) llegan exactamente hasta
-   su borde izquierdo/derecho, sin ningún margen -- el aro de foco de
-   accesibilidad (ver "body[data-tema] :focus-visible" en pos-temas.css,
-   que se pinta por fuera del borde con outline-offset) queda sin espacio
-   donde pintarse y el propio "overflow: auto" se lo recorta ahí mismo.
-   Se le da un respiro de 6px a cada lado con el truco margen
-   negativo/padding (se cancelan entre sí: el ancho visible de los campos
-   no cambia ni un píxel, solo se corre 6px hacia afuera el límite donde
-   este panel empieza a recortar) -- cabe de sobra dentro del padding de
-   22px del modal (.pos-modal), así que tampoco lo recorta ESE borde. */
-.cobrar-dinamico { flex: 1; min-height: 0; overflow: auto; margin: 10px -6px 0;
-  padding: 10px 6px 0; border-top: 1px solid var(--borde); }
-.cobrar-vacio { margin: 14px 0 0; text-align: center; font-size: 13.5px; color: var(--texto-sec); }
-.cobrar-efectivo label, .cobrar-mixto label, .cobrar-cliente label { margin-top: 0; }
-
-/* Verificación de transferencias (Mercado Pago, ver web/CLAUDE.md). Misma
-   paleta que ya usa la barra de estado inferior del POS (.pem-ok/.pem-warn/
-   .pem-error, "pos-estado-msg") para que los colores signifiquen lo mismo
-   en todo el POS; se agrega "mp-info"/"mp-ambiguo" porque esos dos estados
-   no existían ahí. */
-.cobrar-transferencia-mp { margin-top: 8px; text-align: center; }
-.mp-verif-btn { display: inline-flex; align-items: center; gap: 8px; margin: 0 auto; }
-.mp-verif-btn:disabled { opacity: .7; cursor: default; }
-.mp-verif-estado { margin-top: 12px; display: flex; align-items: flex-start; justify-content: center;
-  gap: 7px; font-size: 13.5px; text-align: left; max-width: 100%; }
-.mp-verif-punto { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; margin-top: 4px; background: #5b7fa6; }
-.mp-verif-estado.mp-info    .mp-verif-punto { background: #2f6fed; }
-.mp-verif-estado.mp-info    .mp-verif-txt   { color: #2f6fed; }
-.mp-verif-estado.mp-ok      .mp-verif-punto { background: #1e8449; }
-.mp-verif-estado.mp-ok      .mp-verif-txt   { color: #1e8449; font-weight: 600; }
-.mp-verif-estado.mp-warn    .mp-verif-punto { background: #c0780c; }
-.mp-verif-estado.mp-warn    .mp-verif-txt   { color: #a9650c; }
-.mp-verif-estado.mp-ambiguo .mp-verif-punto { background: #d4690a; }
-.mp-verif-estado.mp-ambiguo .mp-verif-txt   { color: #d4690a; }
-.mp-verif-estado.mp-error   .mp-verif-punto { background: #c0392b; }
-.mp-verif-estado.mp-error   .mp-verif-txt   { color: #c0392b; }
-.mp-verif-candidatos { margin-top: 10px; display: flex; flex-direction: column; gap: 6px; align-items: center; }
-.mp-verif-candidato { font-size: 13px; padding: 6px 14px; }
-.cobrar-efectivo input { text-align: left; font-weight: 700; }
-.cobrar-vuelto { margin-top: 8px; font-size: 17px; }
-.cobrar-vuelto b { font-size: 23px; color: var(--verde-ok); }
-.cobrar-vuelto b.falta { color: var(--rojo); }
-
-.cobrar-btns { justify-content: center; margin-top: 10px; }
 
 /* Frutas y Verduras, dentro de la pantalla de Venta: grilla de tarjetas con foto */
 .fv-grid { display: grid; gap: 10px; margin-top: 12px; max-height: 50vh; overflow: auto;
@@ -2671,19 +2499,19 @@ th.col-num { text-align: right; }
   /* --- Barra de estado: una sola fila siempre (el tema Alta visibilidad la
          parte en dos a este ancho, ver pos-temas.css -- acá se fuerza una
          sola fila sea cual sea el tema). Izquierda: punto + mensaje dinámico
-         de siempre. Derecha: solo el punto de conexión, sin la palabra
-         "Conectado". El aviso de catálogo queda oculto salvo que haya un
-         problema real (error o mucho tiempo sin poder verificar) -- la
-         lógica de actualización/sincronización sigue intacta, solo cambia
-         cuándo se muestra en este modo. --- */
+         de siempre. Derecha: con conexión, solo el punto verde sin la palabra
+         "Conectado"; los demás indicadores aparecen solo si hay algo que
+         atender. --- */
   body[data-caja="express"].pos-body .pos-estado { flex-wrap: nowrap; padding: 5px 10px;
     padding-bottom: calc(5px + env(safe-area-inset-bottom)); }
   body[data-caja="express"].pos-body .pos-estado-msg { flex: 1 1 auto; min-width: 0; }
   body[data-caja="express"].pos-body .pos-estado-der { margin-left: auto; gap: 10px; }
-  body[data-caja="express"].pos-body .pos-estado-catalogo { display: none; }
-  body[data-caja="express"].pos-body .pos-estado-catalogo.pec-error,
-  body[data-caja="express"].pos-body .pos-estado-catalogo.pec-stale { display: flex; }
-  body[data-caja="express"].pos-body #posSyncTxt { display: none; }
+  body[data-caja="express"].pos-body .pos-estado-sync.pes-ok:not(.pes-vuelta) #posSyncTxt { display: none; }
+  body[data-caja="express"].pos-body .pae-largo { display: none; }
+  /* Con dos avisos a la vez no cabe todo: ceden la hora de los precios y el
+     último evento, nunca los avisos. */
+  body[data-caja="express"].pos-body .pos-aviso-est:not([hidden]) ~ .pos-estado-sync .pes-largo { display: none; }
+  body[data-caja="express"].pos-body .pos-estado:has(.pos-aviso-est:not([hidden])):has(.pes-off) .pos-estado-msg { display: none; }
 
   /* --- Escáner de código de barras por cámara (ver #posScanner en
          app/views/pos/index.php y el bloque de JS correspondiente) ---
@@ -2755,55 +2583,22 @@ th.col-num { text-align: right; }
 .pos-modal select { width: 100%; font-size: 17px; padding: 10px 12px;
   border: 1px solid var(--borde); border-radius: 8px; background: #fff; }
 
-/* ===== Formulario de productos del catalogo compartido ===== */
-/* Aviso de que el catalogo lo comparten los dos negocios */
+/* ===== Panel de información (confirmaciones/contexto con título propio) =====
+   Contraparte informativa (azul) de .panel.exito — para un panel con
+   <h2 class="panel-titulo"> y contenido propio (ej. "el inventario está
+   apagado, esto implica..."), nunca para un mensaje de una línea: eso usa
+   .aviso-flash.flash-info en su lugar (ver esa clase, más arriba). */
 .aviso-compartido { background: #eaf3fb; border: 1px solid #cfe0f0; }
 .aviso-compartido p { margin: 0; font-size: 13.5px; }
+.aviso-compartido .panel-titulo { color: #0d47a1; }
 /* Casillas si/no dentro de un formulario */
 .campo-check label { display: inline-flex; align-items: center; gap: 8px;
   font-weight: 400; cursor: pointer; }
 .campo-check input[type=checkbox] { width: 17px; height: 17px; }
-/* Opciones de Nuevo/Editar producto (Disponible para la venta / Afecto a
-   IVA): cada una como una tarjeta propia, en vez de una casilla suelta con
-   texto plano — más fácil de leer y de marcar. */
-.opciones-producto { display: flex; flex-direction: column; gap: 10px; }
-.opcion-check { display: flex; align-items: flex-start; gap: 10px;
-  padding: 12px 14px; border: 1px solid var(--borde); border-radius: 8px;
-  cursor: pointer; transition: background .15s, border-color .15s; }
-.opcion-check:hover { background: #f7f9fa; border-color: #cbd3db; }
-.opcion-check input[type=checkbox] { width: 18px; height: 18px; margin-top: 1px;
-  flex-shrink: 0; cursor: pointer; }
-.opcion-check .oc-texto { display: flex; flex-direction: column; gap: 2px; }
-.opcion-check .oc-texto strong { font-size: 14px; font-weight: 600; }
-.opcion-check .oc-texto small { font-size: 12px; color: var(--texto-tenue); }
 /* Formulario de Nuevo/Editar producto: botones centrados (a diferencia del
    resto de los formularios del sistema, que los dejan a la izquierda). */
 .form-acciones-centro { justify-content: center; }
-/* Combo de Departamento (Nuevo/Editar producto): reemplaza el <input
-   list="..."> nativo, que en el celular abre el desplegable mal ubicado
-   (pegado arriba de la pantalla, no bajo el campo). Es un campo de texto
-   normal (se puede escribir un departamento nuevo) con una lista propia,
-   anclada justo debajo, que aparece igual en computador y celular. */
-.combo-depto { position: relative; }
-.combo-depto input { padding-right: 38px !important; }
-.combo-depto-flecha { position: absolute; top: 0; right: 0; width: 38px; height: 100%;
-  border: none; background: none; cursor: pointer; display: flex;
-  align-items: center; justify-content: center; color: var(--texto-sec); }
-.combo-depto-flecha .ic { width: 16px; height: 16px; transition: transform .15s; }
-.combo-depto.abierto .combo-depto-flecha .ic { transform: rotate(180deg); }
-.combo-depto-lista { position: absolute; top: calc(100% + 4px); left: 0; right: 0; z-index: 30;
-  background: #fff; border: 1px solid var(--borde); border-radius: 8px;
-  max-height: 240px; overflow-y: auto; box-shadow: 0 10px 28px rgba(0,0,0,.14); }
-.combo-depto-opcion { padding: 10px 14px; font-size: 13.5px; cursor: pointer; }
-.combo-depto-opcion:hover { background: #f2f6fa; }
-.combo-depto-vacio { margin: 0; padding: 10px 14px; font-size: 12.5px; color: var(--texto-tenue); }
-/* Validación de Nuevo/Editar producto: borde rojo en el campo con error +
-   mensaje puntual debajo (ver ProductosController::formulario(), $errores). */
-.campo input.input-error,
-.campo .combo-depto input.input-error { border-color: var(--rojo); }
 .campo-error { display: block; color: var(--rojo); font-size: 12px; margin-top: 2px; }
-/* Firma de quien edito por ultima vez */
-.firma-cambio { margin: 14px 0 0; font-size: 12.5px; }
 
 /* Buscador de productos para asignarlos a un proveedor (Compras →
    Proveedores → Productos): mismo patrón que .combo-depto (lista anclada
@@ -2840,26 +2635,6 @@ th.col-num { text-align: right; }
 /* Grupo de botones a la derecha de una cabecera */
 .cab-botones { display: flex; gap: 8px; flex-wrap: wrap; }
 
-/* ===== Cobro: pago mixto y venta fiado (Etapa 2A) ===== */
-/* Reparto del total entre efectivo y tarjeta (el mixto ya no incluye
-   Transferencia ni Fiado — ver app/views/pos/index.php) */
-.cobrar-mixto .pos-modal-ayuda { margin: 0 0 10px; }
-.mixto-fila { display: flex; align-items: center; gap: 10px; margin-bottom: 9px; }
-.mixto-fila label { flex: 0 0 128px; margin: 0; font-size: 13.5px; color: var(--texto);
-  display: flex; align-items: center; gap: 7px; }
-.mixto-fila label .ic { width: 17px; height: 17px; flex: none; color: var(--texto-sec); }
-.mixto-fila input { flex: 1; font-size: 16px; padding: 8px 10px;
-  border: 1px solid var(--borde); border-radius: 7px; text-align: right; }
-/* Cuanto falta o sobra al repartir */
-.mixto-resto { margin-top: 8px; text-align: right; font-weight: 700; font-size: 15px; min-height: 20px; }
-.mixto-resto.falta { color: var(--rojo); }
-.mixto-resto.sobra { color: #e67e22; }
-.mixto-resto.listo { color: var(--verde-ok); }
-/* A quien se le fia */
-.cobrar-cliente select { width: 100%; font-size: 16px; padding: 9px 10px;
-  border: 1px solid var(--borde); border-radius: 8px; background: #fff; }
-.cliente-saldo { margin-top: 6px; font-size: 12.5px; color: var(--texto-sec); min-height: 17px; }
-
 /* ===== Promocion aplicada en el carrito (Etapa 2B) ===== */
 /* Aviso bajo el nombre del producto: "4 x $1.000 · ahorra $200" */
 .linea-promo { display: block; font-size: 11.5px; font-weight: 700; color: #8e44ad; margin-top: 2px; }
@@ -2868,6 +2643,7 @@ th.col-num { text-align: right; }
   color: var(--texto-sec); text-decoration: line-through; }
 .pos-tabla tbody tr.sel .linea-promo,
 .pos-tabla tbody tr.sel .imp-antes { color: #e8d5f5; }
+.pos-tabla tbody tr.sel .linea-aviso { color: #ffe0b0; }
 
 /* ===== Anulacion de ventas (Etapa 2C) ===== */
 .anular-aviso { background: #fdecea; color: #a93226; border-radius: 8px;
@@ -3110,36 +2886,44 @@ th.col-num { text-align: right; }
   .repo-modal-tab { padding: 8px 10px; white-space: nowrap; }
 }
 
-/* ===== App instalable / estado de conexion (Etapa 3A) ===== */
-/* Aviso rojo en la barra superior cuando se cae internet */
-.pos-conexion { background: #a93226; color: #fff; border-radius: 7px;
-  padding: 5px 11px; font-size: 12.5px; font-weight: 700; }
+/* ===== Indicadores del POS: catálogo y ventas pendientes ===== */
+/* Botones discretos de la barra de estado (mismo lenguaje que .pos-estado-sync:
+   punto de color + texto). Solo existen cuando hay algo que atender: ocultos no
+   ocupan espacio. Al tocarlos, reintentan o muestran el detalle. Ver
+   web/CLAUDE.md "Indicadores del POS". */
+.pos-aviso-est { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
+  background: none; border: 0; padding: 0; margin: 0; font: inherit; font-weight: 600; cursor: pointer; }
+.pos-aviso-est[hidden] { display: none; }
+.pae-punto { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; background: currentColor; }
+.pae-accion { text-decoration: underline; text-underline-offset: 2px; }
+.pos-aviso-est.pae-amarillo { color: #a9650c; }
+.pos-aviso-est.pae-rojo { color: #a93226; }
+.pos-aviso-est:focus-visible { outline: 2px solid var(--azul); outline-offset: 3px; border-radius: 3px; }
+.pos-estado-sync.pes-off { color: #a93226; font-weight: 600; }
+.pos-estado-sync.pes-off .pes-largo { color: #5b6069; font-weight: 400; }
+.pos-estado-sync.pes-vuelta { color: #1e8449; }
 
-/* ===== Indicador de catálogo (Etapa 3) ===== */
-/* Indicador compacto y permanente en la barra de estado inferior de si la
-   lista de precios está al día -- antes era una franja arriba del título;
-   esa franja pasó a mostrar la cola de Avisos (Etapa 2 de Recordatorios y
-   avisos, ver ".pos-aviso-top" más abajo), así que esto se movió abajo
-   junto a ".pos-estado-sync", mismo lenguaje visual (punto de color +
-   texto). Representa la última COMPROBACIÓN real con el servidor, no solo
-   la conexión ni la antigüedad de la descarga (esas dos fechas quedan en
-   el tooltip). */
-.pos-estado-catalogo { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
-.pos-estado-catalogo .pec-punto { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; background: #9aa1ab; }
-.pos-estado-catalogo.pec-ok    { color: #1e8449; }
-.pos-estado-catalogo.pec-ok    .pec-punto { background: #1e8449; }
-.pos-estado-catalogo.pec-sync  { color: #1565c0; }
-.pos-estado-catalogo.pec-sync  .pec-punto { background: #1565c0; }
-.pos-estado-catalogo.pec-stale { color: #a9650c; }
-.pos-estado-catalogo.pec-stale .pec-punto { background: #c0780c; }
-.pos-estado-catalogo.pec-error { color: #a93226; }
-.pos-estado-catalogo.pec-error .pec-punto { background: #c0392b; }
+/* Aviso bajo el nombre: el producto cambió desde que se agregó al ticket */
+.linea-aviso { display: block; font-size: 11.5px; font-weight: 600; color: #a9650c; margin-top: 2px; }
 
-/* ===== Ventas pendientes de subir (Etapa 3C) ===== */
-/* Contador en la barra superior: se puede tocar para forzar la subida */
-.pos-pendientes { background: #e67e22; color: #fff; border: 0; border-radius: 7px;
-  padding: 6px 12px; font-size: 12.5px; font-weight: 700; cursor: pointer; }
-.pos-pendientes:hover { background: #d35400; }
+/* Detalle de ventas pendientes */
+.pos-modal-pendientes { width: min(520px, 94vw); }
+.pv-intro { margin: 0 0 12px; font-size: 13.5px; color: var(--texto-sec); }
+.pv-lista { max-height: 46vh; overflow-y: auto; }
+.pv-fila { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; padding: 10px 2px;
+  border-bottom: 1px solid var(--borde); font-size: 13.5px; }
+.pv-fila:last-child { border-bottom: 0; }
+.pv-total { font-weight: 700; }
+.pv-estado { grid-column: 1 / -1; font-size: 12.5px; color: var(--texto-sec); overflow-wrap: anywhere; }
+.pv-estado.rojo { color: #a93226; }
+
+/* Caja: ventas que no están en el corte (caja/index.php) */
+.aviso-pendientes p { margin: 6px 0 0; }
+.aviso-pendientes .btn { margin-top: 10px; }
+.cierre-acepta { display: flex; align-items: flex-start; gap: 9px; margin: 12px 0; font-size: 13.5px;
+  line-height: 1.4; text-align: left; cursor: pointer; }
+.cierre-acepta[hidden] { display: none; }
+.cierre-acepta input { width: 18px; height: 18px; margin: 1px 0 0; flex: none; }
 
 /* ===== Cerrojo de la caja (Etapa 3D) ===== */
 .pos-cerrojo { position: fixed; inset: 0; z-index: 90; background: #22313f;
@@ -3376,31 +3160,6 @@ a.stat-card:hover { box-shadow: 0 4px 14px rgba(0,0,0,.09); transform: translate
 .badge-origen.b-caja { background: #eaf3fb; color: var(--azul); }
 .badge-origen.b-manual { background: #eef1f4; color: var(--texto-sec); }
 
-.panel-agregar-factura { border: 1px solid #f0cda0; background: #fffaf3; }
-.panel-agregar-cab { display: flex; justify-content: space-between; align-items: flex-start; }
-.panel-agregar-cab h2 { display: flex; align-items: center; gap: 7px; margin: 0 0 4px; }
-.panel-agregar-cab h2 .ic { width: 18px; height: 18px; color: #e67e22; }
-.btn-cerrar-panel {
-  background: none; border: none; cursor: pointer; color: var(--texto-sec);
-  font-size: 22px; line-height: 1; padding: 2px 6px; border-radius: 6px;
-}
-.btn-cerrar-panel:hover { background: #f1e3cf; color: var(--texto); }
-
-.factura-dropzone {
-  display: flex; flex-direction: column; align-items: center; gap: 8px;
-  padding: 36px 20px; border: 2px dashed var(--borde); border-radius: 12px;
-  text-align: center; cursor: pointer; color: var(--texto-sec); transition: .15s;
-}
-.factura-dropzone:hover, .factura-dropzone.sobre { border-color: var(--azul); background: #f3f8fe; }
-.factura-dropzone.deshabilitado { pointer-events: none; opacity: .6; }
-.factura-dropzone .ic { width: 34px; height: 34px; color: var(--azul); }
-.factura-dropzone p { margin: 0; font-size: 14px; }
-.factura-dropzone p strong { color: var(--texto); }
-
-.factura-cargando {
-  display: flex; align-items: center; gap: 10px; margin-top: 16px;
-  font-size: 14px; color: var(--texto-sec);
-}
 .spinner {
   width: 18px; height: 18px; border-radius: 50%;
   border: 3px solid var(--borde); border-top-color: var(--azul);
@@ -3718,7 +3477,7 @@ tr.fila-ausente, tr.fila-ausente td     { background: var(--pos-pat-rojo-bg, #fd
 
 /* ===== Configuración: Inteligencia artificial =====
    Mismos componentes que el resto de Configuración (.cab-acciones,
-   .info-bloques, .panel, .info-grid, .panel.exito/.error -- ver
+   .info-bloques, .panel, .info-grid, .aviso-flash -- ver
    "Información del sistema" más arriba): tarjetas de alto natural, sin
    grilla forzada, para que no queden espacios vacíos. Dos retoques mínimos,
    solo para esta pantalla: botones secundarios más chicos/discretos

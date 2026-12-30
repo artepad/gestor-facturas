@@ -540,38 +540,6 @@ final class Trabajador
         );
     }
 
-    /**
-     * Estado de asistencia de TODAS las cuentas 'vendedor' activas (Home de
-     * administrador, "Personal y asistencia"): aparece cada una, tenga o no
-     * jornada abierta ahora mismo — con jornada abierta trae negocio_nombre
-     * y abierta_en, sin ella vienen NULL (la vista pinta el punto gris).
-     * $negocioIds acota a vendedoras asignadas a esos negocios (filtro de
-     * "Todos" = null, sin acotar); una vendedora sin ninguna ficha de
-     * trabajador (tabla `trabajadores`) también aparece, siempre en gris —
-     * nunca tuvo cómo marcar, no es un caso de error. Ordenada con las
-     * jornadas activas primero.
-     */
-    public static function estadoAsistenciaVendedoras(?array $negocioIds): array
-    {
-        $cond = ''; $params = [];
-        if ($negocioIds !== null) {
-            if (!$negocioIds) return [];
-            $ph = implode(',', array_fill(0, count($negocioIds), '?'));
-            $cond = "AND EXISTS (SELECT 1 FROM usuario_negocio un WHERE un.usuario_id = u.id AND un.negocio_id IN ($ph))";
-            $params = $negocioIds;
-        }
-        return Database::todos(
-            "SELECT u.id usuario_id, u.nombre, u.color, jt.abierta_en, n.nombre AS negocio_nombre
-               FROM usuarios u
-               LEFT JOIN trabajadores t ON t.usuario_id = u.id
-               LEFT JOIN jornadas_trabajador jt ON jt.trabajador_id = t.id AND jt.estado = 'abierta'
-               LEFT JOIN negocios n ON n.id = jt.negocio_id
-              WHERE u.rol = 'vendedor' AND u.activo = 1 $cond
-              ORDER BY (jt.abierta_en IS NULL) ASC, u.nombre",
-            $params
-        );
-    }
-
     /** A partir de cuántas horas una jornada abierta se avisa como "probablemente olvidada" (mismo criterio que CAJA_HORAS_AVISO en lib/pos.php). */
     private const JORNADA_HORAS_AVISO = 16;
 

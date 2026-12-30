@@ -42,6 +42,7 @@ use App\Controllers\IngresosController;
 use App\Controllers\InventarioController;
 use App\Controllers\MiAsistenciaController;
 use App\Controllers\MigracionDepartamentosController;
+use App\Controllers\MpPointWebhookController;
 use App\Controllers\NegociosController;
 use App\Controllers\OfertasController;
 use App\Controllers\PerfilController;
@@ -53,6 +54,7 @@ use App\Controllers\PromocionesController;
 use App\Controllers\ProductosController;
 use App\Controllers\ProveedoresController;
 use App\Controllers\ReposicionApiController;
+use App\Controllers\ReportesController;
 use App\Controllers\ReposicionController;
 use App\Controllers\TrabajadoresController;
 use App\Controllers\UsuariosController;
@@ -76,6 +78,7 @@ $ambos('/login.php', [AuthController::class, 'login']);
 $ambos('/logout.php', [AuthController::class, 'logout']);
 $ambos('/perfil_avatar.php', [PerfilController::class, 'avatar']);
 $ambos('/home.php', [HomeController::class, 'index']);
+$router->get('/home_datos.php', [HomeController::class, 'datos']);
 $ambos('/ver_pdf.php', [VerPdfController::class, 'index']);
 
 // --- Usuarios ---
@@ -101,6 +104,12 @@ $ambos('/configuracion_respaldo_descargar.php', [ConfiguracionController::class,
 $ambos('/configuracion_respaldo_eliminar.php', [ConfiguracionController::class, 'respaldoEliminar']);
 $ambos('/configuracion_auditoria.php', [ConfiguracionController::class, 'auditoria']);
 $ambos('/configuracion_dispositivos.php', [ConfiguracionController::class, 'dispositivos']);
+
+// --- Reportes y sugerencias ---
+$ambos('/reportes.php', [ReportesController::class, 'index']);
+$ambos('/reporte.php', [ReportesController::class, 'ficha']);
+$ambos('/reportes_api.php', [ReportesController::class, 'api']);
+$router->get('/reporte_imagen.php', [ReportesController::class, 'imagen']);
 
 // --- Avisos (Recordatorios y avisos del POS) ---
 $ambos('/avisos.php', [AvisosController::class, 'index']);
@@ -147,6 +156,9 @@ $ambos('/catalogo_buscar.php', [CatalogoController::class, 'buscarJson']);
 // --- POS ---
 $ambos('/pos.php', [PosController::class, 'index']);
 $ambos('/pos_api.php', [PosApiController::class, 'index']);
+// Webhook de Mercado Pago Point (cobro con tarjeta): sin sesión -- lo llama
+// el servidor de Mercado Pago, autenticado por firma, no por login.
+$ambos('/webhook_mp_point.php', [MpPointWebhookController::class, 'index']);
 $ambos('/asistencia_api.php', [AsistenciaApiController::class, 'index']);
 $ambos('/mi_asistencia.php', [MiAsistenciaController::class, 'index']);
 // caja.php: el único puente que no llamaba a un solo método — un match()

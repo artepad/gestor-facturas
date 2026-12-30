@@ -37,8 +37,8 @@ require_once dirname(__DIR__, 3) . '/lib/ui.php';
                     por ahora no hay recuperación por correo.
                 </p>
 
-                <?php if ($error): ?><div class="error"><?= e($error) ?></div><?php endif; ?>
-                <?php if ($aviso): ?><div class="panel exito"><p><?= e($aviso) ?></p></div><?php endif; ?>
+                <?php if ($error): ?><div class="aviso-flash flash-error"><?= e($error) ?></div><?php endif; ?>
+                <?php if ($aviso): ?><div class="aviso-flash flash-ok"><?= e($aviso) ?></div><?php endif; ?>
 
                 <form method="post" autocomplete="off">
                     <?= campo_csrf() ?>

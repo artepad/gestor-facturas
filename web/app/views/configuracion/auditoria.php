@@ -7,12 +7,14 @@
  *    historial propio de Productos (historial_productos.php).
  *    Variables: $usuario, $filtros, $pagina, $porPag, $total, $paginas,
  *    $filas, $modulos, $autores, $negocios, $tab, $pendientesCount.
- *  - "pendientes": gestión de ventas_revision (ventas offline con
- *    atribución dudosa -- ver web/CLAUDE.md "Atribución de ventas
- *    offline"). Solo consulta/descarta, nunca regulariza.
+ *  - "pendientes": gestión de ventas_revision -- ver web/CLAUDE.md
+ *    "Protección de las ventas pendientes". Dos tipos de fila: "bloqueada"
+ *    (cobrada pero sin registrar: reintentar, regularizar o descartar) y "diferencia"
+ *    (registrada, con un precio/promoción/producto que cambió: revisar).
  *    Variables: $usuario, $tab, $pendientesCount, $filtrosVr, $paginaVr,
  *    $porPagVr, $totalVr, $paginasVr, $filasVr, $negociosVr, $detalleVr,
- *    $descartarVr, $errorDescarte.
+ *    $descartarVr, $errorDescarte, $reintentarVr, $regularizarVr,
+ *    $regularizarInfo (VentaFueraCierre::preparar(), o null).
  */
 
 require_once dirname(__DIR__, 3) . '/lib/ui.php';
@@ -77,13 +79,24 @@ if ($tab === 'actividad') {
 }
 
 /** Motivos sugeridos para descartar una venta pendiente (ver "Descartar"). */
-$vrMotivos = ['Venta duplicada', 'Venta de prueba', 'Instalación anterior', 'Error de registro', 'Otro'];
+$vrMotivos = ['Ya se registró a mano', 'Venta duplicada', 'Venta de prueba', 'Instalación anterior', 'Error de registro', 'Otro'];
 
 /** Lee el payload JSON de una fila de ventas_revision (nunca recalcula precios). */
 function payload_vr(array $f): array
 {
     $d = json_decode((string)($f['payload'] ?? ''), true);
     return is_array($d) ? $d : [];
+}
+
+/** Etiqueta y color del estado de una fila. */
+function estado_vr(array $f): array
+{
+    return match ($f['estado']) {
+        'registrada' => [!empty($f['regularizada_en']) ? 'Fuera de cierre' : 'Registrada', 'b-activa'],
+        'revisada'   => ['Revisada', 'b-activa'],
+        'descartada' => ['Descartada', 'b-gris'],
+        default      => $f['tipo'] === 'diferencia' ? ['Registrada con diferencias', 'b-naranjo'] : ['Sin registrar', 'b-eliminada'],
+    };
 }
 
 function monto_total_vr(array $p): float
@@ -114,7 +127,7 @@ function monto_total_vr(array $p): float
         <div class="aud-tabs">
             <a href="configuracion_auditoria.php" class="aud-tab<?= $tab === 'actividad' ? ' activa' : '' ?>">Registro de actividad</a>
             <a href="configuracion_auditoria.php?tab=pendientes" class="aud-tab<?= $tab === 'pendientes' ? ' activa' : '' ?>">
-                Ventas pendientes de revisión
+                Ventas por revisar
                 <?php if ($pendientesCount > 0): ?><span class="badge-contador"><?= $pendientesCount ?></span><?php endif; ?>
             </a>
         </div>
@@ -279,7 +292,7 @@ function monto_total_vr(array $p): float
         <?php endif; // tab === 'actividad' ?>
 
         <?php if ($tab === 'pendientes'): ?>
-        <p class="saludo-sub">Ventas offline que no se pudieron atribuir solas al vendedor/caja original; se descartan aquí o quedan pendientes hasta la regularización (etapa futura).</p>
+        <p class="saludo-sub">Ventas ya cobradas que necesitan una mirada tuya. «Sin registrar»: quedaron guardadas completas, pero todavía no suman en caja ni en Ingresos. «Registrada con diferencias»: están bien registradas, pero un precio, promoción o producto cambió desde que se cobraron.</p>
 
         <div class="panel panel-filtros<?= ($filtrosVr['negocio'] || $filtrosVr['estado'] || $filtrosVr['desde'] || $filtrosVr['hasta']) ? '' : ' colapsado' ?>" id="panelFiltrosVr">
             <button type="button" class="panel-filtros-cab" id="btnToggleFiltrosVr"
@@ -302,8 +315,9 @@ function monto_total_vr(array $p): float
                     <label>Estado</label>
                     <select name="estado_vr">
                         <option value="">Todos</option>
-                        <option value="pendiente" <?= $filtrosVr['estado'] === 'pendiente' ? 'selected' : '' ?>>Pendiente de revisión</option>
-                        <option value="descartada" <?= $filtrosVr['estado'] === 'descartada' ? 'selected' : '' ?>>Descartada</option>
+                        <?php foreach (['pendiente' => 'Por revisar', 'registrada' => 'Registrada', 'fuera_cierre' => 'Registrada fuera de cierre', 'revisada' => 'Revisada', 'descartada' => 'Descartada'] as $v => $t): ?>
+                            <option value="<?= $v ?>" <?= $filtrosVr['estado'] === $v ? 'selected' : '' ?>><?= $t ?></option>
+                        <?php endforeach; ?>
                     </select>
                 </div>
                 <div class="campo">
@@ -334,13 +348,22 @@ function monto_total_vr(array $p): float
             </h2>
 
             <?php if (($_GET['msg'] ?? '') === 'error'): ?>
-                <p class="aviso-flash flash-error">Esa venta ya no estaba pendiente (puede que ya se haya descartado).</p>
+                <p class="aviso-flash flash-error">Esa venta ya no estaba pendiente (puede que ya se haya resuelto).</p>
+            <?php elseif (($_GET['msg'] ?? '') === 'registrada'): ?>
+                <p class="aviso-flash flash-ok">La venta quedó registrada como N° <?= (int)($_GET['folio'] ?? 0) ?>, con su fecha, vendedora, caja y precios originales.</p>
+            <?php elseif (($_GET['msg'] ?? '') === 'regularizada'): ?>
+                <p class="aviso-flash flash-ok">La venta quedó registrada fuera de cierre como N° <?= (int)($_GET['folio'] ?? 0) ?>. El cierre original no cambió.
+                    <?php if ((int)($_GET['corte'] ?? 0)): ?><a href="corte.php?id=<?= (int)$_GET['corte'] ?>">Ver ese corte</a><?php endif; ?></p>
+            <?php elseif (($_GET['msg'] ?? '') === 'no_registrada'): ?>
+                <p class="aviso-flash flash-error">No se pudo registrar: <?= h((string)($_GET['detalle'] ?? '')) ?> La venta sigue guardada.</p>
+            <?php elseif (($_GET['msg'] ?? '') === 'revisada'): ?>
+                <p class="aviso-flash flash-ok">Listo, esa diferencia quedó revisada.</p>
             <?php elseif (($_GET['msg'] ?? '') === 'descartada'): ?>
-                <p class="aviso-flash flash-ok">Venta descartada correctamente.</p>
+                <p class="aviso-flash flash-ok">Venta descartada. Queda en el historial con su motivo y tu nombre (filtro «Descartada»).</p>
             <?php endif; ?>
 
             <?php if (!$filasVr): ?>
-                <p class="vacio">No hay ventas pendientes de revisión que coincidan con el filtro.</p>
+                <p class="vacio">No hay ventas por revisar que coincidan con el filtro.</p>
             <?php else: ?>
                 <div class="tabla-wrap">
                     <table>
@@ -374,18 +397,28 @@ function monto_total_vr(array $p): float
                                 <td><?= h(clp($monto)) ?></td>
                                 <td><span title="<?= h($f['motivo']) ?>"><?= h(mb_strimwidth($f['motivo'], 0, 40, '…')) ?></span></td>
                                 <td>
-                                    <?php if ($f['estado'] === 'pendiente'): ?>
-                                        <span class="badge-carga b-naranjo">Pendiente de revisión</span>
-                                    <?php else: ?>
-                                        <span class="badge-carga b-gris">Descartada</span>
-                                    <?php endif; ?>
+                                    <?php [$txtEstado, $claseEstado] = estado_vr($f); ?>
+                                    <span class="badge-carga <?= $claseEstado ?>"><?= h($txtEstado) ?></span>
                                 </td>
                                 <td class="col-detalle">
                                     <div class="detalle-fila">
                                         <button type="button" class="btn-ver-corte" data-detalle="detalle-vr-<?= $i ?>">
                                             <?= icono('documento') ?> Ver
                                         </button>
-                                        <?php if ($f['estado'] === 'pendiente'): ?>
+                                        <?php if ($f['estado'] === 'pendiente' && $f['tipo'] === 'diferencia'): ?>
+                                            <form method="post" action="configuracion_auditoria.php?tab=pendientes" style="display:inline">
+                                                <?= campo_csrf() ?>
+                                                <input type="hidden" name="accion" value="revisada">
+                                                <input type="hidden" name="id" value="<?= (int)$f['id'] ?>">
+                                                <button type="submit" class="btn-ver-corte">Está bien</button>
+                                            </form>
+                                        <?php elseif ($f['estado'] === 'pendiente'): ?>
+                                            <?php if ($f['caja_estado'] === 'cerrada'): ?>
+                                            <a href="configuracion_auditoria.php?tab=pendientes&regularizar=<?= (int)$f['id'] ?>#modalRegularizarVr" class="btn-ver-corte"
+                                               title="Su caja ya se cerró: registrar fuera de cierre">Regularizar</a>
+                                            <?php else: ?>
+                                            <a href="configuracion_auditoria.php?tab=pendientes&reintentar=<?= (int)$f['id'] ?>#modalReintentarVr" class="btn-ver-corte">Reintentar</a>
+                                            <?php endif; ?>
                                             <a href="configuracion_auditoria.php?tab=pendientes&descartar=<?= (int)$f['id'] ?>#modalDescartarVr" class="btn-ver-corte">Descartar</a>
                                         <?php endif; ?>
                                     </div>
@@ -397,7 +430,9 @@ function monto_total_vr(array $p): float
                                             <div><dt>Recibida por el servidor</dt><dd><?= h(date('d-m-Y H:i', strtotime($f['creado_en']))) ?></dd></div>
                                             <div><dt>Negocio</dt><dd><?= chip_negocio($f['negocio_id'] ? (int)$f['negocio_id'] : null, $f['negocio_nombre'], false) ?></dd></div>
                                             <div><dt>Vendedor original</dt><dd><?= h($f['usuario_nombre'] ?: '—') ?></dd></div>
-                                            <div><dt>Caja original</dt><dd><?= h($f['caja_nombre'] ?: '—') ?></dd></div>
+                                            <div><dt>Caja original</dt><dd><?= h($f['caja_nombre'] ?: '—') ?><?= $f['caja_estado'] ? ' (' . h($f['caja_estado']) . ')' : '' ?></dd></div>
+                                            <div><dt>Estado</dt><dd><span class="badge-carga <?= $claseEstado ?>"><?= h($txtEstado) ?></span></dd></div>
+                                            <?php if ($f['venta_folio']): ?><div><dt>Venta registrada</dt><dd>N° <?= (int)$f['venta_folio'] ?></dd></div><?php endif; ?>
                                             <div><dt>UUID de la venta</dt><dd style="font-size:12px;"><?= h($p['uuid'] ?? '—') ?></dd></div>
                                             <div><dt>Motivo de la incidencia</dt><dd><?= h($f['motivo']) ?></dd></div>
                                             <div><dt>Total</dt><dd><?= h(clp($monto)) ?></dd></div>
@@ -411,7 +446,12 @@ function monto_total_vr(array $p): float
                                                     <span class="texto-tenue">
                                                         <?= h($it['cantidad'] ?? '?') ?> ×
                                                         <?= h(clp((float)($it['precio_unitario'] ?? 0))) ?>
-                                                        <?php if (!empty($it['descuento'])): ?> (desc. <?= h(clp((float)$it['descuento'])) ?>)<?php endif; ?>
+                                                        <?php
+                                                        // Descuento original de la línea (promoción aplicada en la caja).
+                                                        $normalIt = (float)($it['cantidad'] ?? 0) * (float)($it['precio_unitario'] ?? 0);
+                                                        $descIt = isset($it['total_linea']) ? $normalIt - (float)$it['total_linea'] : (float)($it['descuento'] ?? 0);
+                                                        ?>
+                                                        <?php if ($descIt > 0.5): ?> − <?= h(clp($descIt)) ?> de descuento = <?= h(clp($normalIt - $descIt)) ?><?php endif; ?>
                                                     </span>
                                                 </li>
                                             <?php endforeach; ?>
@@ -427,6 +467,27 @@ function monto_total_vr(array $p): float
                                                 </li>
                                             <?php endforeach; ?>
                                             </ul>
+                                        <?php endif; ?>
+                                        <?php if (isset($p['pago_con']) && is_numeric($p['pago_con'])): ?>
+                                            <p style="margin:8px 0 0; font-size:13px; color:var(--texto-sec);">Pagó con <?= h(clp((float)$p['pago_con'])) ?>.</p>
+                                        <?php endif; ?>
+                                        <?php if ((int)$f['intentos'] > 0): ?>
+                                            <p style="margin:14px 0 0; font-size:13px; color:var(--texto-sec);">
+                                                Se ha reintentado <?= (int)$f['intentos'] ?> <?= (int)$f['intentos'] === 1 ? 'vez' : 'veces' ?>, la última el
+                                                <?= h(date('d-m-Y H:i', strtotime((string)$f['ultimo_intento_en']))) ?>.
+                                                <?php if ($f['ultimo_error']): ?><br>Resultado: <?= h($f['ultimo_error']) ?><?php endif; ?>
+                                            </p>
+                                        <?php endif; ?>
+                                        <?php if (in_array($f['estado'], ['registrada', 'revisada'], true)): ?>
+                                            <p style="margin:14px 0 0; font-size:13px; color:var(--texto-sec);">
+                                                <?= !empty($f['regularizada_en']) ? 'Registrada fuera de cierre' : 'Resuelta' ?> el <?= h(date('d-m-Y H:i', strtotime((string)$f['resuelto_en']))) ?>
+                                                por <?= h($f['resuelto_por_nombre'] ?: '—') ?>.
+                                                <?php if (!empty($f['regularizada_en'])): ?>
+                                                    <br>Efectivo: <?= h(\App\Models\VentaFueraCierre::CONCILIACIONES[$f['conciliacion']] ?? '—') ?>.
+                                                    <?php if ($f['inventario_omitido']): ?><br>No se descontó del inventario (contado después): <?= h($f['inventario_omitido']) ?>.<?php endif; ?>
+                                                    <?php if ($f['fc_corte_id']): ?><br><a href="corte.php?id=<?= (int)$f['fc_corte_id'] ?>">Ver el corte y la conciliación</a><?php endif; ?>
+                                                <?php endif; ?>
+                                            </p>
                                         <?php endif; ?>
                                         <?php if ($f['estado'] === 'descartada'): ?>
                                             <p style="margin:14px 0 0; font-size:13px; color:var(--texto-sec);">
@@ -458,13 +519,128 @@ function monto_total_vr(array $p): float
         <?php endif; // tab === 'pendientes' ?>
     </div>
 
+    <?php if (!empty($reintentarVr) && $reintentarVr['estado'] === 'pendiente'): ?>
+    <?php $pR = payload_vr($reintentarVr); $cajaAbierta = $reintentarVr['caja_estado'] === 'abierta'; ?>
+    <div class="modal-fondo" id="modalReintentarVr">
+        <div class="modal-confirmar" style="text-align:left; width:min(460px, 92vw);">
+            <h2 style="margin-bottom:14px;">Reintentar el registro</h2>
+            <dl class="modal-confirmar-datos">
+                <div><dt>Vendedora</dt><dd><?= h($reintentarVr['usuario_nombre'] ?: '—') ?></dd></div>
+                <div><dt>Caja</dt><dd><?= h($reintentarVr['caja_nombre'] ?: '—') ?><?= $reintentarVr['caja_estado'] ? ' (' . h($reintentarVr['caja_estado']) . ')' : '' ?></dd></div>
+                <div><dt>Total</dt><dd><?= h(clp(monto_total_vr($pR))) ?></dd></div>
+            </dl>
+            <?php if ($cajaAbierta): ?>
+                <p class="texto-tenue" style="margin:14px 0;">
+                    Se registrará con su fecha, caja, vendedora y precios originales, y se sumará a ese turno.
+                    Si ya estaba registrada, no se duplica. No se hace ningún cobro nuevo.
+                </p>
+            <?php else: ?>
+                <p class="aviso-flash flash-aviso" style="margin:14px 0;">
+                    La caja de esta venta ya está cerrada (o no se conoce), así que no se puede sumar a ese turno sin
+                    descuadrar su corte. La venta sigue guardada aquí con todos sus datos.
+                </p>
+            <?php endif; ?>
+            <form method="post" action="configuracion_auditoria.php?tab=pendientes">
+                <?= campo_csrf() ?>
+                <input type="hidden" name="accion" value="reintentar">
+                <input type="hidden" name="id" value="<?= (int)$reintentarVr['id'] ?>">
+                <div class="modal-confirmar-btns">
+                    <a class="btn gris" style="flex:1; justify-content:center; text-align:center;" href="configuracion_auditoria.php?tab=pendientes"><?= $cajaAbierta ? 'Cancelar' : 'Cerrar' ?></a>
+                    <?php if ($cajaAbierta): ?><button type="submit" class="btn" style="flex:1;">Registrar la venta</button><?php endif; ?>
+                </div>
+            </form>
+        </div>
+    </div>
+    <?php endif; ?>
+
+    <?php if ($tab === 'pendientes' && !empty($regularizarInfo)): ?>
+    <?php
+    $ri = $regularizarInfo;
+    $fh = fn($v) => $v ? date('d-m-Y H:i', strtotime((string)$v)) : '—';
+    $arqueo = fn(float $d) => abs($d) < 0.5 ? 'Cuadra' : (($d > 0 ? 'Sobra ' : 'Falta ') . clp(abs($d)));
+    ?>
+    <div class="modal-fondo" id="modalRegularizarVr">
+        <div class="modal-confirmar" style="text-align:left; width:min(500px, 92vw);">
+            <h2 style="margin-bottom:14px;">Registrar fuera de cierre</h2>
+            <dl class="modal-confirmar-datos">
+                <div><dt>Fecha de la venta</dt><dd><?= h($fh($ri['fecha'] ?? (payload_vr($regularizarVr)['creado_en'] ?? null))) ?></dd></div>
+                <div><dt>Vendedora</dt><dd><?= h($regularizarVr['usuario_nombre'] ?: '—') ?></dd></div>
+                <div><dt>Caja</dt><dd><?= h($regularizarVr['caja_nombre'] ?: '—') ?><?= $ri['cerrado_en'] ? ' (cerrada el ' . h($fh($ri['cerrado_en'])) . ')' : '' ?></dd></div>
+                <div><dt>Total</dt><dd><?= h(clp(monto_total_vr(payload_vr($regularizarVr)))) ?></dd></div>
+                <?php if (!$ri['error'] && $ri['efectivo'] > 0): ?><div><dt>En efectivo</dt><dd><?= h(clp($ri['efectivo'])) ?></dd></div><?php endif; ?>
+            </dl>
+            <?php if ($ri['error']): ?>
+                <p class="aviso-flash flash-error" style="margin:14px 0;">No se puede registrar: <?= h($ri['error']) ?> La venta sigue guardada aquí.</p>
+                <div class="modal-confirmar-btns">
+                    <a class="btn gris" style="flex:1; justify-content:center; text-align:center;" href="configuracion_auditoria.php?tab=pendientes">Cerrar</a>
+                </div>
+            <?php else: ?>
+            <p class="texto-tenue" style="margin:14px 0;">
+                Suma en Ingresos con su fecha original y descuenta el inventario. No cambia el cierre de esa caja ni la
+                caja abierta hoy, y no genera cobros ni boletas.
+            </p>
+            <?php if ($ri['parecidas']): ?>
+                <p class="aviso-flash flash-aviso">
+                    ¿Alguien la digitó de nuevo? Hay <?= count($ri['parecidas']) === 1 ? 'una venta' : 'ventas' ?> con los mismos productos y total:
+                    <?= h(implode('; ', array_map(fn($v) => 'N° ' . $v['folio'] . ' del ' . $fh($v['fecha']), $ri['parecidas']))) ?>.
+                    Si es la misma, cancela y descártala.
+                </p>
+            <?php endif; ?>
+            <form method="post" action="configuracion_auditoria.php?tab=pendientes" id="formRegularizar">
+                <?= campo_csrf() ?>
+                <input type="hidden" name="accion" value="regularizar">
+                <input type="hidden" name="id" value="<?= (int)$regularizarVr['id'] ?>">
+                <?php if ($ri['conteos']): ?>
+                    <div class="campo">
+                        <label>Estos productos se contaron o ajustaron después de la venta. Marca los que ya quedaron con su cantidad real, para no descontarlos dos veces:</label>
+                        <?php foreach ($ri['conteos'] as $ct): ?>
+                            <label style="display:flex; gap:8px; align-items:center; font-weight:400; margin-top:6px;">
+                                <input type="checkbox" name="omitir_stock[]" value="<?= (int)$ct['producto_id'] ?>" <?= $ct['es_conteo'] ? 'checked' : '' ?>>
+                                <span><?= h($ct['nombre']) ?> <span class="texto-tenue">(<?= $ct['es_conteo'] ? 'conteo' : 'ajuste' ?> del <?= h($fh($ct['cuando'])) ?>)</span></span>
+                            </label>
+                        <?php endforeach; ?>
+                    </div>
+                <?php endif; ?>
+                <?php if ($ri['efectivo'] > 0): ?>
+                    <?php if ($ri['posterior']): ?>
+                        <p class="aviso-flash flash-info">Se vendió después de cerrar la caja: su efectivo no pudo entrar en ese arqueo.</p>
+                    <?php elseif ($ri['diferencia'] !== null): ?>
+                        <?php $antes = $ri['diferencia'] - $ri['efectivo_previo']; ?>
+                        <p class="aviso-flash flash-info">
+                            Arqueo de ese cierre<?= $ri['efectivo_previo'] > 0 ? ' (con las ventas ya regularizadas)' : '' ?>: <strong><?= h($arqueo($antes)) ?></strong>.
+                            Contando esta venta: <strong><?= h($arqueo($antes - $ri['efectivo'])) ?></strong>.
+                        </p>
+                    <?php endif; ?>
+                    <div class="campo">
+                        <label>¿Qué pasó con el efectivo?</label>
+                        <select name="conciliacion" style="width:100%">
+                            <option value="pendiente">Lo reviso después</option>
+                            <option value="en_caja">Estaba en esa caja al cerrar</option>
+                            <option value="no_en_caja">No estaba en esa caja (explicar en la nota)</option>
+                        </select>
+                    </div>
+                    <div class="campo">
+                        <label>Nota</label>
+                        <input type="text" name="nota" maxlength="255" style="width:100%" autocomplete="off">
+                    </div>
+                <?php endif; ?>
+                <div class="modal-confirmar-btns">
+                    <a class="btn gris" style="flex:1; justify-content:center; text-align:center;" href="configuracion_auditoria.php?tab=pendientes">Cancelar</a>
+                    <button type="submit" class="btn" style="flex:1;">Registrar venta</button>
+                </div>
+            </form>
+            <?php endif; ?>
+        </div>
+    </div>
+    <?php endif; ?>
+
     <?php if (!empty($descartarVr)): ?>
     <div class="modal-fondo" id="modalDescartarVr">
         <div class="modal-confirmar" style="text-align:left; width:min(460px, 92vw);">
-            <h2 style="margin-bottom:14px;">Descartar venta pendiente</h2>
+            <h2 style="margin-bottom:14px;">Descartar venta sin registrar</h2>
             <p class="texto-tenue" style="margin-bottom:14px;">
-                Esto NO modifica ninguna venta, caja, inventario ni fiado -- solo marca esta incidencia como resuelta.
-                No se puede deshacer desde aquí.
+                Esta venta NO se sumará a ninguna caja, inventario ni fiado: solo se marca como resuelta.
+                No se borra: queda en el historial con todos sus datos, el motivo y tu nombre. No se puede deshacer desde aquí.
             </p>
             <form method="post" action="configuracion_auditoria.php?tab=pendientes">
                 <?= campo_csrf() ?>
@@ -526,6 +702,14 @@ function monto_total_vr(array $p): float
           var actualizarOtro = function () { campoOtro.hidden = selMotivo.value !== 'Otro'; };
           selMotivo.addEventListener('change', actualizarOtro);
           actualizarOtro();
+        }
+
+        // La nota es obligatoria solo si el efectivo no estaba; y un solo envío.
+        var fReg = document.getElementById('formRegularizar');
+        if (fReg) {
+          var selC = fReg.querySelector('[name=conciliacion]'), nota = fReg.querySelector('[name=nota]');
+          if (selC) selC.addEventListener('change', function () { nota.required = selC.value === 'no_en_caja'; });
+          fReg.addEventListener('submit', function () { fReg.querySelector('[type=submit]').disabled = true; });
         }
 
         var modal = document.getElementById('modalDetalleAud');

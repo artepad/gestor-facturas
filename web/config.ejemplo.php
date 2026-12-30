@@ -31,7 +31,7 @@ return [
     // por su cuenta vía curl. Ver web/lib/factura_ia.php.
     'anthropic' => [
         'api_key' => 'PON_AQUI_TU_ANTHROPIC_API_KEY',
-        'modelo'  => 'claude-haiku-4-5-20251001',
+        // El modelo no va aquí: se define en web/lib/ia_modelos.php.
     ],
 
     // --- Clave de cifrado para secretos guardados en la BD (Configuración

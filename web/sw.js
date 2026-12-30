@@ -15,10 +15,15 @@
  */
 
 // Subir esta versión invalida la caché anterior y fuerza la actualización.
-const VERSION = 'pos-v3';
+const VERSION = 'pos-v5';
+// Si el servidor no contesta en este plazo y hay una copia guardada, la caja
+// abre con la copia en vez de quedar en blanco.
+const ESPERA_PANTALLA = 8000;
 const ESTATICOS = [
     'assets/estilo.css',
     'assets/pos-temas.css',
+    'assets/reportes.css',
+    'assets/pos-cobrar.css',
     'assets/pos-icono.svg',
     'assets/zxing.min.js',
     'manifest.webmanifest',
@@ -40,14 +45,25 @@ self.addEventListener('install', (e) => {
 self.addEventListener('activate', (e) => {
     e.waitUntil(
         caches.keys()
-            .then((ks) => Promise.all(ks.filter((k) => k !== VERSION).map((k) => caches.delete(k))))
+            // Antes de borrar una caché vieja se rescata su copia de la pantalla de
+            // venta: si no, tras actualizar no habría con qué abrir sin internet.
+            .then((ks) => Promise.all(ks.filter((k) => k !== VERSION && k.startsWith('pos-'))
+                .map((k) => rescatarPantalla(k).then(() => caches.delete(k)))))
             .then(() => self.clients.claim())
     );
 });
 
+function rescatarPantalla(cacheVieja) {
+    return Promise.all([caches.open(cacheVieja), caches.open(VERSION)]).then(([vieja, nueva]) =>
+        vieja.keys().then((ks) => Promise.all(ks.filter((r) => esPantallaVenta(new URL(r.url))).map((r) =>
+            nueva.match(r).then((ya) => ya || vieja.match(r).then((res) => nueva.put(r, res)))
+        )))
+    ).catch(() => {});
+}
+
 /** ¿Es un archivo estático de los que guardamos? */
 function esEstatico(url) {
-    return /\/assets\/(estilo\.css|pos-temas\.css|pos-icono\.svg|zxing\.min\.js)$/.test(url.pathname)
+    return /\/assets\/(estilo\.css|pos-temas\.css|reportes\.css|pos-cobrar\.css|pos-icono\.svg|zxing\.min\.js)$/.test(url.pathname)
         || /\/manifest\.webmanifest$/.test(url.pathname);
 }
 
@@ -74,7 +90,8 @@ self.addEventListener('fetch', (e) => {
                 const copia = res.clone();
                 caches.open(VERSION).then((c) => c.put(req, copia)).catch(() => {});
                 return res;
-            }))
+                // Sin internet y sin esa versión exacta (?v=...): sirve la que haya.
+            }).catch(() => caches.match(req, { ignoreSearch: true }).then((hit2) => hit2 || Response.error())))
         );
         return;
     }
@@ -82,16 +99,21 @@ self.addEventListener('fetch', (e) => {
     if (esPantallaVenta(url)) {
         // Red primero (para traer las ventas y promos al día); si no hay
         // internet, se abre la última copia guardada.
+        const copiaGuardada = () => caches.match(req).then((hit) => hit || caches.match(req, { ignoreSearch: true }));
+        const deLaRed = fetch(req).then((res) => {
+            if (res && res.ok) {
+                const copia = res.clone();
+                caches.open(VERSION).then((c) => c.put(req, copia)).catch(() => {});
+            }
+            return res;
+        });
+        const plazo = new Promise((ok) => setTimeout(ok, ESPERA_PANTALLA))
+            .then(copiaGuardada).then((hit) => hit || deLaRed);
         e.respondWith(
-            fetch(req)
-                .then((res) => {
-                    if (res && res.ok) {
-                        const copia = res.clone();
-                        caches.open(VERSION).then((c) => c.put(req, copia)).catch(() => {});
-                    }
-                    return res;
-                })
-                .catch(() => caches.match(req).then((hit) => hit || caches.match('pos.php')))
+            Promise.race([deLaRed, plazo])
+                // Un servidor caído a medias (502, 503, 504) también cuenta como caído.
+                .then((res) => (res && res.status >= 502 && res.status <= 504 ? copiaGuardada().then((hit) => hit || res) : res))
+                .catch(() => copiaGuardada().then((hit) => hit || Response.error()))
         );
         return;
     }

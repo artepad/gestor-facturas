@@ -29,7 +29,7 @@ if (!$horasExistentes) $horasExistentes = [''];
                 <a class="btn gris" href="avisos.php">Volver</a>
             </div>
 
-            <?php if ($error): ?><div class="error"><?= e($error) ?></div><?php endif; ?>
+            <?php if ($error): ?><div class="aviso-flash flash-error"><?= e($error) ?></div><?php endif; ?>
 
             <div class="panel">
             <form method="post" id="formAviso">

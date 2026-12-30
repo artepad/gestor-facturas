@@ -41,6 +41,14 @@ require_once dirname(__DIR__, 3) . '/lib/ui.php';
                 <h3>Etiquetas de Ofertas</h3>
                 <p>Crea etiquetas de oferta llamativas: descuentos, %, 3x y producto del día.</p>
             </a>
+            <?php if (puede($usuario, 'reportes_crear') && !puede($usuario, 'reportes')): // el admin tiene su bandeja en el menú ?>
+
+            <a class="herramienta-card" href="reportes.php">
+                <span class="h-ic"><?= icono('reportes') ?></span>
+                <h3>Reportes y sugerencias</h3>
+                <p>Avisa si algo no funciona o cuéntanos qué te gustaría mejorar, y revisa la respuesta.</p>
+            </a>
+            <?php endif; ?>
         </div>
     </div>
     <?php pie_dashboard(); ?>

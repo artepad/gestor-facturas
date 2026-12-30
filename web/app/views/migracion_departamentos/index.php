@@ -23,7 +23,7 @@ require_once dirname(__DIR__, 3) . '/lib/ui.php';
             <a class="btn gris" href="compras.php">Volver</a>
         </div>
 
-        <?php if ($error): ?><div class="error"><?= e($error) ?></div><?php endif; ?>
+        <?php if ($error): ?><div class="aviso-flash flash-error"><?= e($error) ?></div><?php endif; ?>
 
         <?php if ($resultado): ?>
             <div class="panel exito">

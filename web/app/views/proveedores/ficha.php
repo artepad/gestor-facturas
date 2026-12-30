@@ -36,8 +36,8 @@ $activo = (bool)$proveedor['activo'];
             </div>
         </div>
 
-        <?php if ($error): ?><div class="error"><?= e($error) ?></div><?php endif; ?>
-        <?php if ($aviso): ?><div class="panel exito"><p><?= e($aviso) ?></p></div><?php endif; ?>
+        <?php if ($error): ?><div class="aviso-flash flash-error"><?= e($error) ?></div><?php endif; ?>
+        <?php if ($aviso): ?><div class="aviso-flash flash-ok"><?= e($aviso) ?></div><?php endif; ?>
 
         <!-- ================= Datos del proveedor (contraída por defecto) ================= -->
         <div class="panel panel-filtros colapsado" id="panelDatosProveedor">

@@ -22,9 +22,9 @@ require_once dirname(__DIR__, 3) . '/lib/ui.php';
         </p>
 
         <?php if ($msg === 'error'): ?>
-            <div class="error"><p><?= e($detalleMsg) ?></p></div>
+            <div class="aviso-flash flash-error"><?= e($detalleMsg) ?></div>
         <?php elseif ($msg === 'ok'): ?>
-            <div class="panel exito"><p>Listo.</p></div>
+            <div class="aviso-flash flash-ok">Listo.</div>
         <?php endif; ?>
 
         <?php if ($tokenNuevo): ?>
