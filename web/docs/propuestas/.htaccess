@@ -1,0 +1,3 @@
+# Propuestas de diseño: documentación interna, nunca se sirve por la web (el
+# .htaccess de la raíz ya bloquea los .md, pero no las maquetas .html).
+Require all denied

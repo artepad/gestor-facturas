@@ -7,26 +7,17 @@ documentaba el antiguo "puente" de sincronización con el cliente Python; se
 retiró el 2026-12-10 (ver «Qué NO hacer aquí») y ese documento ahora es solo
 histórico.
 
-> **Estado de la migración de dominio (actualizado 2026-12-26).** Hay **dos
-> instalaciones del mismo código** en HostGator; sus roles se invirtieron
-> respecto a como arrancó la migración (ver versión anterior de este banner,
-> 2026-12-17, si hace falta el histórico):
-> - **`app.minimark.cl`** — es, desde ahora, **el destino de todas las
->   actualizaciones de código** (nuevas versiones, migraciones de esquema).
->   Hoy tiene **v1.1.0** recién subida (antes, v1.0.2); de los módulos del
->   sistema, **solo Fiados está en uso real** (clientes/fiados/abonos con
->   datos reales de un negocio) — la "marcha blanca" completa del resto de
->   los módulos todavía **no comenzó**. Aun así, como ya tiene datos reales
->   de Fiados, **nunca se trata como instalación limpia**: toda actualización
->   sigue el camino de "Actualizar el servidor" de `web/docs/DESPLIEGUE.md`
->   (zip + `migrar.php`), nunca el de "Instalación desde cero".
-> - **`admin.minimark.cl`** — instalación anterior, **fuera del alcance de
->   las actualizaciones de código** hasta que el dueño decida qué hacer con
->   ella: no se toca, no se actualiza, no se apaga. Todo este documento
->   describe el comportamiento del sistema (es el mismo código en los dos
->   dominios) — no es una guía de "qué tiene admin.minimark.cl hoy".
-> - `web/docs/DESPLIEGUE.md` tiene el detalle operativo completo, con
->   `app.minimark.cl` como ejemplo del flujo de actualización.
+> **Estado (2026-12-30): versión 1.2.0, cerrada para la marcha blanca.**
+> - **`app.minimark.cl`** es el único destino de las actualizaciones. Hoy solo Fiados está en
+>   uso real, con datos de clientes: **nunca** se trata como instalación limpia. Se actualiza con
+>   el ZIP y `migrar.php` (`docs/DESPLIEGUE.md`). Al cerrar esta versión no estaba confirmado si
+>   el servidor tenía la 1.0.2 o la 1.1.0; la actualización se probó desde 1.0.0, 1.0.1 y 1.1.0.
+> - **`admin.minimark.cl`** es la instalación anterior y queda **fuera de todo**: no se toca, no
+>   se actualiza y no se apaga. Donde este documento la nombra, describe el mismo código.
+> - Publicar en GitHub no publica en el servidor: el dueño sube el ZIP a mano.
+> - Todo lo fechado hasta el 2026-12-30 está incluido en la 1.2.0, aunque su sección diga «solo
+>   local»: eso describe el momento en que se escribió.
+> - Lo que falta está en «Pendientes conocidos», al final.
 
 > **Todo `web/` sigue la arquitectura en capas** (Router → Controlador →
 > Modelo → Vista, en `app/`): POS, Fiados, Gastos, Sistema, Usuarios,
@@ -63,7 +54,7 @@ terminado hasta que su documentación también lo está.
    `docs/*.md` que aplique). No se deja para "después".
 2. **Base de datos**: cualquier tabla, columna o relación que se cree,
    modifique o elimine queda documentada de inmediato — tanto en el detalle
-   de su módulo como en el inventario de «Modelo de datos» (la tabla de 55
+   de su módulo como en el inventario de «Modelo de datos» (la tabla de 66
    tablas más abajo: si el conteo cambia, esa tabla se actualiza en el mismo
    cambio, no se deja desincronizada otra vez).
 3. **Funcionalidad nueva**: se documenta su funcionamiento, estructura
@@ -103,6 +94,73 @@ regla — nunca se bumpea "a ojo". El cambio de `VERSION_WEB`/
 `FECHA_VERSION_WEB` se hace en el mismo commit que el resto de la entrega, y
 el commit/tag en GitHub sigue requiriendo autorización previa del dueño
 (regla 6 de arriba).
+
+## Mensajes del sistema (regla permanente, 2026-12-27)
+
+Todo mensaje de una sola línea que resulta de una acción (éxito, error,
+advertencia o información) usa **una única clase, `.aviso-flash`**
+(`assets/estilo.css`), con un modificador de color — **nunca** un color o
+una caja inventada a mano para una pantalla nueva:
+
+| Tipo | Clase | Fondo | Texto |
+|---|---|---|---|
+| 🟢 Éxito | `.aviso-flash.flash-ok` | verde claro `#e8f8ef` | verde oscuro `#1e7e44` |
+| 🔴 Error | `.aviso-flash.flash-error` | rojo claro `#fdecea` | rojo oscuro (`var(--rojo)`) |
+| 🟠 Advertencia | `.aviso-flash.flash-aviso` | amarillo suave `#fff4e5` | ámbar oscuro `#b9690e` |
+| 🔵 Información | `.aviso-flash.flash-info` | celeste claro `#eaf3fb` | azul oscuro `#0d47a1` |
+
+Los 4 comparten exactamente la misma tipografía (13.5px), el mismo borde
+redondeado (8px), el mismo espaciado interior (11px 14px) y la misma altura
+adaptable al contenido — nunca una proporción distinta según el tipo. Para
+un mensaje nuevo: `<div class="aviso-flash flash-ok">Texto.</div>` (sin
+envolver en `<p>`; un enlace adentro hereda el color y queda en negrita
+automático, ver `.aviso-flash a`).
+
+**Panel de confirmación** (con `<h2 class="panel-titulo">` y contenido
+propio — ej. mostrar un token de un solo uso, o un resumen con lista —
+nunca para un mensaje de una línea): `.panel.exito` (verde) o
+`.panel.aviso-compartido` (azul/información) — estos SÍ llevan un `<h2>` y
+más contenido, por eso no son `.aviso-flash`. No existe hoy un equivalente
+rojo/amarillo de panel de confirmación porque ninguna pantalla lo necesitó
+todavía — si hiciera falta, seguir el mismo patrón (`.panel` + un
+modificador de color + `.panel-titulo` coloreado).
+
+**Excepciones que NO usan nada de esto, a propósito**, por tener su propio
+lenguaje visual ya establecido (algunas con sus propios temas visuales,
+mezclarlas rompería su compatibilidad): el `toast()` de `pos.php` y sus
+estados `.pem-*`/`.mp-verif-*`/`.pae-*` (todos con overrides en
+`pos-temas.css`); `.repo-guardado` de Reposición (un indicador de texto
+discreto junto a un botón, sin fondo ni borde — no es una caja de aviso);
+`.aviso-caja-larga` y `.aviso-cajas-abiertas` de Caja (ambas con overrides
+de tema en `pos-temas.css`); y el asistente de instalación
+(`instalar.php`/`assets/instalador.css`, con sus propias `.inst-aviso-ok`/
+`.inst-aviso-error` — herramienta aparte de un solo uso, nunca se carga
+dentro del panel). Ante una pantalla nueva: si no es ninguna de estas
+excepciones, usa `.aviso-flash`.
+
+**Historial de esta unificación**: nació en Productos (`.aviso-flash`, solo
+éxito/error/advertencia) y se extendió el 2026-12-27 a todo el sistema,
+agregando el color de información y retirando cuatro estilos duplicados que
+convivían sin necesidad: `.panel.exito` usado como banner simple,
+`.mensaje-exito`, `.aviso-ok` (Gastos) y el viejo `.error` (29+ pantallas,
+con proporciones ligeramente distintas a `.aviso-flash` para el mismo
+color) — y acotando `.aviso-compartido` a su único uso real restante (el
+panel de confirmación de Inventario). `pos-temas.css` se actualizó en el
+mismo cambio (el override de tema oscuro de `.error` pasó a apuntar a
+`.aviso-flash.flash-error`, porque `caja.php` y el widget compartido de
+marcar asistencia usan esa clase dentro de la Caja con tema). Ver
+`docs/CAMBIOS.md` para el detalle de archivos tocados.
+
+**Cuidado al escribir comentarios CSS largos sobre estas clases**: un
+comentario `/* ... */` que mencione nombres de clase con `*` y `/` pegados
+(ej. `.pem-*/.mp-verif-*` para separar varios nombres) puede contener sin
+querer la secuencia literal `*/`, que **cierra el comentario antes de
+tiempo** — el resto del comentario queda como CSS inválido y arrastra a la
+regla real que viene después (pasó una vez acá mismo: dejó sin estilos a
+`.aviso-flash` entero durante un rato, con bordes rectos y sin margen,
+hasta que se encontró y corrigió). Para separar nombres de clase en un
+comentario, usar una coma o la palabra "y", nunca pegar `*` justo antes de
+`/`.
 
 ## Contexto
 
@@ -153,7 +211,7 @@ web/
 ├── .htaccess            HTTPS forzado + seguridad + reescribe todo lo que no sea un
 │                        archivo real hacia index.php
 │
-├── lib/                 (14 archivos — lógica de negocio compartida, la mayoría envuelta
+├── lib/                 (19 archivos PHP — lógica de negocio compartida, la mayoría envuelta
 │   │                    por un Modelo de app/, ver más abajo)
 │   ├── db.php           obtener_pdo() (singleton PDO), cargar_config(), responder_json()
 │   ├── auth.php         login/sesión + control de acceso por negocio + bloqueo de intentos
@@ -168,16 +226,21 @@ web/
 │   │                    envoltorios sobre estas funciones, no una reescritura (ver abajo)
 │   ├── auditoria.php    registrar_auditoria() + cambios_json() (antes/después)
 │   ├── factura_ia.php   lectura de cabecera de una factura con IA (Claude), llamada
-│   │                    directo por curl/streams desde "Agregar factura" — puerto de
-│   │                    src/classifier.py+validacion.py del lado Python (ver «Facturas:
-│   │                    subida directa con IA» más abajo)
+│   │                    directo por streams desde "Agregar factura" (ver «Facturas: lectura
+│   │                    con IA en tres estados» más abajo)
+│   ├── ia_modelos.php   ÚNICO lugar del modelo de IA: predeterminado, opciones y precios
+│   ├── factura_validacion.php  comprobaciones sin IA de lo leído (RUT, montos, fechas) y
+│   │                    clasificación en verde, amarillo o rojo. Funciones puras
+│   ├── mercadopago.php, mercadopago_point.php, instalador.php  (ver sus secciones)
+│   ├── imagen_pdf.php   fotos de una factura → un PDF, en PHP puro (ver «Facturas: subir
+│   │                    imágenes»)
 │   ├── cifrado.php      cifrar_secreto()/descifrar_secreto() (AES-256-GCM) — guarda la
 │   │                    clave de la API de IA cifrada en BD (ver módulo Configuración)
 │   ├── respaldo_bd.php  generar_respaldo_bd() — respaldo manual de la BD en PHP puro
 │   │                    (sin mysqldump/exec), ver módulo Configuración
 │   ├── version.php      VERSION_WEB — fuente única de la versión mostrada en el footer
 │   ├── asistencia_excel.php  informes de Asistencia en PDF/Excel (módulo Asistencia)
-│   └── esquema.sql      definición de todas las 55 tablas MySQL — ver «Modelo de datos»
+│   └── esquema.sql      definición de todas las 66 tablas MySQL — ver «Modelo de datos»
 │                        más abajo para el inventario completo
 │
 ├── app/
@@ -185,34 +248,35 @@ web/
 │   ├── routes.php         TABLA DE RUTAS completa: qué dirección va a qué Controlador
 │   │                      (ver «El Router» más abajo)
 │   ├── Core/              Config, Database, Request, Router, Session, View, helpers.php
-│   ├── Controllers/       (37 archivos) un Controlador por pantalla migrada, o por grupo de
+│   ├── Controllers/       (40 archivos) un Controlador por pantalla migrada, o por grupo de
 │   │                      pantallas relacionadas: Auth, Home, Base (clase padre) + POS
 │   │                      (Pos, PosApi, Caja) + Fiados + Gastos + Facturas + FacturaIa (JSON) +
 │   │                      Negocios + Usuarios + Ingresos + Herramientas (Herramientas,
 │   │                      Productos, Etiquetas, Ofertas, Catalogo, MigracionDepartamentos) +
 │   │                      Inventario + Compras + Proveedores + PortalProveedor +
 │   │                      Promociones + Reposicion + ReposicionApi + Avisos +
-│   │                      Configuracion + VerPdf + Asistencia (AsistenciaApi,
+│   │                      Configuracion + Reportes + VerPdf + Asistencia (AsistenciaApi,
 │   │                      AsistenciaCierre, AsistenciaCorreccion, AsistenciaPlanilla,
 │   │                      AsistenciaReportes, MiAsistencia, Trabajadores)
-│   ├── Models/            (25 archivos) envoltorios sobre lib/pos.php (CajaSesion, Venta,
+│   ├── Models/            (35 archivos) envoltorios sobre lib/pos.php (CajaSesion, Venta,
 │   │                      Promocion, Inventario, Compra) + PrecioFV, Cliente, Home, Usuario,
-│   │                      Factura, Negocio, Respaldo y Producto (SQL propio, salvo Producto
+│   │                      Factura, FacturaTemporal (archivos de `_tmp/`, sin tabla),
+│   │                      Negocio, Respaldo y Producto (SQL propio, salvo Producto
 │   │                      que además envuelve lib/productos.php) + Gasto (envuelve
 │   │                      lib/gastos.php para lo que ya existía ahí, SQL propio para el
 │   │                      resto) + Corte, Auditoria, Aviso, Configuracion,
-│   │                      DispositivoAutorizado, Reposicion, Trabajador y los 4 de
+│   │                      DispositivoAutorizado, Reposicion, Reporte, Trabajador y los 4 de
 │   │                      Asistencia (AsistenciaCalculo, AsistenciaCierre,
 │   │                      AsistenciaCorreccion, AsistenciaReporte) — SQL propio, sin
 │   │                      equivalente en lib/
-│   ├── views/             (32 carpetas, una por pantalla o grupo) caja/, pos/, inventario/,
+│   ├── views/             (33 carpetas, una por pantalla o grupo) caja/, pos/, inventario/,
 │   │                      compras/, promociones/, precios_fv/, fiados/, gastos/, auth/,
 │   │                      home/, usuarios/, facturas/, negocios/, ingresos/, herramientas/,
 │   │                      productos/, etiquetas/, ofertas/, catalogo/, proveedores/,
 │   │                      portal_proveedor/, avisos/, configuracion/, reposicion/,
 │   │                      migracion_departamentos/, trabajadores/, mi_asistencia/,
 │   │                      asistencia_planilla/, asistencia_reportes/, asistencia_cierre/,
-│   │                      asistencia_correcciones/ y partials/ (ver abajo).
+│   │                      asistencia_correcciones/, reportes/ y partials/ (ver abajo).
 │   │                      ver_pdf.php no tiene vista (responde el PDF directo)
 │   └── views/partials/    2 fragmentos sin Controlador propio, incluidos con require directo
 │                          desde más de una vista: `contador_caja.php` (calculadora de
@@ -236,10 +300,12 @@ web/
 │   │                      {slug del negocio}/{año}/{mes}/{uuid}.pdf — el año/mes son los
 │   │                      de la FECHA DE LA FACTURA, no de cuándo se sincronizó/subió
 │   │                      (FacturaIaController arma la ruta así; gitignored salvo .gitkeep)
-│   │   └── _tmp/           PDFs recién subidos a "Agregar factura", mientras la vendedora
-│   │                      revisa el pop-up antes de confirmar — FacturaIaController los
+│   │   └── _tmp/           PDFs recién subidos (o armados con fotos) en "Agregar factura",
+│   │                      mientras se revisan los datos — FacturaIaController los
 │   │                      mueve a su carpeta final al guardar, o los borra solo si pasan
 │   │                      24h sin confirmarse (no se versiona, se crea solo)
+│   ├── reportes/          imágenes de «Reportes y sugerencias», en {id}/{al azar}.jpg (se crea
+│   │                      sola, gitignored; NO entra en los respaldos automáticos)
 │   └── respaldos/         zips de respaldo de documentos/facturas/ (scripts/respaldo_pdfs.php,
 │                          gitignored salvo .gitkeep)
 ├── logs/                log de errores de PHP (app/bootstrap.php y lib/db.php escriben acá:
@@ -265,12 +331,36 @@ web/
 │   ├── SEGURIDAD.md                NUEVO (2026-12-17): índice de mecanismos de seguridad
 │   │                               (auth, RBAC, cifrado, CSRF, auditoría) — qué existe y
 │   │                               dónde, sin repetir el detalle técnico de este archivo
-│   └── CAMBIOS.md                  NUEVO (2026-12-17): bitácora de hitos importantes, con
-│                                   fecha, para no depender solo de leer todo CLAUDE.md para
-│                                   saber "cuándo pasó qué" — git log/tags son la fuente exacta
+│   ├── CAMBIOS.md                  NUEVO (2026-12-17): bitácora de hitos importantes, con
+│   │                               fecha, para no depender solo de leer todo CLAUDE.md para
+│   │                               saber "cuándo pasó qué" — git log/tags son la fuente exacta
+│   └── propuestas/                 diseños y propuestas, con su maqueta HTML
+│                                   (bloqueada por su .htaccess). inicio-administrador/ e
+│                                   inicio-administrador-v2/ = propuestas anteriores del Inicio,
+│                                   descartadas (se conservan como historia).
+│                                   inicio-administrador-v3/ = diseño elegido por el dueño
+│                                   (referencia-Minimark-A-Locales.html), IMPLEMENTADO en local el
+│                                   2026-12-30: ver «Inicio del administrador». Trae capturas/
+│                                   facturas-con-foto/ = subir imagen o tomar foto en
+│                                   «Agregar factura» (2026-12-30): etapas 1 a 4 hechas en local,
+│                                   falta medir con IA real y publicar (5)
+│                                   reportes-y-sugerencias/ = capturas del módulo ya implementado
+│                                   producto-form/ = maqueta aprobada y capturas de Nuevo/Editar producto
+│                                   ventana-cobrar/ = maqueta aprobada y capturas de la ventana Cobrar,
+│                                   IMPLEMENTADA en local el 2026-12-30: ver «Ventana Cobrar»
 │
 ├── scripts/              utilidades de consola (guardadas con PHP_SAPI !== 'cli')
 │   ├── smoke.php                   prueba de humo: recorre las rutas clave y compara
+│   ├── prueba_inicio_admin.php     cálculos, avisos y permisos del Inicio, en una copia aislada
+│   ├── prueba_reportes.php         reportes y sugerencias, en una copia aislada
+│   ├── prueba_producto_form.php    Nuevo/Editar producto y su calculadora, en una copia aislada
+│   ├── prueba_costos.php           ganancia, IVA, Excel, compras y cantidades, en una base aislada
+│   ├── prueba_actualizacion.php    instala una versión antigua, extrae el ZIP, migra y compara
+│   ├── empaquetar.php              arma el ZIP de producción (lista blanca de archivos)
+│   ├── prueba_cobrar.php           ventana Cobrar y máquina, con Mercado Pago simulado
+│   ├── prueba_factura_foto.php     facturas con imágenes, en una copia aislada con IA simulada
+│   ├── comparar_lectura.php        mide la lectura anterior contra la actual (--ejecutar tiene
+│   │                               costo de IA); comparacion/ guarda la versión anterior congelada
 │   └── respaldo_pdfs.php           respalda documentos/facturas/ a documentos/respaldos/ (cron diario)
 │
 └── migrar.php            único utilitario que queda en el servidor — aplica cambios de
@@ -291,11 +381,11 @@ web/
 |---|---|
 | `/` | redirige a `home.php` o `login.php` según haya sesión |
 | `login.php` / `logout.php` | `AuthController::login` / `logout` |
-| `home.php` | `HomeController::index` |
+| `home.php` / `home_datos.php` | `HomeController::index` / `datos` (JSON, solo el Inicio del administrador) |
 | `ver_pdf.php` | `VerPdfController::index` |
 | `usuarios.php` | `UsuariosController::index` |
 | `panel_facturas.php` / `factura.php` | `FacturasController::panel` / `detalle` |
-| `factura_ia.php` | `FacturaIaController::index` (JSON: `accion=analizar`\|`guardar` — llamado desde el panel "Agregar factura" de `panel_facturas.php`, sin pantalla propia) |
+| `factura_ia.php` | `FacturaIaController::index` (JSON: `accion=analizar`\|`guardar`\|`descartar` — llamado desde la ventana "Agregar factura" de `panel_facturas.php`, sin pantalla propia) |
 | `negocios.php` / `negocio_form.php` / `negocio_panel.php` | `NegociosController::index` / `formulario` / `panel` |
 | `fiados.php` / `cliente_form.php` / `cliente.php` / `estado_cuenta_imprimir.php` | `FiadosController::listado` / `formulario` / `ficha` / `estadoCuenta` |
 | `gastos.php` / `gasto_form.php` / `categorias_gasto.php` | `GastosController::panel` / `formulario` / `categorias` |
@@ -310,6 +400,7 @@ web/
 | `inventario.php` / `compras.php` / `promociones.php` | `InventarioController` / `ComprasController` / `PromocionesController` |
 | `precios_fv.php` / `precios_fv_imprimir.php` | `PreciosFvController::index` / `imprimir` |
 | `reposicion.php` / `reposicion_solicitud.php` / `reposicion_api.php` | `ReposicionController::index` / `detalle` / `ReposicionApiController::index` |
+| `reportes.php` / `reporte.php` / `reportes_api.php` / `reporte_imagen.php` | `ReportesController::index` / `ficha` / `api` (JSON y fragmentos) / `imagen` |
 
 Lista exacta y siempre actualizada: `app/routes.php`.
 
@@ -467,14 +558,15 @@ agregar su línea en `app/routes.php` con `$ambos()`. No hace falta tocar el
 
 Definición canónica en `lib/esquema.sql`.
 
-> **Inventario completo verificado (2026-12-26): son 59 tablas** (57 hasta
-> la ronda anterior + `negocio_mercadopago` + `transferencia_reservas`, ver
-> "Verificación de transferencias (Mercado Pago)" más abajo). Esta lista
-> existe porque la descripción módulo por módulo de más abajo, aunque
-> detallada, **nunca fue un inventario exhaustivo** — varias tablas de
-> apoyo (ej. `intentos_login`, `producto_stock`, `aviso_horarios`) solo se
-> mencionan de pasada o ni se nombran en el texto. Si alguna vez una cuenta
-> de tablas no da 59, es señal de que el esquema cambió sin actualizar esta
+> **Inventario completo verificado (2026-12-30): son 66 tablas** (59 hasta
+> la ronda anterior + `mp_point_terminal` + `caja_terminal_predeterminada` +
+> `mp_point_orden`, ver "Mercado Pago Point" más abajo, + `ventas_fuera_cierre` + las 3 de
+> «Reportes y sugerencias»). Esta lista existe
+> porque la descripción módulo por módulo de más abajo, aunque detallada,
+> **nunca fue un inventario exhaustivo** — varias tablas de apoyo (ej.
+> `intentos_login`, `producto_stock`, `aviso_horarios`) solo se mencionan
+> de pasada o ni se nombran en el texto. Si alguna vez una cuenta de
+> tablas no da 66, es señal de que el esquema cambió sin actualizar esta
 > lista — a revisar primero acá.
 >
 > | Módulo | Tablas |
@@ -487,14 +579,15 @@ Definición canónica en `lib/esquema.sql`.
 > | Productos y catálogo (9) | `productos`, `producto_stock`, `producto_cargas`, `producto_unificaciones`, `producto_unificacion_items`, `producto_importaciones`, `producto_importacion_items`, `categorias_producto`, `producto_proveedor` |
 > | Gastos (2) | `categorias_gasto`, `gastos` |
 > | Frutas y Verduras (1) | `precios_fv` |
-> | POS: caja / ventas / promociones (8) | `caja_sesiones`, `caja_movimientos`, `ventas`, `venta_items`, `venta_pagos`, `ventas_espera`, `ventas_revision`, `promociones` |
+> | POS: caja / ventas / promociones (9) | `caja_sesiones`, `caja_movimientos`, `ventas`, `venta_items`, `venta_pagos`, `ventas_espera`, `ventas_revision`, `ventas_fuera_cierre`, `promociones` |
 > | Inventario (1) | `inventario_movimientos` |
 > | Proveedores y Compras (3) | `proveedores`, `compras`, `compra_items` |
 > | Avisos (3) | `avisos`, `aviso_horarios`, `aviso_negocio` |
 > | Reposición entre sucursales (4) | `reposicion_solicitudes`, `reposicion_items`, `reposicion_eventos`, `reposicion_evento_visto` |
 > | Configuración (1) | `configuracion` (fila única, id=1: IA, respaldos) |
 > | Asistencia (9) | `trabajadores`, `jornadas_contractuales`, `patrones_turno`, `turnos_programados`, `jornadas_trabajador`, `correcciones_asistencia`, `cierres_asistencia`, `cierre_asistencia_detalle`, `dispositivos_autorizados` |
-> | Mercado Pago (2) | `negocio_mercadopago`, `transferencia_reservas` |
+> | Mercado Pago (5) | `negocio_mercadopago`, `transferencia_reservas`, `mp_point_terminal`, `caja_terminal_predeterminada`, `mp_point_orden` |
+> | Reportes y sugerencias (3) | `reportes`, `reporte_imagenes`, `reporte_historial` |
 >
 > El detalle de cada tabla (columnas, relaciones, reglas de negocio) sigue
 > viviendo en la descripción de su módulo, más abajo en este documento — esta
@@ -535,7 +628,9 @@ Definición canónica en `lib/esquema.sql`.
   web lo genera la propia web (`Factura::crearDesdeWeb()`), no viene de
   ningún PC. **Soft-delete** vía `eliminada_en` (no se borra físicamente).
   `origen` (`sync` | `web`) distingue el camino de llegada; `creada_por`
-  (FK→usuarios, NULL en las sincronizadas) guarda qué usuario la subió. Ver
+  (FK→usuarios, NULL en las sincronizadas) guarda qué usuario la subió.
+  `lectura_ia` (JSON, NULL en las anteriores al 2026-12-30) guarda qué leyó la IA,
+  los avisos, lo que se corrigió a mano, los montos y el consumo. Ver
   «Facturas: subida directa con IA» más abajo para el único camino vigente.
 - **`detalle_factura`** — líneas de producto de una factura (relación con
   `ON DELETE CASCADE`). Las facturas subidas por web no llenan esta tabla
@@ -558,48 +653,33 @@ tablas (idempotente); una instalación nueva ya no las crea
 carga de facturas desde el 2026-12-10 (antes convivía con la sincronización
 del programa de escritorio, ya retirada — ver arriba).
 - **Todo pasa dentro de `panel_facturas.php`, sin navegar a otra pantalla**
-  (pedido explícito del dueño: no quiere que agregar una factura signifique
-  cambiar de página). El botón "Agregar factura" de la cabecera
-  (`.btn-agregar-factura`) despliega un panel propio
-  (`#panelAgregarFactura`, con su botón de cerrar) con el selector de negocio
-  y la zona de arrastrar/elegir el PDF; al terminar de leer la IA aparece el
-  mismo pop-up de verificación de siempre (`.modal-confirmar.modal-confirmar-ancho`)
-  encima de la pantalla. Al guardar, `window.location.reload()` refresca el
-  listado (conservando los filtros de la URL) — no hace falta una vista
-  aparte. Todo esto vive en `app/views/facturas/panel.php`;
-  `FacturasController::panel()` solo agrega `$csrfToken` (`Session::tokenCsrf()`,
-  mismo criterio que `PosController` con `pos_api.php`) a las variables de
-  siempre.
-- **`FacturaIaController`** (`factura_ia.php`, POST, JSON — mismo criterio que
-  `PosApiController`/`PreciosFvController`: no extiende `BaseController`, cualquier
-  falla de sesión/permiso/CSRF responde JSON con su código HTTP) tiene dos
-  acciones:
-  - `accion=analizar` — sube el PDF a una carpeta temporal
-    (`documentos/facturas/_tmp/`, con limpieza propia de archivos de más de
-    24h en cada llamada) y le pide a la IA los datos de cabecera. No toca la
-    tabla `facturas` todavía.
-  - `accion=guardar` — recibe los datos ya revisados/corregidos por la
-    vendedora en el pop-up + el token del PDF temporal: vuelve a validar todo
-    en el servidor (nunca confía en lo que ya se mostró), mueve el PDF a su
-    carpeta final (`documentos/facturas/{slug}/{año}/{mes}/{uuid}.pdf`,
-    año/mes de la fecha de la factura) e inserta la fila con
-    `Factura::crearDesdeWeb()`.
+  (pedido explícito del dueño). "Agregar factura" abre una ventana con «Subir
+  archivo» (un PDF, o hasta 5 imágenes; el tipo se reconoce solo y no se pueden
+  mezclar) y, únicamente en celulares y tabletas, «Tomar fotografía». Ver «Facturas: subir imágenes» más abajo.
+- **`FacturaIaController`** (`factura_ia.php`, POST, JSON — no extiende
+  `BaseController`: cualquier falla de sesión/permiso/CSRF responde JSON con su
+  código HTTP) tiene tres acciones:
+  - `accion=analizar` — recibe `pdf` o `imagenes[]`, deja **un PDF** en
+    `documentos/facturas/_tmp/` y le pide a la IA los datos de cabecera. No toca
+    la tabla `facturas` todavía.
+  - `accion=guardar` — recibe los datos revisados + la `solicitud`: vuelve a
+    validar todo en el servidor, mueve el PDF a su carpeta final
+    (`documentos/facturas/{slug}/{año}/{mes}/{uuid}.pdf`, año/mes de la fecha de
+    la factura) e inserta la fila con `Factura::crearDesdeWeb()`. Si el `INSERT`
+    falla, el PDF vuelve a `_tmp` y se puede reintentar.
+  - `accion=descartar` — borra el temporal de una factura cancelada.
 - **`lib/factura_ia.php`** — toda la lógica de IA: arma el PDF como bloque
   `document` nativo de la API de Mensajes de Anthropic (no hace falta
   renderizar páginas a imagen en PHP, a diferencia de `src/extractor.py` en
   el programa de escritorio — Claude lee el PDF completo solo). Usa
   `file_get_contents()` con un contexto HTTP en vez de `ext-curl` (no
   depender de que el hosting tenga curl habilitado; además en este XAMPP
-  local Apache no la carga aunque la CLI sí). El prompt, el esquema de la
-  herramienta forzada (`registrar_factura`) y la lógica de doble lectura
-  enfocada cuando el total sale sospechosamente bajo o la fecha queda en el
-  futuro son un **puerto directo** de `src/classifier.py` +
-  `src/validacion.py` + `src/main.py` (mismo umbral de confianza 0.75 para
-  aceptar la segunda lectura) — mantener los dos lados coherentes si se
-  ajusta el prompt en cualquiera de los dos idiomas.
+  local Apache no la carga aunque la CLI sí). Nació como puerto de
+  `src/classifier.py`, pero **desde el 2026-12-30 los dos lados son distintos a
+  propósito**: `src/` conserva la lectura antigua. Ver «Facturas: lectura con IA en
+  tres estados».
 - **Duplicados**: `Factura::buscarDuplicada()` compara folio + RUT del
-  emisor dentro del negocio (misma regla que `db.buscar_duplicado` del
-  programa de escritorio), pero ahora contra **todas** las facturas del
+  emisor dentro del negocio, sin importar ceros a la izquierda, puntos ni guion, contra **todas** las facturas del
   negocio en la web, no solo lo escaneado en un PC. No bloquea: solo avisa
   en el pop-up: la vendedora decide si guarda igual (`confirmar_duplicada=1`).
 - **Alcance de esta primera versión, a propósito**: solo cabecera
@@ -609,8 +689,131 @@ del programa de escritorio, ya retirada — ver arriba).
   manual aparte (`AnalizadorProductos`). Tampoco hay todavía "aprendizaje" de
   instrucciones por proveedor ni de alias de marca: la vendedora revisa cada
   dato igual, así que no hace falta de entrada.
-- **Config**: clave nueva `anthropic` en `config.php` (`api_key` + `modelo`,
-  mismo modelo que usa el programa de escritorio) — ver `config.ejemplo.php`.
+- **Config**: clave `anthropic` en `config.php` (solo `api_key`) — ver
+  `config.ejemplo.php`. El modelo vive en `lib/ia_modelos.php`.
+
+**Facturas: subir imágenes** (2026-12-30, etapas 1 y 2 de
+`docs/propuestas/facturas-con-foto/`). Una o varias fotos JPG/PNG se
+convierten en un PDF y siguen el mismo camino de siempre: la IA, el guardado,
+`ver_pdf.php`, los respaldos y las facturas antiguas no cambian. **Sin cambios de
+base de datos** y sin permisos nuevos (`facturas`: admin y vendedoras).
+- **Pantalla** (`assets/factura-foto.js` + `factura-foto.css`, prefijo `ff-`,
+  cargados solo en `panel_facturas.php`): elegir → vista previa → leyendo →
+  revisar. Con una sola foto no aparecen miniaturas ni pasos extra. Con varias:
+  miniaturas numeradas, mover, reemplazar, eliminar y «+». Girar, recortar
+  (propuesta automática + esquinas a mano) y aclarar son por página y se aplican
+  en el navegador; se envían JPG de hasta 2000 px por lado.
+- **Servidor** (`lib/imagen_pdf.php`): comprueba con `getimagesize()` antes de
+  abrir, redibuja con GD (así se pierden los datos ocultos, como la ubicación) y
+  arma el PDF en PHP puro, una página por foto. Límites: 5 páginas, 15 MB por
+  envío, 12 megapíxeles y mínimo 300 px por lado. HEIC no se admite (GD no lo
+  abre) y se avisa.
+- **`solicitud`** (32 hex, la crea el navegador por cada juego de páginas): es la
+  pieza que evita duplicados. Nombra el temporal, el candado (`flock`) y el
+  resultado ya leído (`App\Models\FacturaTemporal`), y pasa a ser el `uuid_local`
+  (UNIQUE) de la factura. Repetir un envío devuelve la lectura guardada, **sin
+  volver a pagar la IA**; repetir un guardado devuelve la factura ya creada.
+  Editar una página crea otra solicitud, y por lo tanto otra lectura.
+- **Si algo falla**, las páginas y los datos siguen en la ventana mientras esté
+  abierta: sin conexión, IA caída o sesión cerrada (se inicia en otra pestaña y se
+  reintenta; el token CSRF se renueva solo). Los temporales de más de 24 h se limpian en cada `analizar`.
+- **Lo leído y la moneda** salen de lo que guardó el servidor, no del navegador.
+- **Columna «Documento»** (antes «PDF»), con el mismo botón «Ver». En celular ya
+  se ve, como ícono; para que quepa, Estado muestra solo el punto de color.
+- **Pruebas**: `php scripts/prueba_factura_foto.php` (copia, base e IA simulada
+  propias; no usa la clave real ni toca datos; con `--servir` queda abierta para
+  mirarla en el navegador).
+- **Cámara (etapa 3)**: `<input capture="environment">`, es decir la aplicación de
+  cámara del teléfono, no `getUserMedia`: da mejor enfoque y resolución, y no pide
+  permiso al sitio ni exige HTTPS. A cambio no admite un marco guía encima; lo
+  suplen el recorte automático y los avisos. Repetir reemplaza solo la página a la
+  vista, y la anterior se conserva hasta que llega la nueva.
+- **Calidad** (`assets/factura-calidad.js`, solo cuentas sobre los píxeles, sin IA
+  ni red): avisa si la foto está borrosa, oscura, muy clara, con reflejo, muy
+  chica, lejos o cortada. Nunca bloquea: «Volver a tomar fotografía» o «Usar de
+  todas formas». Con varias páginas, «Usar las N páginas» lleva a la primera con un
+  aviso sin resolver. Los límites se ajustaron con fotos **simuladas**; falta
+  revisarlos con fotos reales.
+- **Original**: cada página guarda la foto completa (hasta 2600 px) y el giro, el
+  recorte y el aclarado se aplican aparte, así que «Deshacer» y «Restaurar
+  original» siempre funcionan. Si el recorte automático dejaría letras afuera, no
+  recorta. Solo la página a la vista está abierta en memoria; las demás son JPG.
+  Más de 64 megapíxeles se rechaza con un aviso.
+- **Borrador**: las páginas quedan en IndexedDB (`minimark-factura`) porque el
+  celular puede cerrar el navegador al abrir la cámara. Es de esa pestaña y de ese
+  usuario; se borra al guardar, al descartar o a las 24 h (al entrar a Facturas).
+- **Probar desde un celular**: `php scripts/prueba_factura_foto.php --celular` abre
+  una copia con IA simulada en `htdocs/camara`, servida por el Apache de XAMPP en la
+  red Wi-Fi, y la borra al presionar Enter.
+- **Más de 5 imágenes**: se rechaza la selección completa; nunca se cargan las
+  primeras 5, porque quedaría una factura incompleta.
+- **Pendiente**: probar en un Android y un iPhone reales, medir con unas 10 facturas
+  reales (con costo, requiere autorización) y la etapa 5 (publicar).
+
+**Facturas: lectura con IA en tres estados** (2026-12-30, etapa 4). La
+prioridad del dueño: **un dato pendiente antes que un dato equivocado que parezca
+seguro**. Hay una sola llamada a la IA por documento y la decisión final la toma el
+servidor.
+- **Lectura** (`factura_ia_leer()`, `lib/factura_ia.php`): la IA transcribe los montos
+  tal como están escritos, sin calcular ni completar. Devuelve cada campo o `null`,
+  una lista `dudas` (campo `dudoso` o `ilegible`, y la alternativa posible),
+  `problemas` de la imagen con página y zona, el tipo de documento y el RUT y folio de
+  cada página. Cualquier instrucción escrita en el papel es texto de la factura. Un
+  valor en un campo declarado ilegible se descarta. **Se quitaron las segundas
+  lecturas**, que cambiaban la fecha o el total sin avisar.
+- **Comprobaciones** (`factura_comprobar()`, `lib/factura_validacion.php`): dígito
+  verificador; que el emisor no sea el propio negocio; fecha futura, muy antigua,
+  posterior al vencimiento o tomada de él; folio que coincide con la orden de compra;
+  separadores mal puestos; neto + IVA + exento + impuestos − descuento = total ($2 de
+  tolerancia, $5 si el total está redondeado a la decena) y total en palabras. Los
+  proveedores ya registrados solo sirven para comparar y sugerir el nombre.
+  **Nunca cambian un valor**: solo agregan un aviso al campo.
+- **Estados** (`factura_clasificar()`): 🟢 `correcta`, sin pasos extra; 🟡 `revisar`,
+  con los campos en duda destacados, su motivo y «Está correcto»; 🔴 `ilegible` o
+  `no_factura`, con el problema, la página y qué hacer. No se usa el porcentaje de
+  confianza que declara la IA. Un total sin nada con qué comprobarlo queda amarillo.
+- **Guardar**: el servidor repite las comprobaciones sobre lo que se envía. Los campos
+  principales en duda (proveedor, RUT, número, fecha, total) deben corregirse o
+  confirmarse; la confirmación vale solo para ese valor exacto. Corregir no vuelve a
+  llamar a la IA. Un documento rojo solo se guarda por «Completar los datos a mano»:
+  queda con confianza 0,5, es decir «Revisar», hasta que el administrador lo edite.
+- **Varias páginas**: las repetidas se detectan antes de gastar; las de otro folio o
+  empresa detienen la lectura e indican cuál.
+- **Confianza guardada**: 0,95 correcta; 0,85 con dudas resueltas; 0,6 sin algún dato
+  principal; 0,5 a mano. Bajo 0,7 cuenta como «por revisar» en el Inicio.
+- **Medir**: `php scripts/comparar_lectura.php` compara la versión anterior
+  (`scripts/comparacion/lectura_anterior.php`, congelada) con la actual sobre
+  `_privado/muestra-facturas/` y una referencia hecha a mano. Sin `--ejecutar` solo
+  calcula el costo. «Anterior» se mide con Haiku 4.5 y «nueva» con el modelo actual;
+  `--modelo=` cambia solo el de la nueva, sin tocar la configuración.
+- **Pendiente**: precisión con facturas reales. Hasta ahora todo se probó con IA simulada.
+- **Al publicar**: ejecutar `migrar.php` junto con el código (columna
+  `facturas.lectura_ia`); sin ella no se puede guardar una factura.
+
+**Facturas: modelo de IA** (2026-12-30). Decisión del dueño: **Claude Haiku 5.5**
+(`claude-haiku-5-5`) es el predeterminado, sin medirlo antes con facturas reales.
+- **Un solo lugar**: `lib/ia_modelos.php` define el predeterminado, los modelos que se
+  ofrecen y sus precios. Lo usan la lectura, Configuración, el instalador y la
+  medición. Para cambiarlo basta una línea.
+- **Cuál manda**: lo elegido en Configuración (`configuracion.ia_modelo`) y, si está en
+  NULL, el predeterminado. Elegir el predeterminado guarda NULL. El `modelo` de un
+  `config.php` antiguo **ya no se lee**: dejaría el modelo viejo sin que nadie lo note.
+- **Configuración → IA** es una lista, no un texto libre: solo modelos que aceptan la
+  herramienta exigida por nombre (Opus y Sonnet desde la 5.5 la rechazan). «Probar
+  conexión» usa el mismo camino que una factura, así que también detecta un modelo
+  incompatible.
+- **Compatibilidad con Haiku 5.5** (documentación oficial, 2026-12-30): acepta
+  `tool_choice` por nombre y en ese caso responde sin pensar antes; rechaza
+  `temperature`, `top_p`, `top_k`, `budget_tokens` y respuestas precargadas, que no se
+  envían; `anthropic-version: 2023-06-01` sigue vigente. Usa un 30% más de tokens para
+  el mismo texto, por eso el tope de respuesta subió de 2500 a 4000. Puede negarse a
+  leer (`refusal`): se pide otra foto. No está probado contra la API real.
+- **Costo calculado por factura**: 1 página US$0,0011; 3 páginas US$0,0014; 5 páginas
+  US$0,0017 (con Haiku 4.5: 0,0086, 0,0118 y 0,0149). 300 al mes de una página: cerca de
+  US$0,32. Un PDF digital suma tokens por su texto. Cada página se envía a la IA con un
+  máximo de 1.568 tokens de imagen en cualquier modelo: Haiku 5.5 admite más detalle
+  solo si se le mandaran imágenes sueltas en vez del PDF.
+- **`migrar.php`** pasa al predeterminado, una sola vez, a quien tenía guardado Haiku 4.5.
 
 **Editar y eliminar una factura** (botones discretos junto a "Ver PDF" en
 `factura.php`, 2026-11-13, solo admin): el ícono de lápiz abre un modal
@@ -638,19 +841,13 @@ esto se revisó cómo se guardan las facturas para no romper nada:
 - La pantalla también se reordenó visualmente: tres tarjetas (`.stat-card`,
   el mismo componente del Home) destacan Total/Estado/Fecha arriba, y el
   resto de los datos quedan en la grilla de siempre debajo.
-- **El pop-up "Editar factura" y el pop-up de verificación de "Agregar
-  factura" comparten el mismo componente visual** (`.modal-confirmar-ancho`
-  + `.factura-campos` en `assets/estilo.css`) aunque viven en archivos
-  distintos: uno es un `<form>` real (`detalle.php`, campos `name="..."`),
-  el otro lo llena JS desde la respuesta de la IA (`panel.php`, campos
-  `id="f..."`). Un ajuste de diseño en esas dos clases se ve en los dos a
-  la vez — no duplicar el CSS si hay que tocar alguno de los dos (2026-11-14:
-  se ensanchó el modal y Proveedor/Razón social pasaron a ocupar el ancho
-  completo con `.campo-ancho`, porque antes se veían cortados).
+- **El pop-up "Editar factura" y la revisión de "Agregar factura" se parecen,
+  pero no comparten estilos**: el primero (`detalle.php`) usa
+  `.modal-confirmar-ancho` + `.factura-campos` de `assets/estilo.css`; la segunda
+  usa `ff-` desde el 2026-12-30. Un ajuste de diseño en uno no llega al otro.
 - **El campo Total de los dos pop-ups formatea con separador de miles
-  mientras se escribe** (`formatoMiles()`, duplicada a propósito en los dos
-  `<script>` porque son dos archivos — es una función de 2 líneas, no vale
-  la pena compartirla vía un JS externo). El valor que viaja al servidor
+  mientras se escribe** (función de 2 líneas, duplicada a propósito en
+  `detalle.php` y `factura-foto.js`). El valor que viaja al servidor
   es el mismo texto formateado ("1.250.000"): no hace falta limpiarlo antes
   de mandarlo porque `parsear_monto()` (`lib/ui.php`) ya sabe leer el `.`
   como separador de miles — es la misma función que usa el resto del
@@ -827,7 +1024,8 @@ separador de miles** (ej. "15.000"): `is_numeric()` lo acepta pero lo interpreta
   disco, conteos (negocios/usuarios/productos/facturas). Nada de esto
   escribe en la base de datos.
 - **Inteligencia artificial** (`configuracion_ia.php` → `ia()`/`iaPost()`):
-  activar/desactivar la lectura de facturas con IA, cambiar el modelo,
+  activar/desactivar la lectura de facturas con IA, elegir el modelo (ver
+  «Facturas: modelo de IA»),
   **probar conexión** (llamada real mínima a la API, con costo real
   despreciable pero no nulo) y **reemplazar la clave de la API**.
   - **Clave cifrada en BD, nunca en texto plano**: tabla `configuracion`
@@ -837,8 +1035,9 @@ separador de miles** (ej. "15.000"): `is_numeric()` lo acepta pero lo interpreta
     librerías externas). La clave de cifrado vive en
     `config.php['clave_cifrado']` (nueva entrada, base64 de 32 bytes
     aleatorios, **gitignored igual que el resto de `config.php`** — si
-    falta, `guardar_clave`/`obtenerIa` lanzan un `RuntimeException` claro
-    en vez de guardar/leer nada a medias).
+    falta, `guardar_clave` lanza un `RuntimeException` claro en vez de
+    guardar nada a medias; `obtenerIa` lo anota en el registro y responde
+    «sin clave», para que la pantalla abra y se pueda pegar una nueva).
   - **Validar ANTES de reemplazar**: pegar una clave nueva primero la
     prueba contra la API real; solo si responde OK se cifra y se
     guarda, reemplazando la anterior — si la prueba falla, la clave
@@ -846,7 +1045,7 @@ separador de miles** (ej. "15.000"): `is_numeric()` lo acepta pero lo interpreta
     una que funcionaba).
   - **Compatibilidad hacia atrás**: `App\Models\Configuracion::obtenerIa()`
     usa la clave propia (BD) si existe; si no, cae a
-    `config.php['anthropic']` tal cual — `FacturaIaController::analizar()`
+    la de `config.php['anthropic']` — `FacturaIaController::analizar()`
     ya usa este método en vez de leer `config.php` directo, y bloquea
     "Agregar factura" con un mensaje claro si la IA está desactivada o no
     hay ninguna clave configurada.
@@ -1197,7 +1396,7 @@ de rojo a negro/negrita (se quitó `.valor-rojo` de esa celda). Origen y el
 resto de la tabla (acento rojo, filas alternadas, esquinas redondeadas) no
 cambiaron.
 
-El **Home** muestra "Gastos del mes" (reemplazó a "Por cobrar") y suma los gastos en
+(Histórico: el Inicio del administrador cambió el 2026-12-30.) El **Home** mostraba "Gastos del mes" (reemplazó a "Por cobrar") y sumaba los gastos en
 la grilla "Estado por negocio". El dashboard de Gastos compara ventas (de `cortes`)
 vs. gastos del período (balance).
 
@@ -1269,10 +1468,16 @@ buscador propio (`buscarParaEditar()`/"Buscar y editar") porque esta tabla
 ya lo hace mejor; se llega a `panel()`, `historial_productos.php` y
 `herramienta_unificar_productos.php` con botones desde acá.
 - **Columnas nuevas** (sobre lo que ya mostraba el buscador viejo): además de
-  código/nombre/departamento/precio, **última modificación** + **antigüedad**
-  (`actualizado_en`, con `hace_tiempo()` en `lib/ui.php` — "Hace 5 días", ya
-  existía la columna cruda) y **modificado por** (`actualizado_por`, ya
-  existía) + **unidades vendidas** y **última venta** (nuevas: `Producto::listado()`
+  código/nombre/departamento/precio, **última modificación** (`actualizado_en`,
+  ya existía la columna cruda — se muestra como fecha `DD-MM-AAAA` con la
+  hora debajo en gris, `HH:mm hrs` en horario de Chile, mismo patrón
+  `.hist-fecha`/`.hf-dia`/`.hf-hora` ya usado en Auditoría/Ingresos/Gastos/
+  Facturas/Historial de productos — agregada la hora 2026-12-27, antes solo
+  mostraba el día; el ordenamiento "Últimos modificados primero" ya
+  comparaba la columna real con hora y minuto desde siempre, por ser un
+  `TIMESTAMP`, así que no necesitó ningún cambio) y **modificado por**
+  (`actualizado_por`, ya existía) + **unidades vendidas** y **última venta**
+  (nuevas: `Producto::listado()`
   arma un `LEFT JOIN` a un resumen por producto — `SUM(venta_items.cantidad)`
   + `MAX(ventas.fecha)`, solo ventas `'completada'` — sin tocar ninguna tabla
   del POS, es de solo lectura). El filtro **"Ventas de"** deja ver el
@@ -1519,7 +1724,8 @@ ya lo hace mejor; se llega a `panel()`, `historial_productos.php` y
     duplica); guardar un producto con un `proveedor_id` inexistente en
     `proveedores[]` → se ignora en silencio, el resto del producto se
     guarda igual.
-- **Rediseño de Nuevo/Editar producto (2026-11-29, dos vueltas)**: solo
+- **Rediseño de Nuevo/Editar producto (2026-11-29, dos vueltas)** (histórico: reemplazado el
+  2026-12-30, ver «Formulario de producto y calculadora»): solo
   visual/orden de campos, ninguna funcionalidad cambió. Orden final: Código
   → Nombre → Precio de venta/costo (lado a lado, `.campo-fila`) →
   **Proveedores** → Departamento → Opciones (al final, justo antes de
@@ -2119,6 +2325,57 @@ ya lo hace mejor; se llega a `panel()`, `historial_productos.php` y
     todas en verde, en escritorio y en vista móvil (375px); confirmado que
     Compras/Promociones siguen turquesa sin cambios. `scripts/smoke.php`
     76/76; `php -l` limpio en los 13 archivos de vista tocados.
+- **Estandarización de los mensajes de éxito en todo el sistema
+  (2026-12-27)**: antes de este cambio convivían **tres** estilos de
+  "mensaje de éxito" distintos — `.aviso-flash.flash-ok` (nacido en
+  Productos: fondo verde claro `#e8f8ef`, texto verde oscuro `#1e7e44`,
+  borde suave, compacto, altura según contenido — el que el dueño pidió
+  usar como referencia), `.mensaje-exito` (similar pero con otros tonos de
+  verde, solo en `usuarios/index.php`) y `<div class="panel exito">` (el
+  `.panel` blanco de siempre con el borde pintado de verde — fondo blanco,
+  texto oscuro, mucho espacio interior, la pantalla de Configuración → IA y
+  la de "Verificación de transferencias" en Negocios eran dos de los
+  ejemplos más visibles). Ahora hay un solo estándar:
+  - **`.aviso-flash.flash-ok`** (`assets/estilo.css`) es la clase única para
+    cualquier mensaje de éxito de una sola línea, en cualquier pantalla —
+    ya no es "de Productos", es del sistema completo. `.mensaje-exito` se
+    **eliminó** del CSS (quedaba sin uso en ningún lado tras migrar
+    `usuarios/index.php`). `.flash-error`/`.flash-aviso` (la misma familia,
+    para error/advertencia) **no se tocaron** — este cambio fue
+    exclusivamente sobre el estado de éxito, a pedido explícito del dueño.
+  - **16 vistas migradas** de `<div class="panel exito"><p>TEXTO</p></div>`
+    a `<div class="aviso-flash flash-ok">TEXTO</div>` (sin el `<p>` interno,
+    igual que ya hacía Productos): `configuracion/ia.php`,
+    `negocios/formulario.php` (sección Mercado Pago), `configuracion/respaldos.php`,
+    `avisos/index.php`, `caja/index.php`, `compras/index.php`,
+    `inventario/index.php`, `portal_proveedor/clave.php`,
+    `promociones/index.php`, `proveedores/index.php`,
+    `proveedores/ficha.php`, `asistencia_cierre/index.php`,
+    `asistencia_correcciones/index.php`, `mi_asistencia/index.php` y
+    `usuarios/index.php` (las dos apariciones, antes en `.mensaje-exito`).
+  - **`.panel.exito` se conservó a propósito, redefinido como "panel de
+    confirmación"** (no un mensaje de éxito simple): sigue existiendo para
+    los dos casos reales donde el contenido es más que una línea —
+    `configuracion/dispositivos.php` (el token de un solo uso de un
+    dispositivo recién autorizado, con su propio campo + botón "Copiar") y
+    `migracion_departamentos/index.php` (el resumen con lista de resultados
+    tras aplicar la migración, y el aviso de "nada pendiente") — ambos con
+    `<h2 class="panel-titulo">` y contenido propio, un widget distinto de
+    un aviso de una línea. El comentario de `estilo.css` de cada clase
+    ahora explica cuándo usar cuál.
+  - **Lo que se dejó fuera, a propósito, por ser otro lenguaje visual ya
+    establecido**: el `toast()` de `pos.php` (notificación flotante del
+    kiosco de Ventas, con sus propios 3 temas en `pos-temas.css`) y
+    `.repo-guardado` de Reposición (`reposicion.js`/`reposicion_detalle.js`
+    — un indicador de texto discreto junto a un botón, sin fondo ni borde,
+    no una caja de aviso). Ninguno de los dos es un "mensaje de éxito" en
+    el sentido de esta estandarización, y mezclarlos habría roto su propio
+    sistema de temas/compatibilidad.
+  - Probado en el navegador (ambiente local): `configuracion_ia.php` con un
+    mensaje de éxito real (clic en "Probar conexión") en escritorio y en
+    375px, y `productos.php?msg=guardado` (la referencia, sin tocar) para
+    confirmar que el resultado es visualmente idéntico. `php -l` limpio en
+    los 16 archivos de vista tocados.
 
 **Unificar catálogos** (`herramienta_unificar_productos.php`, **solo admin**
 — mismo criterio que "Vaciar catálogo" e `historial_productos.php`: es una
@@ -2459,6 +2716,14 @@ incluido el modo kiosco) y `docs/MIGRACION_POS.md` (el cambio desde Eleventa).
   si no hay modal/PIN/campo con foco; el campo de código cuenta solo si está
   vacío; el `+` del numérico YA NO cobra). `F12` y `F1` los reserva el
   navegador: por eso la caja se abre en **modo kiosco**.
+- **Producto común** (`abrirComun()`/`agregarComun()`, 2026-12-29): flujo
+  `Ctrl+P → (descripción) Enter → precio Enter`. El foco parte en Descripción y
+  Enter ahí solo pasa a Precio (obligatorio, en negrita), donde Enter agrega. La
+  descripción es opcional y, vacía o con solo espacios, la línea se llama
+  **"Producto común"**, nombre que queda en `venta_items` y el historial. Se
+  asigna en el navegador porque `registrar_venta()` rechaza nombres vacíos. Sin
+  `producto_id`, cada uno es siempre una línea aparte (`agregarLinea()` solo
+  agrupa productos de catálogo).
 - **`ventas` / `venta_items` / `venta_pagos`** — una venta con sus líneas y sus
   pagos. Varias filas en `venta_pagos` = **pago mixto**. `uuid` es la clave de
   idempotencia (mismo patrón que `facturas.uuid_local`) y el `folio` correlativo
@@ -3457,6 +3722,44 @@ de código totalmente aparte — confirmado en el navegador que su menú
 sigue exactamente igual). `scripts/smoke.php` 76/76; `php -l` limpio en
 `lib/ui.php`.
 
+**Inicio del administrador (2026-12-30; reemplaza al rediseño del 2026-12-17 y sus
+ajustes, descritos más abajo solo como historia)**. Diseño: `docs/propuestas/inicio-administrador-v3/`.
+El Inicio de las vendedoras no cambió: `homeVendedor()`, `Home.php` y `home/vendedor.php` siguen igual.
+- **Piezas**: `App\Models\InicioAdmin::datos()` (todas las consultas, solo lectura);
+  `HomeController::index()` y `datos()` (`home_datos.php`, JSON); `views/home/index.php` y
+  `_iconos.php`; `assets/inicio-admin.js` (dibuja todo el tablero), `inicio-admin.css` (todo dentro
+  de `.inicio`) y `assets/fuentes/` (Inter y licencias, sin servicios externos). **Sin cambios de
+  base de datos.**
+- **Criterio de cálculo (decisión del dueño)**:
+  - *Ventas*: tabla `ventas`, completadas, por `ventas.fecha` (cuándo se vendió). Eso ya incluye
+    cajas abiertas y ventas regularizadas fuera de cierre: no se suma nada más. No incluye anuladas
+    ni pendientes de regularizar. **Nunca lee `cortes`**, ni del POS ni de Eleventa: Minimark parte
+    de cero.
+  - *Compras*: `facturas` no eliminadas, por su fecha. La tabla `compras` no se suma (es la misma
+    mercadería) y la transferencia con que se paga una factura no se registra como gasto.
+  - *Gastos*: tabla `gastos`, por su fecha. *Balance* = Ventas − Compras − Gastos (no es ganancia).
+  - **Ingresos y `negocio_panel.php` siguen sumando por cierre de caja**, así que pueden mostrar otra
+    cifra. El dueño revisará Ingresos después; no unificarlos sin pedírselo.
+- **Comparación**: contra el mismo tramo anterior. Las ventas de un período en curso se cortan a esta
+  misma hora (`parcial`); compras y gastos usan el día completo. Si no hay datos anteriores: «Sin
+  comparación».
+- **«Hoy»** es solo el día actual en los cuatro indicadores. Ventas va por hora; Compras, Gastos y
+  Balance no tienen hora, así que usan barras (hoy contra el mismo día de la semana anterior). Nunca
+  mostrar ahí siete días.
+- **Actualización**: el navegador calcula período, negocio e indicador sin consultar; solo pide datos
+  al cambiar de año, cada 5 minutos con la pestaña visible, al volver a ella (si pasó 1 minuto) o con
+  el botón. Reemplaza solo los bloques que cambiaron, así que conserva filtros, foco, posición y
+  ventanas abiertas. Si falla, deja los datos y dice de qué hora son. Los filtros se recuerdan en
+  `sessionStorage` (el año no).
+- **Permisos**: cada bloque usa el de su módulo y lo no permitido no se consulta. `home_datos.php`
+  responde 401 sin sesión y 403 a vendedoras y representantes.
+- **Negocios inactivos**: no suman; aparecen aparte, con enlace a su historial.
+- **«Requiere atención»**: cajas y jornadas abiertas hace 16 horas o más, ventas por regularizar o con
+  diferencias, efectivo por conciliar, correcciones de asistencia, reposición, facturas por revisar y
+  fiados. Mismas condiciones que cada módulo: si una cambia allá, cambiarla en `avisos()`.
+- **Pruebas**: `php scripts/prueba_inicio_admin.php` (copia y base propias; `--volumen` mide con
+  300.000 ventas; `--servir` la deja abierta). Con ese volumen responde en unos 0,7 segundos.
+
 **Rediseño del Home de administrador (2026-12-17)**: `HomeController::index()`
 (`home.php` para `admin`) se llevó al mismo nivel visual que el Home de
 vendedor (`homeVendedor()`), reutilizando al máximo sus componentes — **cero
@@ -3813,6 +4116,8 @@ toca Caja Principal/Secundaria, escritorio/tablet ni celular en horizontal.
   padding más angosto en Cobrar (`14px 4px`, `font-size:17.5px`) los tres
   calzan exactamente (0 px de diferencia) a 320px, y con margen de sobra a
   375/390/430px.
+- *(Indicador de catálogo reemplazado el 2026-12-29, ver «Indicadores del POS»;
+  las clases `pec-*` ya no existen.)*
 - **Barra de estado (pie inferior) a una sola fila, simplificada**: antes
   mostraba hasta 3 indicadores ("Listo para vender" / "Catálogo
   actualizado" / "Conectado"), y con el tema Alta visibilidad activo
@@ -4277,6 +4582,9 @@ estos cambios:
 
 ### Gestión de ventas pendientes de revisión (2026-12-20)
 
+> **Ampliado el 2026-12-29**: ahora se puede reintentar el registro. Ver
+> «Protección de las ventas pendientes».
+
 Primera versión para consultar y administrar las filas de `ventas_revision`
 directamente desde el sistema (antes solo se podían mirar en la base de
 datos). **Exclusivamente de consulta/descarte** — no regulariza (no crea una
@@ -4473,9 +4781,11 @@ vista/controlador en `instalar.php`.
   cada módulo, acá va el resumen completo y la matriz real:
   - **`admin`** — todos los módulos: `ventas`, `facturas`, `fiados`, `ingresos`,
     `gastos`, `productos`, `herramientas`, `negocios`, `usuarios`, `avisos`,
-    `reposicion`, `configuracion`, `asistencia`, `mi_asistencia`.
+    `reposicion`, `configuracion`, `asistencia`, `mi_asistencia`, `reportes_crear`,
+    `reportes`.
   - **`vendedor`** — `ventas`, `facturas`, `fiados`, `productos`, `herramientas`,
-    `gastos_registrar`, `gastos_propios`, `reposicion`, `mi_asistencia`.
+    `gastos_registrar`, `gastos_propios`, `reposicion`, `mi_asistencia`,
+    `reportes_crear` (enviar y ver los propios; la bandeja, `reportes`, es solo admin).
   - **`representante`** (2026-11-22) — único rol **externo** (el vendedor de un
     proveedor, ej. Coca-Cola): únicamente `portal_proveedor` (catálogo de solo
     lectura de su propio proveedor). Deliberadamente **fuera** de
@@ -4532,7 +4842,7 @@ vista/controlador en `instalar.php`.
   directo en el código viejo o vía `BaseController::exigirPermiso()` en las
   pantallas migradas — por dentro es la misma función): `exigir_login()` +
   chequea la matriz; si no tiene el permiso redirige a `home.php`.
-  `exigir_admin()` queda para chequeos puntuales "solo admin". Para una
+  Para una
   pantalla que comparten un permiso completo y uno limitado está
   `BaseController::exigirPermisoAlguno([...])` — exige sesión y AL MENOS UNO
   de la lista; el Controlador decide adentro qué tanto puede hacer cada cual
@@ -4743,10 +5053,8 @@ subir a producción.**
   prueba. `App\Models\NegocioMercadoPago` (una fila por negocio, a
   diferencia de `configuracion` que es global) cifra el token con el mismo
   mecanismo AES-256-GCM de `lib/cifrado.php` — nunca en texto plano, nunca
-  visible desde el navegador. `NegociosController::mercadoPagoPost()`
-  maneja las 4 acciones (`activar_mp`/`desactivar_mp`/`guardar_mp_token`/
-  `guardar_mp_ventana`), cada una con su propio formulario en la misma
-  página (patrón idéntico a `configuracion/ia.php`), sin AJAX.
+  visible desde el navegador. Pantalla rediseñada el 2026-12-29: ver
+  «Ficha Editar negocio» más abajo.
 - **`lib/mercadopago.php`** (nuevo, toda la lógica específica de Mercado
   Pago aislada en un solo archivo a propósito — si el endpoint cambia
   algún día, el impacto queda acotado acá): `mp_buscar_transferencia_coincidente()`
@@ -4844,6 +5152,1115 @@ subir a producción.**
   Sin permisos nuevos (`verificar` usa el ya existente `ventas`;
   configurar usa el ya existente `negocios`, solo admin).
 
+## Mercado Pago Point (cobro con tarjeta)
+
+> La pantalla de Cobrar se rehízo el 2026-12-30: lo que se cuenta abajo sobre su aspecto y
+> sus ids es historia. Lo vigente está en «Ventana Cobrar».
+
+Implementado a partir de un pedido explícito del dueño (2026-12-27, "elimina
+la escritura manual del monto en la máquina"): botón **"Enviar cobro a
+máquina"** en la ventana Cobrar del POS, que crea una orden de cobro vía la
+API de Mercado Pago Point y la manda a la terminal física elegida — el
+cliente paga en la máquina, Minimark confirma el resultado y registra la
+venta sola si fue aprobado. **Opcional, desactivado por defecto, nunca
+reemplaza el cobro manual** (mismo criterio que la Verificación de
+transferencias de arriba, arquitectura deliberadamente calcada de ese mismo
+patrón ya probado: reserva con `UNIQUE` de base de datos como la garantía
+real contra doble cobro, consumo dentro de la transacción de la venta,
+liberar-nunca-reembolsar al anular).
+
+**Implementado y probado localmente de punta a punta con datos simulados
+(2026-12-27); falta que el dueño conecte sus 4 máquinas reales con sus
+propias credenciales de Mercado Pago y haga la primera prueba física — ver
+`docs/CAMBIOS.md` y el tutorial que el dueño ya tiene por separado.**
+
+- **Reutiliza el MISMO Access Token** que ya guarda `App\Models\
+  NegocioMercadoPago` para la Verificación de transferencias — confirmado
+  en la documentación oficial de Mercado Pago (una aplicación existente
+  sirve para Point, solo hay que activar sus credenciales de prueba).
+  Activar/desactivar Point es un interruptor **independiente**
+  (`point_activado`, misma tabla `negocio_mercadopago`) para que tocar uno
+  nunca afecte al otro.
+- **`lib/mercadopago_point.php`** (nuevo, toda la lógica específica de
+  Point aislada en un solo archivo, mismo criterio que
+  `lib/mercadopago.php`): `mpp_listar_terminales()` (`GET
+  /terminals/v1/list`), `mpp_crear_orden()` (`POST /v1/orders`, con
+  `X-Idempotency-Key` = `'pos-' . external_reference` — el "intento_id" de
+  ese envío en particular, nunca la uuid de la venta, ver más abajo),
+  `mpp_consultar_orden()` (`GET
+  /v1/orders/{id}`), `mpp_cancelar_orden()` (`POST /v1/orders/{id}/cancel`,
+  maneja el caso asíncrono `202` cuando la orden ya está en la terminal),
+  `mpp_configurar_modo_terminal()` (`PATCH /terminals/v1/setup` — acción
+  administrativa explícita, nunca automática), `mpp_probar_conexion()`,
+  `mpp_validar_firma_webhook()` (HMAC-SHA256 del manifest oficial,
+  `hash_equals`). Todas sin `curl` (mismo patrón `file_get_contents` +
+  contexto HTTP que el resto del proyecto) y con un `$transporte` opcional
+  para simular la API en pruebas.
+- **Modelos nuevos**: `App\Models\MpPointTerminal` (copia local de las
+  máquinas, sincronizada bajo demanda — nunca se consulta la API en cada
+  venta; `habilitada` es un apagado SOLO dentro de Minimark, nunca toca
+  Mercado Pago ni la máquina física), `App\Models\CajaTerminalPredeterminada`
+  (máquina predeterminada por `caja`, el mismo texto libre de
+  `caja_sesiones.caja` — `terminal_id=NULL` = "Seleccionar al cobrar"),
+  `App\Models\MpPointOrden` (el equivalente de `TransferenciaReserva` para
+  tarjeta: `UNIQUE (negocio_id, external_reference)` es la garantía real
+  contra un mismo intento de envío repetido — `external_reference` es el
+  "intento_id" que genera el navegador en **cada clic** de "Enviar a
+  máquina" (corregido 2026-12-28, ver "Recuperación de cobros huérfanos"
+  más abajo — antes era la misma uuid de la venta, y por eso cancelar un
+  cobro y reintentar quedaba pegado en la misma orden ya cancelada), así
+  que un doble clic sobre el MISMO intento encuentra la orden ya creada en
+  vez de mandar una segunda de verdad, pero cada intento NUEVO (tras
+  cancelar/rechazar y reintentar) sí manda uno real. La identidad de la
+  venta (`ventaUuidActual`) es un concepto aparte, nunca igual al
+  `external_reference` de la orden. `mapearEstadoLocal()` traduce el
+  `status`/`status_detail` crudo de la API a uno de 9 estados locales
+  simples — cualquier valor desconocido cae en `verificar_terminal`, nunca
+  se da una aprobación por sentada a ciegas).
+- **Admin: "Máquinas de pago — Mercado Pago Point"** (`negocio_form.php`,
+  sección nueva debajo de Verificación de transferencias, solo admin):
+  activar/desactivar, probar conexión, actualizar lista de máquinas (botón
+  que llama `GET /terminals/v1/list` y hace upsert en `mp_point_terminal` —
+  nunca borra una máquina que no aparezca, puede estar temporalmente
+  apagada), por cada máquina: habilitar/deshabilitar (dentro de Minimark),
+  nombre personalizado, y **cambiar el modo de operación (PDV/SELF_SERVICE)
+  como acción administrativa explícita** detrás de un pop-up con casilla de
+  confirmación (el servidor también la exige) — nunca se
+  dispara sola ni como efecto de ninguna otra acción (pantalla rediseñada el
+  2026-12-29: ver «Ficha Editar negocio» más abajo). Máquina
+  predeterminada por caja (Principal/Secundaria/Express, las mismas 3
+  opciones del combo de "Abrir caja" + cualquier otra ya configurada).
+  Clave secreta de Webhooks (cifrada igual que el Access Token).
+- **Ventana Cobrar, rediseño 2026-12-27** (`app/views/pos/index.php`), a
+  pedido del dueño tras probar con una máquina real: el primer diseño tenía
+  scroll vertical innecesario, demasiados botones a la vez, dos botones de
+  cancelar y un texto "Enviando…" que ya estaba esperando el pago. Ahora
+  cada bloque Point (`#bloqueTarjetaPoint` para Tarjeta sola,
+  `#bloqueTarjetaPointMixto` para la parte en tarjeta de un Mixto) tiene dos
+  pantallas que nunca conviven:
+  - **`.pnt-seleccion`** (antes de enviar): selector de máquina (precargado
+    con la predeterminada de esta caja, cambiable solo para esta venta) +
+    botón principal azul **"Enviar a {nombre de la máquina}"** (el texto se
+    actualiza solo al cambiar la máquina elegida, `actualizarTextoEnviar()`)
+    + **"Cobrar manualmente"** como link discreto debajo (vuelve al texto
+    fijo de siempre, cancelando cualquier orden pendiente) — nunca se
+    obliga a usar la máquina.
+  - **`.pnt-seguimiento`** (después de enviar): nombre de la máquina +
+    últimos 6 dígitos de su número de serie (`ultimosDigitosSerie()`,
+    siempre visibles, tenga o no la máquina un nombre personalizado — a
+    diferencia de `MpPointTerminal::nombreMostrar()` del lado servidor, que
+    omite el serial cuando sí hay nombre) + una **tarjeta de estado**
+    (`.pnt-estado-card`, ícono + mensaje, fondo de color según el estado —
+    reusa el componente `.pat-*` ya existente de Reposición, agregando
+    `.pat-gris` que no existía) + un único botón **"Cancelar cobro"**
+    (fondo blanco/superficie del tema, borde y texto rojo suave,
+    `.pnt-btn-cancelar`) cuando la orden todavía admite cancelarse, o
+    **"Volver a intentar"** (vuelve a `.pnt-seleccion`, sin tocar Mercado
+    Pago) cuando terminó en un estado que no es aprobado. **Solo en
+    Tarjeta sola** (nunca en Mixto, que necesita seguir mostrando la parte
+    en efectivo): mientras dura el seguimiento, la clase
+    `#modalCobrar.cobrando-point` oculta además el título genérico
+    "Cobrar", las 5 formas de pago y los botones Cobrar/Cancelar de
+    siempre, reemplazando el título por **"Cobro con tarjeta · {caja}"**
+    (ícono + `CAJA_NOMBRE`) — y la ventana, de ancho/alto fijo en el resto
+    de los medios de pago, pasa a altura adaptable al contenido sin scroll
+    interno (`.cobrando-point.pos-modal-cobrar { height: auto; }`).
+  - **7 estados visuales** (`estadoPuntoInfo()`, cada uno con su propio
+    ícono dibujado en JS, `PNT_ICONOS`, mismo lenguaje de trazo que
+    `lib/ui.php::icono()`): 🔵 Enviando cobro a {máquina}… (animación de
+    pulso) / 🟡 Pídele al cliente que acerque o inserte su tarjeta (pulso) /
+    🟢 Pago aprobado correctamente / 🔴 El cliente puede intentar con otra
+    tarjeta / 🟡 Esperando confirmación de cancelación (ícono girando) / ⚪
+    Cobro cancelado correctamente / 🟠 Sin confirmación — "No pudimos
+    confirmar el pago. Revisa la máquina antes de volver a cobrar." Los 8
+    estados reales que puede devolver `MpPointOrden::mapearEstadoLocal()`
+    (`verificar_terminal`/`expirada`/`error_conexion` incluidos) se
+    traducen a estos 7 solo para pintar — el estado real de la orden
+    (`orden.estado`) nunca se altera para que coincida con lo que se
+    muestra, así que el resto de la lógica (qué es final, cuándo se puede
+    cancelar) sigue usando siempre el dato real de la API. Sondeo del
+    navegador cada 3s (`punto_estado`) mientras la orden no llegue a un
+    estado final — nunca en bucle del lado del servidor.
+  - **Tarjeta sola, al aprobarse, registra la venta sola** (la vendedora no
+    tiene que volver a apretar Cobrar) y deja la tarjeta verde "Pago
+    aprobado" visible **~1.1s** antes de cerrar la ventana sola
+    (`puntoAutoCerrando`, consumido por `terminarCobrarPunto()` en los 3
+    caminos de éxito de `cobrar()` — online, falla de red con cola
+    offline, y sin internet desde el inicio) — en Mixto queda a la espera
+    de que la vendedora revise la parte en efectivo y cobre como siempre.
+    Si la máquina aprobó pero `registrar_venta()` falla al guardar (ver
+    "Aprobado pero la venta no se guardó" más abajo), se vuelve a mostrar
+    el título/medios/botón Cobrar de siempre (sin perder el estado
+    aprobado de la orden) para que la vendedora reintente **guardar**, sin
+    volver a tocar la máquina.
+- **Anti-duplicación de cobro, punto por punto**:
+  - *Doble clic/doble F12 al COBRAR*: la uuid de la venta (`ventaUuidActual`,
+    nace con el carrito y lo sobrevive — ver "Recuperación de cobros
+    huérfanos" más abajo) es el `uuid` que manda `cobrar()` a
+    `registrar_venta()`: un reintento con la misma uuid siempre encuentra la
+    venta que ya existe en vez de registrar una segunda.
+  - *Doble clic/doble F12 al ENVIAR a la máquina*: cada clic de "Enviar a
+    máquina" genera su propio `intento_id` (corregido 2026-12-28, ver
+    "Recuperación de cobros huérfanos" — antes reusaba `ventaUuidActual`
+    tal cual, y por eso cancelar y reintentar quedaba pegado en la misma
+    orden ya cancelada), que es el `external_reference`/base del
+    `X-Idempotency-Key` de Mercado Pago para ESE intento: tanto
+    `MpPointOrden::crearPendiente()` (vía el `UNIQUE` de BD) como la propia
+    API de Mercado Pago (vía el header) rechazan una segunda orden real
+    para el mismo intento — pero un intento nuevo (tras cancelar/rechazar)
+    sí manda una orden nueva de verdad, conservando el historial completo
+    de intentos anteriores en la tabla.
+  - *Dos cajas/dos cobros a la vez*: `MpPointOrden::activaParaCaja()`
+    bloquea una segunda orden mientras la primera de esa caja sigue sin
+    estado final; el botón Cobrar y los botones de medio de pago quedan
+    deshabilitados mientras hay un cobro Tarjeta-sola pendiente
+    (`bloquearControlesPorPunto()` — en Mixto no, ahí Cobrar lo sigue
+    decidiendo la vendedora). Reforzado 2026-12-27: `elegirMedio()` rechaza
+    además el cambio de medio (mouse **o flechas del teclado**, que antes
+    no pasaban por ningún guardia) mientras `puntoOrden`/`puntoOrdenMixto`
+    siga sin estado final, y `cobrar()` rechaza cobrar (clic, Enter **o
+    F2**, que llama a `cobrar()` directo sin pasar por el botón
+    deshabilitado) con el mismo criterio — Mixto nunca deshabilita su
+    propio botón Cobrar, así que este guardia dentro de `cobrar()` es su
+    única defensa real.
+  - *Cerrar el modal con un cobro pendiente*: bloqueado explícitamente
+    (`cerrarModal()` rechaza cerrar mientras `puntoOrden`/`puntoOrdenMixto`
+    no estén en un estado final) — hay que esperar el resultado o
+    cancelarlo primero.
+  - *Cancelar, con confirmación*: `cancelarCobroPunto()` pide confirmación
+    (`confirm()`, agregado 2026-12-27 — antes cancelaba directo al clic) y
+    deshabilita el botón mientras la petición está en curso, antes de
+    llamar a `mpp_cancelar_orden()`, que maneja el caso síncrono (`200`,
+    orden recién creada) y el asíncrono (`202`, orden ya en la terminal —
+    **nunca se asume cancelada hasta que la API o el Webhook lo confirmen**).
+  - *Error de conexión nunca es un rechazo*: cualquier falla de red/token
+    cae en el estado `error_conexion` (rojo, texto distinto a "rechazado")
+    y siempre deja el cobro manual disponible — nunca bloquea la venta.
+  - *Aprobado en Mercado Pago pero la venta no se guardó*: `MpPointOrden`
+    queda con `estado='aprobada'` y `venta_id=NULL`; el Webhook y el
+    sondeo siguen viendo esa orden como aprobada y disponible para
+    `consumir()` en el próximo intento de cobrar esa misma uuid — no se
+    pierde el cobro real ya hecho en la máquina.
+  - *Anular una venta nunca reembolsa*: `anular_venta()` (`lib/pos.php`)
+    solo libera el vínculo local (`venta_id=NULL`) — pedido explícito del
+    dueño, el dinero ya se cobró de verdad en la terminal.
+- **Webhook** (`webhook_mp_point.php` → `MpPointWebhookController`, fuera
+  de sesión — lo llama el servidor de Mercado Pago, autenticado por firma
+  `x-signature`, no por login): busca la orden local por `order_id`,
+  valida la firma con el secreto **de ese negocio**, y recién si es válida
+  vuelve a consultar la orden directo a la API (nunca confía en el status
+  que venga en el payload de la notificación).
+- **Investigación de PDV vs. SELF_SERVICE** (pedido explícito del dueño):
+  la documentación oficial confirma que **SELF_SERVICE bloquea el acceso
+  al menú/operación manual de la máquina** una vez activado por API. Para
+  **PDV** (el modo que las 4 máquinas del dueño ya usan) la documentación
+  no lo confirma de forma directa, pero por contraste fuerte implica que
+  **sí conserva la capacidad de cobro manual** — el dueño debería
+  confirmarlo con sus propias manos en una máquina real antes de
+  depender de eso (ver el tutorial de conexión).
+- **Mixto**: a propósito, la verificación de Point en Mixto solo cubre la
+  parte en tarjeta — mismo alcance que Verificación de transferencias, que
+  tampoco toca Mixto hoy.
+- **Pruebas realizadas**: toda la capa de modelos (`mpp_*` de
+  `lib/mercadopago_point.php` y `MpPointOrden`) se probó con un
+  `$transporte`/base de datos de prueba simulados (sin token ni máquina
+  real) — creación de orden, idempotencia de doble clic, mapeo de los 8
+  estados, consumo con monto exacto/no coincidente/ya consumido,
+  liberación al anular (confirmado que nunca re-cancela ni reembolsa),
+  cancelación síncrona y asíncrona. La ventana Cobrar se probó en el
+  navegador con datos de prueba insertados directamente en la base de
+  datos local (nunca contra la API real de Mercado Pago, que exige
+  credenciales reales): selector de máquina y los 3 temas visuales +
+  375px, Caja Express, Tarjeta sola y la parte de tarjeta en Mixto, el
+  camino de error de conexión (token inválido a propósito) con el cobro
+  manual quedando disponible, y una venta Mixta completa de punta a punta.
+  Un error real se encontró y corrigió en este mismo pase: el bloque de
+  Point dentro de Mixto nunca se mostraba (faltaba la línea que le
+  quitaba el atributo `hidden` al elegir Mixto) — corregido en
+  `elegirMedio()`. **No probado con credenciales ni máquinas reales**
+  (fuera del alcance de esta sesión, a propósito — ver más arriba).
+- **Rediseño visual 2026-12-27, pruebas**: esta vez sí sobre un negocio con
+  **credenciales reales del dueño y dos máquinas reales ya sincronizadas**
+  (el dueño había probado un cobro físico exitoso antes de pedir el
+  rediseño) — por eso ningún botón "Enviar a máquina"/"Cancelar cobro" se
+  tocó en el navegador (habría disparado un cobro real en una terminal
+  real). Se probó en cambio: la pantalla `.pnt-seleccion` completa en el
+  POS real (los 3 temas + 1280px, con el hallazgo y arreglo de un ícono sin
+  tamaño que dejaba el botón "Enviar a máquina" en un cuadrado azul sin
+  texto, y de un scroll vertical de 6-13px que se cerró ajustando los
+  `gap`/`padding` del bloque — medido con `scrollHeight`/`clientHeight`,
+  no a ojo), el texto dinámico del botón al cambiar de máquina, "Cobrar
+  manualmente" y volver a Tarjeta, y Mixto en escritorio y 375px. Los 7
+  estados de `.pnt-estado-card` (colores, íconos, mensajes) y los botones
+  "Cancelar cobro"/"Volver a intentar" se verificaron aparte, en una
+  página estática de prueba servida desde `web/` (un archivo `_preview_*.html`
+  temporal que cargaba `assets/estilo.css`/`pos-temas.css` reales y se
+  borró al terminar, nunca llegó a `git status`) — necesario porque el
+  script del POS corre dentro de un IIFE sin exponer sus funciones a
+  `window`, así que no hay forma de simular un estado en vivo sin disparar
+  la llamada real a Mercado Pago. **Sigue sin probarse el flujo de punta a
+  punta con una aprobación/rechazo real de la máquina** (fuera del alcance
+  a propósito, mismo motivo).
+- **Archivos**: nuevo `lib/mercadopago_point.php`; nuevos
+  `App\Models\MpPointTerminal`/`App\Models\CajaTerminalPredeterminada`/
+  `App\Models\MpPointOrden`; `App\Models\NegocioMercadoPago` (sección
+  Point agregada); `lib/esquema.sql`/`migrar.php` (columnas `point_*` en
+  `negocio_mercadopago`, tablas `mp_point_terminal`/
+  `caja_terminal_predeterminada`/`mp_point_orden`, columna
+  `venta_pagos.mp_terminal_id`); `lib/pos.php` (`registrar_venta()`
+  consume la orden, `anular_venta()` la libera sin reembolsar);
+  `app/Controllers/PosApiController.php` (acciones `punto_terminales`/
+  `punto_enviar_cobro`/`punto_estado`/`punto_cancelar` + `orden_id` en
+  `cobrar`); `app/Controllers/PosController.php` (pasa
+  `$pointActivo`/`$pointTerminales`/`$pointPredeterminada`);
+  `app/Controllers/NegociosController.php` + `app/views/negocios/
+  formulario.php` (sección nueva); nuevo
+  `app/Controllers/MpPointWebhookController.php` + ruta
+  `/webhook_mp_point.php` en `app/routes.php`; `app/views/pos/index.php`
+  (HTML+JS de los dos bloques); `assets/estilo.css`/`assets/pos-temas.css`
+  (`.mp-gris`, `.pnt-*`). Sin permisos nuevos (igual criterio que
+  Verificación de transferencias: cobrar usa `ventas`, configurar usa
+  `negocios`, solo admin).
+
+### Recuperación de cobros huérfanos (2026-12-28)
+
+Reportado por el dueño probando con una máquina real: si el cliente nunca
+presenta su tarjeta y la ventana se cierra (o el navegador se recarga/se
+cierra solo) mientras el cobro seguía esperando en la máquina, la siguiente
+venta solo avisaba "hay un cobro pendiente" con un botón "Volver a
+intentar" — **sin poder cancelarlo ni consultar qué pasó realmente**, y sin
+que el sistema intentara averiguarlo solo. Causa raíz: el navegador perdía
+por completo el rastro de ese cobro (`puntoOrden` es una variable en
+memoria, nunca sobrevivía a un cierre/recarga) mientras el servidor lo
+seguía bloqueando como "activo" para esa caja, y el único camino de
+respuesta (un conflicto genérico) nunca refrescaba el estado real contra
+Mercado Pago antes de avisar.
+
+- **La identidad de la venta (`ventaUuidActual`) ahora nace con el carrito y
+  lo sobrevive** (`guardarCarrito()`/`restaurarCarrito()`, igual mecanismo
+  que ya protegía el contenido del carrito "a prueba de cortes"): antes se
+  generaba una uuid nueva cada vez que se abría Cobrar, así que recargar la
+  página mientras había un cobro pendiente desconectaba la venta de su
+  propio cobro en la máquina. Con la misma uuid, reabrir Cobrar para el
+  mismo carrito reconecta solo con la orden que ya existía (el `UNIQUE` de
+  base de datos la encuentra en vez de crear una repetida) — esto resuelve
+  de raíz el caso más común (el navegador se cerró o se recargó).
+- **`App\Models\MpPointOrden::necesitaAtencion($cajaSesionId)`** (nuevo):
+  cualquier orden de esa caja que siga sin estado final o que se haya
+  aprobado sin quedar asociada a ninguna venta — a propósito nunca filtra
+  por uuid, para que tanto "mi propio cobro que dejé pendiente" como "el de
+  otra venta que alguien abandonó" se recuperen igual.
+- **Nunca se confía en el dato guardado**: antes de avisar de un conflicto
+  (`PosApiController::punto_enviar_cobro`, acción nueva `punto_pendiente`,
+  y el reintento por doble clic/F12 con la misma uuid) se llama primero a
+  `refrescarOrdenSiActiva()` (privado, nuevo), que consulta `GET
+  /v1/orders/{id}` una sola vez si la orden no está en un estado final
+  conocido y guarda lo que responda — **nunca borra ni adivina el registro
+  pendiente**, solo pregunta. Si ya se resolvió sola (expiró, se canceló en
+  la máquina) la caja queda libre sin que la vendedora haga nada; si de
+  verdad sigue pendiente, recién ahí se avisa.
+- **Pantalla de recuperación** (solo Tarjeta sola, `mostrarPuntoRecuperado()`
+  en `app/views/pos/index.php`, llamada al abrir Cobrar y al elegir
+  "Tarjeta"): muestra el monto original pendiente y la máquina (distinto
+  del total de la venta actual, que sigue arriba) con dos acciones —
+  **"Consultar estado"** (repregunta a la API en el momento, sin esperar el
+  sondeo de 3s) y **"Cancelar cobro anterior"** (mismo
+  `ejecutarCancelacionPunto()` de siempre, con el mismo `confirm()` antes
+  de cancelar). Si se aprobó y el monto coincide con el carrito actual, se
+  registra sola (mismo camino que una aprobación recién llegada); si no
+  coincide, queda aprobada y sin venta para revisar a mano — nunca se
+  inventa a qué venta pertenecía. En Mixto, el mismo conflicto se avisa con
+  un mensaje simple que manda a resolverlo primero en "Tarjeta" — no tiene
+  su propia pantalla de recuperación (alcance acotado a propósito, igual
+  criterio que el resto de las limitaciones de Mixto en este documento).
+- **Cerrar la ventana con un cobro pendiente ahora pregunta, en vez de solo
+  bloquear**: `cerrarModal()` pide confirmar que se quiere cancelar el
+  cobro y cerrar — si se confirma, cancela (mismo `ejecutarCancelacionPunto()`)
+  y cierra sin esperar la respuesta (si queda "Cancelando…" sin resolverse,
+  se recupera sola la próxima vez que se abra Cobrar); si se rechaza, la
+  ventana sigue abierta.
+- **Cancelación sin Webhooks, investigado contra la documentación oficial
+  vigente de Mercado Pago Point** (el dueño está probando en localhost, sin
+  Webhooks configurados): cancelar una orden que ya está "en la máquina"
+  (`at_terminal`) es asíncrono (`202`) y la propia documentación dice que la
+  confirmación real **solo llega por Webhook** — sin uno configurado, puede
+  quedarse pidiendo confirmación un buen rato aunque la cancelación se haya
+  pedido bien (no es un error de esta implementación, es el comportamiento
+  documentado). Se agregó el estado local **`cancelando`**
+  (`MpPointOrden::mapearEstadoLocal()`, status=`at_terminal` +
+  status_detail=`cancellation_requested`) para que ese período de espera se
+  muestre correctamente como "Esperando confirmación de cancelación" en vez
+  de volver a mostrar "Pídele al cliente su tarjeta" — nunca se asume
+  cancelada a ciegas. Si el cliente o la cajera cancelan **directo en la
+  máquina física** (no por la API), la documentación confirma que sí llega
+  como `status=canceled`, `status_detail=canceled_on_terminal` — eso **sí**
+  se detecta solo con consultar, sin depender de Webhooks (probado con
+  respuesta simulada).
+- **Protecciones contra doble cobro, sin cambios**: el `UNIQUE` de base de
+  datos, `consumir()` (monto exacto + `estado='aprobada'` + `venta_id IS
+  NULL`) y "anular nunca reembolsa" siguen exactamente igual — esta
+  recuperación solo agrega refrescos de estado real y una pantalla para
+  decidir, nunca toca ni borra un registro a ciegas.
+- **Probado con respuestas simuladas** (nunca contra la API real de
+  Mercado Pago): 17 aserciones sobre `MpPointOrden::necesitaAtencion()` y
+  el flujo de refresco completo (orden pendiente que expira sola, aprobada
+  sin venta que se consume una sola vez con el monto exacto, cancelada que
+  nunca vuelve a aparecer, cancelación hecha en la máquina detectada sin
+  Webhooks, el nuevo estado "cancelando"), con una caja de prueba aislada
+  (nunca la caja real del dueño) creada y borrada en la misma corrida. La
+  pantalla de recuperación se probó en el navegador insertando una orden de
+  prueba directo en la base de datos local, ligada a la caja real (nunca se
+  hicieron clic en "Consultar estado"/"Cancelar cobro anterior" de verdad,
+  para no generar tráfico real hacia Mercado Pago): monto/máquina
+  correctos, los 2 botones, cerrar la ventana pidiendo confirmación, y la
+  transición en vivo (vía el sondeo normal) de "pendiente" a "rechazada" →
+  "Volver a intentar" funcionando. **No probado**: el flujo completo con
+  una aprobación real recuperada automáticamente (ya se había verificado
+  antes que ese mismo camino funciona para una orden recién aprobada, y
+  esta recuperación solo cambia de dónde sale el dato, no la lógica de
+  `cobrar()`).
+- **Corrección 2026-12-28, "Volver a intentar" no dejaba cobrar de nuevo**:
+  el dueño encontró, probando con una máquina real, que cancelar un cobro y
+  presionar "Volver a intentar" siempre volvía a la misma pantalla de
+  "Cobro cancelado correctamente" en vez de dejar enviar un cobro nuevo.
+  Causa raíz: dejar `ventaUuidActual` estable entre reintentos (recién
+  corregido arriba, necesario para la recuperación de huérfanos) tenía un
+  efecto secundario no previsto — ese mismo valor seguía usándose
+  literalmente como `external_reference` de CADA envío a la máquina, y como
+  una orden cancelada conserva su `external_reference` para siempre (nunca
+  se borra del historial), el siguiente intento con la misma uuid
+  encontraba la orden ya cancelada (`crearPendiente()` la devuelve tal cual
+  por el `UNIQUE`) en vez de abrir una de verdad. **Corregido**: cada clic
+  de "Enviar a máquina" genera su propio `intento_id`
+  (`app/views/pos/index.php::iniciarEnvioCobroPoint()`, `uuid4()` nuevo en
+  cada llamada), que es el que viaja como `external_reference`/base del
+  `X-Idempotency-Key` — `ventaUuidActual` deja de usarse para esto, sigue
+  intacta solo para `cobrar()` y la recuperación por caja. Sin cambios de
+  diseño visual, solo esta corrección funcional. **Probado con respuestas
+  simuladas** (nunca contra la API real): 15 aserciones nuevas reproducen
+  exactamente el escenario pedido — tres cancelaciones consecutivas sobre
+  la misma venta, cada intento con su propio identificador (nunca
+  reutilizado), los tres cancelados quedando en el historial sin ninguna
+  venta asociada, y un cuarto intento aprobado que se consume y registra —
+  confirmando al final exactamente una venta, nunca más de una.
+- **Archivos**: `app/Models/MpPointOrden.php` (`necesitaAtencion()`,
+  `mapearEstadoLocal()` con el estado `cancelando`, y la corrección de
+  `intento_id` del 28: docblock de la clase y de `crearPendiente()`
+  actualizados); `app/Controllers/PosApiController.php` (acción
+  `punto_pendiente`, `refrescarOrdenSiActiva()`, refresco antes de bloquear
+  en `punto_enviar_cobro` y en el reintento por intento repetido —
+  `punto_enviar_cobro` recibe `intento_id` en vez de `uuid`); `app/views/
+  pos/index.php` (persistencia de `ventaUuidActual` junto al carrito,
+  `puntoRecuperado`, pantalla de recuperación, `cerrarModal()` con
+  confirmación, `intento_id` propio en `iniciarEnvioCobroPoint()`);
+  `lib/esquema.sql`/`migrar.php` (comentarios de `mp_point_orden`
+  actualizados para reflejar que `external_reference` es el `intento_id`,
+  no la uuid de la venta — sin cambios de columnas ni de esquema).
+
+### Popup propio para confirmar la cancelación (2026-12-28)
+
+Pedido del dueño tras confirmar que la cancelación y los reintentos ya
+funcionaban bien: solo un ajuste visual, cambiar el `window.confirm()`
+nativo del navegador (feo, no se puede personalizar) por un popup propio de
+Minimark — mismo criterio ya usado antes en el POS para
+`#modalDescartarTicket` (descartar un ticket en espera).
+
+- **Capa propia, no pasa por `abrirModal()`/`modalActivo`**: a diferencia de
+  `#modalDescartarTicket` (un `.pos-modal` más, mutuamente excluyente con
+  cualquier otro), este popup (`#pntConfirm`/`#pntConfirmFondo`,
+  `z-index` por encima de `#modalCobrar`) se muestra **encima** de Cobrar
+  sin cerrarlo — necesario porque la ventana de seguimiento de atrás sigue
+  viva (sondeo cada 3s) y debe poder reaccionar sola si el cobro se
+  resuelve mientras la vendedora está decidiendo.
+- **Diseño**: ícono de advertencia naranja (`icono('alerta')`, nuevo en
+  `lib/ui.php`, mismo trazo que el ícono JS `sin_confirmacion` ya usado en
+  la tarjeta de estado), título "¿Cancelar este cobro?", monto + nombre de
+  la máquina, el mensaje "Se solicitará la cancelación del cobro. Los
+  productos permanecerán en el carrito.", dos botones centrados
+  ("Seguir esperando" gris / "Sí, cancelar cobro" rojo). Reusa variables ya
+  compatibles con los 3 temas (`--pos-surface`, `--pos-pat-naranjo-*`,
+  `--texto*`) y las clases `.btn.gris`/`.btn.rojo` de siempre — no hizo
+  falta ningún override nuevo en `pos-temas.css`.
+- **Dos disparadores, un solo popup** (`abrirConfirmarCancelarPunto(mixto,
+  alConfirmar)`, con un callback que decide qué pasa al confirmar): el botón
+  "Cancelar cobro(/anterior)" (`cancelarCobroPunto()`) y `cerrarModal()`
+  cuando se intenta cerrar Cobrar con un cobro pendiente (Escape, clic en el
+  fondo, el botón "Cancelar (Esc)" genérico) — este último, separado en
+  `cerrarModalDeVerdad()` para no duplicar el resto de su lógica (temas,
+  Reposición, Modificar cantidad), ejecuta la cancelación y recién después
+  cierra la ventana de Cobrar de verdad.
+- **Se cierra solo si el cobro se resuelve mientras está abierto**
+  (`aplicarEstadoPunto()`, al llegar a cualquier estado final — aprobado,
+  rechazado, cancelado, expirado -- revisa si el popup sigue abierto para
+  ESE mismo cobro y lo cierra sin ejecutar la cancelación pendiente): nunca
+  tiene sentido preguntar si cancelar algo que ya terminó, y la interfaz de
+  abajo ya se actualizó sola.
+- **Escape cierra solo el popup, nunca Cobrar**: el manejador global de
+  teclado revisa primero si este popup está abierto: si lo está, Escape lo
+  cierra (sigue esperando el pago) sin tocar `modalActivo`/Cobrar.
+- **Nunca se superpone mal**: al tener su propio fondo oscurecido de punta a
+  punta con `z-index` mayor, cualquier clic en lo que se ve detrás (Cobrar)
+  lo intercepta este popup primero — no hay forma de tocar algo de la
+  ventana de atrás mientras está abierto.
+- **Sin cambios de lógica**: cobro, cancelación, recuperación de huérfanos y
+  reintentos (`intento_id`) siguen exactamente igual — esto solo cambia
+  CÓMO se pide la confirmación, nunca qué pasa después de darla.
+- **Probado visualmente** (sin cobros reales): insertando una orden de
+  prueba en la base de datos local ligada a la caja real (nunca se
+  confirmó "Sí, cancelar cobro" de verdad, para no generar tráfico hacia
+  Mercado Pago) — los 3 temas visuales + 375px, Escape cerrando solo el
+  popup y dejando Cobrar abierto, y el cierre automático del popup al
+  simular que el cobro se resuelve (rechazado) mientras estaba abierto,
+  volviendo a mostrar la tarjeta de estado real sin pedir nada.
+- **Archivos**: `lib/ui.php` (ícono `alerta`); `app/views/pos/index.php`
+  (`#pntConfirm`/`#pntConfirmFondo`, `abrirConfirmarCancelarPunto()`/
+  `cerrarConfirmarCancelarPunto()`, `cerrarModal()` dividido en
+  `cerrarModalDeVerdad()`, Escape); `assets/estilo.css` (`.pnt-confirm-*`).
+
+### Validación del medio de pago real (2026-12-29)
+
+**Bug grave encontrado en pruebas físicas** con la terminal Newland N950 en
+modo PDV: el modal "Cobrar" de Minimark solo tiene un botón "Tarjeta", pero
+la terminal física le ofrece al cliente 3 opciones (Tarjetas/Efectivo/Código
+QR, es el comportamiento normal del modo PDV). Si el cliente elegía
+**Efectivo**, la terminal igual confirmaba la operación (`status=processed`)
+y Minimark la registraba como pagada con tarjeta — porque `status`/
+`status_detail` a nivel de **orden** de Mercado Pago nunca indican el medio
+real, solo si la transacción terminó de procesarse. El medio real vive
+**anidado**, en `transactions.payments[0].payment_method` (`type`/`id`), y
+hasta esta corrección `lib/mercadopago_point.php` nunca lo leía.
+
+- **`MEDIOS_TARJETA_VALIDOS`** (`App\Models\MpPointOrden`): `credit_card`,
+  `debit_card`, `prepaid_card`. Prepago tiene su propio valor desde abril
+  2025 (antes podía llegar marcada como crédito o débito según el emisor —
+  por eso esos dos siguen aceptados tal cual, además de `prepaid_card`).
+  `qr`/`account_money`/`ticket`/`bank_transfer`/un valor no informado
+  **nunca** cuentan como tarjeta.
+- **`mapearEstadoLocal()` ahora exige medio Y monto** cuando
+  `mp_status='processed'`: solo pasa a `aprobada` si `payment_method.type`
+  está en la lista blanca **y** el monto que reporta la API coincide con el
+  esperado (tolerancia < $1, redondeo CLP). Cualquier otro caso —medio
+  desconocido, efectivo, QR, o un monto que no calza— cae en el estado
+  nuevo **`revisar_medio`**: la venta **nunca** se registra sola desde ahí
+  (`MpPointOrden::consumir()` sigue exigiendo `estado='aprobada'`, sin
+  cambios), se le muestra a la vendedora un mensaje claro de por qué, y la
+  orden queda intacta para que un admin la revise contra Mercado Pago —
+  nunca se pierde ni se borra. Fail-closed a propósito: mientras no se
+  informe el medio, nunca se aprueba a ciegas.
+- **Aplica por igual a Tarjeta sola y a Mixto**: las dos pasan por la misma
+  acción `punto_enviar_cobro` y el mismo `mapearEstadoLocal()` — no hizo
+  falta ningún código separado.
+- **`revisar_medio` es un estado final más** (agregado a `ESTADOS_FINALES_PUNTO`
+  en el POS y a los 3 arrays `$finales` de `PosApiController` que deciden
+  cuándo dejar de volver a consultar la API): nunca se vuelve a sondear
+  solo (el estado de Mercado Pago ya no va a cambiar), pero sigue bloqueando
+  la caja y reapareciendo en la recuperación de cobros huérfanos
+  (`necesitaAtencion()`/`activaParaCaja()`, sin cambios en sus listas de
+  exclusión) hasta que alguien lo resuelva.
+- **8° estado visual** (`PNT_ICONOS`/`estadoPuntoInfo()` en
+  `app/views/pos/index.php`): naranjo (`pat-naranjo`, cero CSS nuevo), ícono
+  propio (tarjeta + signo de interrogación), mensaje explícito (ej. "El
+  cliente pagó con Código QR, no con tarjeta..."). Botón mostrado: "Volver a
+  intentar" (mismo botón ya existente para rechazada/cancelada/expirada) —
+  nunca un "Reintentar" automático, porque la plata del cobro anterior ya
+  podría haberse movido por otro medio y hay que revisarlo primero.
+- **Corrección de paso, aplica también a rechazada/cancelada/expirada**:
+  `mostrarPuntoRecuperado()` (recuperación de cobros huérfanos) no mostraba
+  el botón "Volver a intentar" para ningún cobro final-pero-no-aprobado
+  recuperado (solo para uno recién resuelto en vivo, vía
+  `aplicarEstadoPunto()`) — Escape seguía funcionando para salir, pero sin
+  una salida clara en pantalla. Corregido para que ambos caminos se
+  comporten igual.
+- **`expiration_time` explícito (punto 7 del dueño)**: la documentación
+  encontrada sobre el valor por defecto de Mercado Pago es contradictoria
+  entre países/versiones de la API (15 segundos / 15 minutos), y el rango
+  permitido documentado es de 30 segundos a 3 minutos. En vez de confiar en
+  un default no confirmado, `punto_enviar_cobro` manda explícitamente
+  `'PT3M'` (el máximo del rango) — le da al cliente tiempo real para sacar
+  y acercar su tarjeta, sin depender de qué límite aplique en la práctica.
+  Evaluarlo con una prueba física real antes de confiar en que 3 minutos es
+  siempre suficiente (o demasiado) para el flujo de un almacén de barrio.
+- **Columnas nuevas** en `mp_point_orden`: `mp_payment_method_tipo`,
+  `mp_payment_method_id` (el `type`/`id` crudo de la API, para diagnóstico y
+  auditoría) y `mp_payment_monto` (lo que la API reportó como pagado, para
+  compararlo con lo esperado) — migración aditiva en `lib/esquema.sql` y
+  `migrar.php`, aplicada en el ambiente local.
+- **Probado con 37 aserciones automatizadas, sin red ni cobros reales**
+  (transporte simulado, mismo patrón que las pruebas anteriores de este
+  módulo): los 3 medios válidos (débito/crédito/prepago, incluida una
+  prepago marcada como crédito por compatibilidad), efectivo/QR/cuenta
+  Mercado Pago/transferencia cayendo en `revisar_medio`, un monto que no
+  calza cayendo en `revisar_medio` aunque el medio sea válido, tolerancia
+  de redondeo CLP, `consumir()` rechazando una orden en `revisar_medio` y
+  aceptando una aprobada de verdad exactamente una vez, Mixto con la misma
+  protección, y el escenario completo pedido (3 cancelaciones + una
+  aprobación real, una sola venta registrada). Verificado también a mano en
+  el navegador: una orden en `revisar_medio` se recupera, se ve con su
+  propio color/ícono/mensaje, y "Volver a intentar" regresa a la pantalla
+  de selección de máquina sin errores — sin confirmar nunca un cobro real.
+- **Pendiente, a cargo del dueño**: probar en la máquina física 334 que el
+  medio real (`payment_method.type`) efectivamente viaja así de informado
+  la PRIMERA vez que la orden llega a `processed` para un pago con tarjeta
+  de verdad (débito y crédito) — si llegara a venir vacío en la práctica
+  por algún retraso de la propia API, la próxima consulta (`punto_estado`,
+  cada pocos segundos) lo volvería a evaluar solo y terminaría aprobando
+  igual, pero conviene confirmarlo con una prueba real antes de la marcha
+  blanca.
+- **Archivos**: `lib/mercadopago_point.php` (`mpp_crear_orden()`/
+  `mpp_consultar_orden()` ahora devuelven `payment_method_tipo`/
+  `payment_method_id`/`payment_monto`); `app/Models/MpPointOrden.php`
+  (`MEDIOS_TARJETA_VALIDOS`, `mapearEstadoLocal()`, `marcarEnviada()`/
+  `actualizarDesdeApi()`, `mensajeRevisarMedio()`); `app/Controllers/
+  PosApiController.php` (los 3 lugares que llaman a `mpp_consultar_orden()`/
+  `marcarEnviada()` ahora pasan el medio/monto; `expiration_time='PT3M'`);
+  `app/views/pos/index.php` (8° estado visual, corrección de
+  `mostrarPuntoRecuperado()`); `lib/esquema.sql`/`migrar.php` (3 columnas
+  nuevas en `mp_point_orden`).
+
+### Etapa 2: efectivo + IVA seleccionable (2026-12-29)
+
+Pedido explícito del dueño, tras confirmar físicamente (con un script de
+prueba independiente, fuera de este repo) que Mercado Pago Point en Chile
+acepta cobrar en **efectivo** y que se le puede indicar la **condición
+tributaria** (Afecta IVA 19% / Exenta IVA 0%) de cada orden. Objetivo: que
+las vendedoras puedan cobrar en efectivo o tarjeta eligiendo la condición
+tributaria desde la ventana Cobrar, sin escribir montos en la máquina ni
+reconfigurarla a mano. **Reutiliza deliberadamente toda la infraestructura
+ya construida para Point (idempotencia, recuperación de cobros huérfanos,
+validación del medio real)** — la columna `medio` nueva en `mp_point_orden`
+(`'tarjeta'`\|`'efectivo'`) hace que el MISMO modelo sirva para los dos, en
+vez de duplicar un sistema paralelo.
+
+- **`taxes` SIEMPRE se manda en la raíz del cuerpo de la orden**
+  (`lib/mercadopago_point.php::mpp_crear_orden()`), nunca anidado dentro de
+  `transactions.payments[]` — confirmado por la prueba física del dueño.
+  Se manda **incluso cuando el negocio no activó el selector de IVA**: en
+  ese caso se fuerza `payment_taxable_iva` (Afecta) explícitamente, nunca se
+  omite el campo (para no depender de qué asuma Mercado Pago por defecto, un
+  comportamiento no confirmado). `mpp_payer_condition('afecta'|'exenta')`
+  hace la traducción (`payment_taxable_iva`/`payment_exempt_iva`).
+- **Efectivo vía Point manda `config.payment_method.default_type = 'cash'`**
+  — confirmado por la misma prueba física que esto SÍ funciona en Chile
+  (una investigación anterior, basada en documentación de otros países,
+  había concluido erróneamente que "cash" no era válido). Para tarjeta
+  nunca se manda `payment_method` (se omite por completo), para seguir sin
+  forzar débito/crédito/prepago.
+- **Impresión del comprobante del vendedor, ahora configurable**: antes
+  `print_on_terminal` estaba fijo en `'no_ticket'` sin ningún interruptor;
+  ahora lo decide `NegocioMercadoPago::printAutomaticoPara()` por negocio
+  (`'seller_ticket'` si está activado, `'no_ticket'` por defecto) — aplica
+  por igual a órdenes de tarjeta y de efectivo.
+- **3 interruptores nuevos en `negocio_mercadopago`**, cada uno
+  independiente a propósito (mismo criterio que `point_activado`):
+  `point_cash_activado` (cobro en efectivo por Point), `point_iva_seleccionable`
+  (la vendedora puede elegir Afecta/Exenta desde Ventas — si está
+  desactivado, toda venta se manda como Afecta), `point_print_automatico`.
+  Un negocio puede activar efectivo sin activar tarjeta por Point o
+  viceversa, pero ambos comparten las MISMAS máquinas sincronizadas
+  (`mp_point_terminal`) y la misma predeterminada por caja
+  (`caja_terminal_predeterminada`) — `PosController::index()` arma
+  `$pointTerminales` una sola vez si cualquiera de los dos está activado.
+- **Ventana Cobrar — interruptor Afecta/Exenta** (`#ivaFila`, solo si
+  `point_iva_seleccionable`): 2 botones siempre visibles junto a las formas
+  de pago (Opción A, elegida por el dueño entre 2 maquetas revisadas antes
+  de implementar — la otra alternativa, una pastilla desplegable, se
+  descartó por costar 2 toques para cambiar). Visible solo para
+  Efectivo/Tarjeta (Transferencia/Fiado/Mixto no mandan ninguna orden con
+  condición tributaria — Mixto queda **intacto a propósito**: su parte en
+  tarjeta por Point sigue sin este selector, se manda como Afecta por
+  defecto, igual que si la función no existiera). Arranca en Afecta en cada
+  venta nueva (`abrirCobrar()`), se conserva durante los reintentos de la
+  misma venta (nunca se resetea dentro de `cobrar()`), y se bloquea
+  mientras hay un cobro Point pendiente (`bloquearControlesPorPunto()`,
+  mismo candado que ya tenían las formas de pago).
+- **Ventana Cobrar — Efectivo por Point, un solo paso** (`#bloqueEfectivoPoint`
+  dentro de `#bloqueEfectivo`, solo si `point_cash_activado`): a propósito
+  **NO tiene su propio botón "Enviar a máquina"** como Tarjeta — el botón
+  **Cobrar/F2 hace todo el proceso de una vez** (pedido explícito del
+  dueño): valida el efectivo recibido como siempre, envía el cobro a la
+  máquina y espera la confirmación corta del servidor (mismo mecanismo de
+  reintentos ya usado para tarjeta), y **registra la venta en efectivo pase
+  lo que pase con Mercado Pago** — el dinero ya está físicamente en la caja
+  antes de llamar a la máquina, así que nunca tiene sentido bloquear el
+  cobro por esto. "Pagó con"/"Su cambio" **quedan siempre visibles** durante
+  todo el proceso (a diferencia de Tarjeta, que sí oculta el resto de la
+  ventana) — pedido explícito para que la vendedora pueda entregar el
+  vuelto sin perder esa información.
+  - Si la caja tiene una máquina predeterminada configurada, se muestra solo
+    una **nota compacta de 1 línea** ("Al presionar Cobrar se enviará el
+    pago en efectivo a {máquina}") en vez de un selector completo — ahorra
+    espacio vertical; el `<select>` (oculto) sigue existiendo en el DOM para
+    que `procesarEfectivoPoint()` lea su valor igual, y se muestra de verdad
+    solo si la caja no tiene predeterminada.
+  - **`efectivoPointUltimo`** (variable JS nueva, análoga a `puntoOrden` pero
+    mucho más simple): si registrar la venta falla DESPUÉS de que la
+    máquina ya aprobó el cobro, un reintento de la vendedora reutiliza ese
+    mismo resultado en vez de mandar una segunda orden real a la máquina.
+  - **`MpPointOrden::vincularSinConsumir()`** (nuevo, solo para efectivo):
+    cuando la orden no llegó a `'aprobada'` (rechazada/`revisar_medio`/
+    `error_conexion`/`conflicto_pendiente`/etc.), la venta en efectivo se
+    registra igual (`lib/pos.php::registrar_venta()`) y la orden queda
+    **vinculada a esa venta sin marcarse como verificada** — deja un rastro
+    trazable para que un admin la revise después contra Mercado Pago, sin
+    inventar una verificación que no ocurrió
+    (`venta_pagos.verificado_automaticamente` sigue en 0). Para tarjeta esto
+    **nunca pasa** — una orden de tarjeta que no llegó a aprobada nunca
+    tiene una venta esperándola (la vendedora cobra manualmente en su
+    lugar), así que se mantiene el comportamiento exacto de antes.
+  - **Validación del medio real, extendida a efectivo**: igual filosofía que
+    la ya existente para tarjeta — `MpPointOrden::MEDIOS_EFECTIVO_VALIDOS`
+    (`['cash']`, confirmado por la prueba física del dueño, a reconfirmar en
+    la primera prueba dentro de Minimark) se compara contra
+    `payment_method.type` antes de aceptar `'aprobada'`; cualquier otro
+    medio (tarjeta, QR, cuenta Mercado Pago) cae en `'revisar_medio'` igual
+    que hoy para tarjeta, con un mensaje que menciona qué medio sí se
+    detectó.
+  - **Órdenes huérfanas de efectivo**: `abrirCobrar()` ahora dispara
+    `consultarPendientePunto()` también cuando `POINT_CASH_ACTIVO` (antes
+    solo con `POINT_ACTIVO`), para que una orden de efectivo que haya
+    quedado "pendiente" por una caída del servidor a mitad del sondeo se
+    refresque sola contra la API real la próxima vez que se abre Cobrar
+    (sin esto, `MpPointOrden::activaParaCaja()` podría seguir bloqueando
+    intentos nuevos indefinidamente) — a propósito **sin** una pantalla de
+    recuperación propia para efectivo (innecesaria: el flujo nunca deja un
+    cobro "a medias" visible más de los ~12s que ya dura el envío).
+- **Advertencia de condición tributaria** (`MpPointOrden::advertenciaTaxes()`,
+  mismo criterio que la Verificación de transferencias): si Mercado Pago
+  confirma una condición tributaria distinta a la pedida, o no la informa,
+  `mensaje_error` queda con un aviso explícito que el POS muestra como
+  `toast()` aparte (nunca reemplaza la tarjeta verde de "Pago aprobado" —
+  solo se agrega al lado). Se lee de `taxes[0].payer_condition` en la
+  respuesta de Mercado Pago (`mpp_crear_orden()`/`mpp_consultar_orden()` ya
+  lo devuelven como `taxes_payer_condition`).
+- **Altura de la ventana Cobrar, ajustada**: `.pos-modal-cobrar` pasó de
+  460px a 530px fijos — el alto original no dejaba ningún margen (medido
+  con el navegador: 0px de sobra antes de este cambio), así que el
+  interruptor de IVA + el bloque de efectivo/tarjeta por Point generaban
+  scroll interno en `.cobrar-dinamico`. Verificado sin overflow en los 3
+  temas visuales, en los estados más altos (Tarjeta con selector de
+  máquina, Efectivo procesando el cobro) — con una vista previa estática
+  temporal que cargaba `assets/estilo.css`/`pos-temas.css` reales (mismo
+  patrón ya usado en el rediseño de Point de 2026-12-27), borrada al
+  terminar, nunca llegó a `git status`.
+- **Configuración** (`negocio_form.php`, sección nueva "Efectivo y condición
+  tributaria"): hoy son 3 interruptores en la sección "Configuración de
+  cobros" (ver «Ficha Editar negocio» más abajo). Sin permiso nuevo (configurar sigue siendo
+  `negocios`, solo admin).
+- **Registro en `venta_pagos`**: columna nueva `condicion_tributaria`
+  (`'afecta'`\|`'exenta'`\|NULL) para Efectivo/Tarjeta cuando el negocio
+  tiene el selector activado (NULL para Transferencia/Crédito y para quien
+  no usa esta función) — el servidor **siempre** revalida/fuerza la
+  condición efectiva antes de guardar, nunca confía en lo que mande
+  el navegador si `point_iva_seleccionable` está desactivado.
+- **Pruebas realizadas**: `scripts/prueba_mercadopago_point_etapa2.php`
+  (nuevo, mismo patrón que `scripts/prueba_avisos.php` — transacción que
+  siempre se revierte, nunca toca datos reales), **47/47 aserciones
+  correctas**: cuerpo de la orden (`taxes` en la raíz, nunca dentro de
+  `payments`; `default_type` solo para efectivo; `print_on_terminal`
+  configurable), `mapearEstadoLocal()` con las 2 listas de medios válidos,
+  `crearPendiente()`/`marcarEnviada()` guardando medio/condición,
+  advertencia de condición tributaria (coincide/no coincide/no informada),
+  `registrar_venta()` con efectivo aprobado (se consume, verificado=1) y
+  efectivo no aprobado (se vincula sin consumir, verificado=0, la venta se
+  registra igual), regresión de tarjeta (una orden rechazada nunca se
+  vincula a ninguna venta, a diferencia de efectivo), `anular_venta()`
+  liberando el vínculo sin reembolsar, y los 3 interruptores nuevos de
+  `NegocioMercadoPago`. **No probado con credenciales ni máquinas reales**
+  (fuera del alcance de esta sesión, a propósito) — pendiente que el dueño
+  haga la primera prueba física dentro de Minimark (ya había validado el
+  comportamiento de Mercado Pago con un script de prueba aparte, fuera de
+  este repo, antes de pedir esta implementación).
+- **Archivos**: `lib/esquema.sql`/`migrar.php` (las 6 columnas nuevas:
+  `negocio_mercadopago.point_cash_activado`/`point_iva_seleccionable`/
+  `point_print_automatico`, `mp_point_orden.medio`/`condicion_tributaria`,
+  `venta_pagos.condicion_tributaria`); `lib/mercadopago_point.php`
+  (`mpp_payer_condition()`, `mpp_crear_orden()` con `taxes`/`default_type`/
+  `print_on_terminal`, `taxes_payer_condition` en la respuesta);
+  `app/Models/MpPointOrden.php` (`MEDIOS_EFECTIVO_VALIDOS`,
+  `vincularSinConsumir()`, `advertenciaTaxes()`, medio/condición en
+  `crearPendiente()`/`marcarEnviada()`/`actualizarDesdeApi()`/
+  `mapearEstadoLocal()`); `app/Models/NegocioMercadoPago.php` (3
+  interruptores nuevos); `app/Controllers/PosApiController.php`
+  (`punto_enviar_cobro` con `medio_pago`/`condicion_tributaria`, `cobrar`
+  con `condicion_tributaria` por pago); `app/Controllers/PosController.php`
+  (`$pointCashActivo`/`$pointIvaSeleccionable`); `app/Controllers/
+  NegociosController.php` + `app/views/negocios/formulario.php` (sección
+  nueva); `app/views/pos/index.php` (HTML+JS: `#ivaFila`,
+  `#bloqueEfectivoPoint`, `procesarEfectivoPoint()`,
+  `continuarRegistroVenta()` extraído de `cobrar()`); `lib/pos.php`
+  (`registrar_venta()` con `condicion_tributaria` + `vincularSinConsumir()`
+  para efectivo); `assets/estilo.css`/`assets/pos-temas.css` (`.iva-btn`,
+  `.cobrar-efectivo-point`, `.pnt-maquina-nota`, alto de
+  `.pos-modal-cobrar`); `scripts/prueba_mercadopago_point_etapa2.php`
+  (nuevo).
+
+## Ficha «Editar negocio» (rediseño 2026-12-29)
+
+`negocio_form.php` es **un único formulario con secciones plegables**
+(`<details>` nativo, independientes): Información del negocio, Conexión con
+Mercado Pago, Verificación de transferencias, Máquinas de pago, Configuración
+de cobros y Configuración avanzada (Webhooks). Cada encabezado muestra resumen
+y estado aun cerrado; el navegador recuerda cuáles quedaron abiertas
+(`localStorage`, por negocio). Al crear un negocio solo existe la primera.
+Solo cambió la pantalla: los modelos, `lib/mercadopago*.php` y el POS no se
+tocaron.
+
+- **Archivos propios**: `assets/negocio-form.css` (todo con prefijo `.nf-`) y
+  `assets/negocio-form.js`, cargados solo por esta vista — un cambio acá no
+  alcanza a ninguna otra pantalla. Se retiraron de `estilo.css` las reglas
+  `.contenido-negocio`/`.form-pagina-negocio`/`.panel-datos-negocio`, que solo
+  usaba la versión anterior.
+- **Un solo "Guardar cambios"** (acción `guardar_cambios`,
+  `NegociosController::guardarCambios()`): reemplaza a `activar_*`/
+  `desactivar_*`, `guardar_mp_ventana`, `guardar_terminal_nombre`,
+  `toggle_terminal_habilitada` y `guardar_terminal_predeterminada`. El
+  navegador manda **solo los campos que cambiaron** (ausente = no tocar); el
+  servidor valida todo primero y escribe en **una transacción**: nunca queda
+  guardada la mitad. La auditoría conserva una línea por cambio, con los mismos
+  nombres de acción de antes.
+- **Acciones con botón propio** (`accionMercadoPago()`), porque hablan con la
+  API o reemplazan una credencial: `probar_conexion` (prueba cuenta **y**
+  máquinas de una vez, reemplaza a `probar_mp`/`probar_point`),
+  `guardar_mp_token`, `sincronizar_terminales`, `cambiar_modo_terminal`,
+  `guardar_point_webhook_secret`.
+- **Sin recargar ni perder lo editado**: el JS manda `X-Requested-With: fetch`
+  y recibe `{ok, tipo, mensaje, campo}`; después pide la página de nuevo y
+  reemplaza los trozos `[data-region]`. "Pendiente" = valor actual distinto del
+  valor por defecto del HTML (que siempre es lo guardado), así una acción nunca
+  borra cambios de otra sección. Al agregar un campo basta con darle `name` y
+  manejarlo en `guardarCambios()`; si un texto depende de lo guardado, va en un
+  `data-region`. Sin JavaScript, el formulario se envía normal (flash +
+  redirección).
+- **Credenciales**: los campos de token y clave de Webhooks no llevan `name`
+  (`data-suelto`): nunca viajan con "Guardar cambios" y siguen sin mostrarse.
+  Si falla la validación de un token nuevo y ya había uno, no se altera el
+  resultado de la última prueba del token vigente (antes la ficha pasaba a "No
+  conectado" aunque el token activo siguiera bien).
+- **Máquinas fuera de modo PDV** (ej. `STANDALONE`): se destacan en ámbar, en el
+  resumen y en su tarjeta, porque no reciben cobros enviados desde Ventas.
+
+## Listado «Negocios» (rediseño 2026-12-29)
+
+`negocios.php` muestra la **configuración** de cada negocio en modo de
+**consulta** (solo admin, permiso `negocios`): los cambios se hacen en
+`negocio_form.php`. La información comercial (ventas al momento) quedó
+reservada para el futuro Inicio, ver `docs/propuestas/`.
+
+- **Tarjeta cerrada**: ícono con el color del negocio, nombre, RUT, estado,
+  contacto, tres cifras (facturas, cajas abiertas, máquinas en PDV) y
+  verificación de transferencias. Un dato que falta se dice ("Sin correo") en
+  vez de omitirse, para que las tarjetas queden alineadas entre sí. **«Ver
+  detalles»** despliega conexión con Mercado Pago, cobros por máquina,
+  máquinas, cajas y otros datos.
+- **Archivos propios**: `assets/negocios-lista.css` (prefijo `.ng-`) y
+  `assets/negocios-lista.js`, cargados solo por esta vista. Los tamaños
+  responden al ancho de la tarjeta (`@container`), no al de la pantalla. Se
+  retiraron de `estilo.css` `.grid-negocios`/`.negocio-card`/`.nc-*`, que solo
+  usaba la versión anterior. Ícono nuevo `tienda` en `lib/ui.php`.
+- **Datos**: `Negocio::listadoConfiguracion()` (reemplaza a
+  `listadoConConteos()`) hace siempre **7 consultas**, sin importar cuántos
+  negocios haya; al agregar un dato, traerlo agrupado para todos y nunca dentro
+  de un ciclo. De las credenciales solo pregunta si existen (`IS NOT NULL`):
+  nunca se traen. `NegociosController::resumenDe()` lo traduce a textos.
+- **Nunca llama a Mercado Pago**: la conexión dice "Configurada" + fecha de la
+  última prueba guardada, no "Conectado". El modo PDV es el de la última vez que
+  se actualizó la lista de máquinas en la ficha.
+- **Un cobro por máquina figura "Activado" solo si puede funcionar**:
+  interruptor + credenciales + máquina habilitada (lo mismo que exige
+  `PosController`) y en modo PDV. Si no, dice en ámbar qué falta y suma al
+  número junto a «Ver detalles» (un negocio inactivo no suma).
+- **Cajas**: no existe una tabla de cajas; son las 3 opciones fijas de "Abrir
+  caja" (`NegociosController::CAJAS`) más cualquier otro nombre con máquina
+  predeterminada o abierto en ese momento.
+
+## Protección de las ventas pendientes (2026-12-29)
+
+**Regla de oro**: una venta sale de la cola del navegador SOLO cuando el
+servidor confirma que quedó **registrada** (`venta.id`) o **resguardada**
+(`revision: true`). Nunca se decide por el texto de un error. Reemplaza lo que
+decían «Atribución de ventas offline» y «Gestión de ventas pendientes de
+revisión» sobre `sincronizarCola()` y «solo consulta/descarte».
+
+- **`assets/pos-pendientes.js`** (`MMPendientes`): cola + red, compartido por
+  `pos.php` (incrustado con `readfile`, para que la copia sin internet nunca
+  quede sin él) y `caja.php` (como archivo). Guarda con `durability: strict` y,
+  si IndexedDB falla o se traba (plazo de 4 s), en `localStorage`.
+  `pedir()` clasifica los errores en `red | tiempo | servidor | sesion | caja |
+  rechazo | cancelado`.
+- **`sincronizar()`**: de a una, en orden, con Web Lock `minimark-cola` (una sola
+  pestaña). Sin conexión, sesión vencida o sin caja: corta y espera. Error de UNA
+  venta: anota la falla, espera 30 s · 2ⁿ (tope 15 min) y **sigue con las
+  demás**. Tras 5 fallas (o un rechazo) y si el registro normal vuelve a fallar,
+  pide `resguardar: true`: así no se reintenta para siempre.
+- **Acción `cobrar`** (`PosApiController::cobrar()`), en este orden: 1) ¿el `uuid`
+  ya está en `ventas` o `ventas_revision`? → se confirma, aunque la caja se haya
+  cerrado; 2) ¿de quién es? (`Venta::atribuir()`); 3) registrar. Una venta
+  `diferida` que el negocio rechaza se resguarda sola; una en vivo devuelve el
+  error para corregir. Mismo `uuid` con otro importe: 409 `uuid_usado` en vivo,
+  resguardo con `uuid` derivado si es diferida.
+- **Manda lo que pagó el cliente**: la caja envía `total_linea` y `promocion_id`
+  por línea; `calcular_lineas_venta()` los respeta. Costo y proveedor los pone el
+  servidor. Si el precio, la promoción o el producto cambió, la venta se registra
+  igual y se anota una fila `tipo = 'diferencia'`.
+- **`ventas_revision`**: columnas nuevas `tipo` (`bloqueada` | `diferencia`),
+  `venta_id`, `intentos`, `ultimo_intento_en`, `ultimo_error`; estados
+  `pendiente | registrada | revisada | descartada`. Auditoría → «Ventas por
+  revisar» permite **Reintentar** (`VentaRevision::reintentar()`: bloquea la
+  fila, usa la caja, vendedora, fecha y precios originales, no duplica) y «Está
+  bien» para una diferencia. Todo queda en `auditoria`.
+- **Caja original cerrada**: no se reintenta (descuadraría un corte ya emitido).
+  Un administrador la registra con «Regularizar» (sección siguiente) o la descarta.
+- **Cierre de caja** (`caja/index.php`): al entrar intenta subir la cola; si
+  queda algo, avisa y exige marcar «Entiendo que...». Nunca bloquea el cierre.
+  `CajaController::avisoVentasSinRegistrar()` lo deja en la nota y en Auditoría.
+- **Dos pestañas**: la primera usa el carrito `carrito`, la segunda `carrito2` y
+  parte vacía (Web Locks `minimark-pos-1/2`): nunca comparten el `uuid`.
+
+### Catálogo del POS
+
+- `cat_estado` (firma, fecha) se escribe en la **misma transacción** que los
+  productos; `cat_promos_<negocio>` guarda promociones y hora de la última
+  comprobación. `firmaCatalogo` describe lo que esa pestaña tiene en memoria.
+- Comprueba cada **60 s** solo si la pestaña está a la vista, y al volver de
+  suspensión, pestaña inactiva, celular bloqueado o sin red. Consulta una pestaña
+  (`minimark-catalogo`) y avisa a las demás por `BroadcastChannel`. Si falla:
+  10, 30 y 60 s. Una descarga incompleta, dañada o inesperadamente vacía **no
+  reemplaza** la copia (`descargaValida()`).
+- `firma_catalogo()` es un hash del contenido (`v2-`). Las promociones viajan en
+  cada comprobación, con las que empiezan en los próximos 7 días y sus fechas:
+  empiezan y vencen solas, también sin internet.
+- **Sin costos ni proveedor**: ni `catalogo`, ni `buscar`, ni los tickets en
+  espera los envían. Los cálculos internos siguen en el servidor.
+- **El ticket no se mueve solo**: cada línea conserva su precio y promociones
+  (`l.promos`). Si algo cambió, `avisoDeLinea()` lo dice bajo el nombre.
+- **Descargas parciales**: NO implementadas; el dueño decidió dejarlas para el futuro
+  (ver `docs/POS_DISENO.md`, sección 5).
+
+### Indicadores del POS
+
+Barra de estado, componentes `.pos-aviso-est` (`.pae-*`) y `.pos-estado-sync`:
+
+| Situación | Se ve |
+|---|---|
+| Todo bien, comprobando o falla momentánea | Solo «Conectado» |
+| Más de 15 min sin verificar, con conexión | 🟡 Precios sin verificar · Reintentar |
+| No hay lista de productos | 🔴 Sin lista de productos · Reintentar |
+| Equipo sin red | Sin conexión · Precios de las HH:MM |
+| Hay red, Minimark no contesta | Sin respuesta del servidor · Precios de las HH:MM |
+| Vuelve | Conexión recuperada (4 s) |
+| Ventas en cola | 🟡 N ventas pendientes de sincronización |
+| Con problemas o resguardadas | 🔴 N ventas requieren revisión |
+
+La conexión se decide por si el servidor **contesta** (`servidorRespondio()` /
+`servidorFallo()`), no por `navigator.onLine`: dos fallas seguidas la dan por
+caída y se pregunta con `ping` cada 15 s. Usar siempre `servidorDisponible()`.
+Ocultos no ocupan espacio. No agregar toasts que repitan lo mismo.
+
+**Pruebas**: `scripts/prueba_ventas_pendientes.php` (39 comprobaciones; escribe
+ventas ficticias, por eso solo acepta 127.0.0.1 y una base con «prueba» en el
+nombre).
+
+## Ventas fuera de cierre (2026-12-30)
+
+Venta en revisión cuya caja **ya se cerró**: un administrador la registra después,
+desde Auditoría → «Ventas por revisar» → **Regularizar**. Lógica en
+`App\Models\VentaFueraCierre` (`preparar`, `regularizar`, `conciliar`).
+
+- **La venta** queda en `ventas` con su `fecha`, `negocio_id`, `caja_sesion_id` y
+  `usuario_id` originales. **El corte y el turno cerrados no se modifican nunca**,
+  tampoco la caja abierta hoy. No llama a Mercado Pago ni emite boleta.
+- **Tabla `ventas_fuera_cierre`** (`venta_id` es la clave: una venta se regulariza
+  una vez): quién y cuándo, corte, efectivo, `posterior_cierre`, inventario omitido
+  y conciliación. Los nombres se copian porque los usuarios se borran de verdad;
+  por lo mismo `ventas_revision` tiene `responsable_nombre` y `vendedora_nombre`.
+- **REGLA PARA INFORMES**: los que suman `cortes` (Inicio, panel del negocio, por
+  categoría, gráfico) deben sumar **además** `VentaFueraCierre::sumas()`, por la
+  fecha original de la venta. Los que leen `ventas` ya la incluyen: no sumarla otra
+  vez. Regularizar puede cambiar el total de un mes pasado; es lo correcto.
+- **Conciliación del efectivo**: diferencia del corte − efectivo de estas ventas
+  (sobrante 5.000 − 5.000 = cuadra). Se calcula y se muestra en `corte.php`; no se
+  escribe en el corte. Estados `pendiente | en_caja | no_en_caja` (exige nota) `|
+  no_aplica` (sin efectivo). Lo vendido después de cerrar no entra en el cálculo.
+- **Inventario**: descuenta una vez, con su motivo en el kardex. Si el producto se
+  contó o ajustó después de la venta, el administrador marca si ya quedó con su
+  cantidad real, para no descontarlo dos veces.
+- **Duplicados**: `FOR UPDATE` sobre la fila y la caja, `ventas.uuid` único y
+  `exigirPagosLibres()` (un pago de Mercado Pago ya asociado a otra venta la
+  bloquea). Si en 24 h hubo otra venta igual, solo avisa: decide la persona.
+- **Caja abierta** → «Reintentar»; **cerrada** → «Regularizar». Exige `rol = admin`
+  en el modelo, no solo en la pantalla.
+- **Descartar no borra**: la fila queda completa, con motivo y responsable.
+- **Prueba**: `scripts/prueba_fuera_de_cierre.php` (54 comprobaciones, mismas
+  condiciones). Prueba manual: `docs/PRUEBAS_MANUALES.md`.
+
+## Costos, IVA y ganancia (2026-12-30)
+
+Corrige los ocho puntos de `docs/propuestas/auditoria-costos-iva.md`. Sin cambios de base de datos.
+- **Regla**: todo costo se guarda **neto**; todo precio de venta incluye IVA. Costo NULL o 0 significa
+  «sin costo registrado», nunca «gratis».
+- **Ganancia**: solo `ganancia_de_turno()` (`lib/pos.php`), por línea: venta sin IVA − costo guardado al
+  vender. Manda la condición con que se cobró (`venta_pagos.condicion_tributaria`); con pago mixto se
+  reparte por monto; sin condición (transferencia, fiado) decide `venta_items.afecto_iva`. En un cobro
+  aprobado por la máquina se guarda la condición de la orden, no la que diga el navegador.
+- **Sin costo**: esas líneas quedan fuera. `ganancia_parcial` y `ventas_sin_costo` lo avisan; si ninguna
+  tiene costo, `ganancia` es NULL. Nada de esto se envía a la caja.
+- **`cortes.ganancia`** es correcta solo desde este cambio y no indica si es parcial. Los cierres
+  anteriores no se recalcularon. Ninguna pantalla la muestra: para mostrar ganancia, usar
+  `ganancia_de_turno()`, que se calcula desde las ventas y sirve también para turnos antiguos.
+- **Balance** (Inicio, panel del negocio) no cambió: es movimiento de dinero, con IVA.
+- **Excel**: `numero_escrito()` (`lib/ui.php`) entiende coma o punto decimal. El costo se importa y exporta
+  con centavos; la venta, en pesos. El archivo no dice si el costo trae IVA: la pantalla pide neto.
+- **Compras**: se indica si los costos son netos o con IVA y se guardan netos. `leer_lineas_compra()`
+  rechaza todo si una línea no se entiende, y lo escrito se conserva. No cambia el costo del producto.
+- **Calculadora**: al reabrir, recupera el costo en pesos con IVA del que salió el neto, así que sugiere
+  lo mismo (1.800.000 combinaciones sin diferencias).
+- **Cantidades** (Compras e Inventario: ajuste, merma, mínimo y conteo): una sola función,
+  `leer_cantidad()` (`lib/pos.php`). «1.5» y «1,5» son uno y medio, hasta 3 decimales; «1.500» se rechaza
+  por ambiguo. Solo «Sumar/restar» y merma admiten signo. Un conteo con una cantidad mala no carga nada
+  (un código desconocido sí se informa y se salta, como antes). Lo escrito vuelve a la pantalla. No usar
+  `parsear_monto()` para cantidades: ahí el punto siempre es de miles.
+- **Enteros o decimales según el producto**: el inventario acepta decimales en todos, como antes; no se
+  limita por `tipo_venta`. La regla por unidad solo existe en Reposición (kilo admite decimales). El
+  carrito de la caja y Reposición ya leían bien la coma y el punto: no se tocaron.
+- **Pendientes para futuras actualizaciones** (decisión del dueño, 2026-12-30):
+  1. Casi ningún producto tiene costo (2 de 3.962 en la base local): hay que completarlos.
+  2. Ninguna pantalla muestra la ganancia ni si es parcial; falta decidir dónde.
+  3. Cuatro cierres antiguos conservan la ganancia mal calculada, sin mostrarla (no se tocan).
+  4. El Excel no dice si el costo trae IVA; hoy solo se avisa en pantalla.
+  5. Transferencias y fiados no registran si la venta fue exenta; decide el producto.
+- **Pruebas**: `php scripts/prueba_costos.php` (74; base propia).
+
+## Formulario de producto y calculadora (2026-12-30)
+
+`producto_form.php` (crear y editar; permiso `productos`, admin y vendedoras). Reemplaza el
+diseño del 2026-11-29. Maqueta aprobada y capturas: `docs/propuestas/producto-form/`.
+
+- **Archivos**: `ProductosController::formulario()`, `app/views/productos/formulario.php`,
+  `assets/producto-form.css` y `assets/producto-form.js`. Todo el estilo cuelga de `.pf`; los cortes
+  para celular miran el ancho del marco (`@container`), porque el panel tiene menú lateral.
+- **`productos.precio_costo` es siempre NETO** (regla permanente; sin cambios de base de datos). Con
+  «Costo con IVA», el servidor lo divide por 1,19 y guarda dos decimales; al reabrir se muestra neto,
+  así que nunca se descuenta dos veces. Ese costo se copia a `venta_items.costo_unitario` y valoriza
+  el Inventario. **Los costos anteriores y los del Excel se toman como netos**: nada los convierte.
+- **Calculadora** (`sugerirPrecio()`): venta neta = costo neto / (1 − margen); con IVA, × 1,19; se
+  redondea hacia arriba una sola vez, al final. El margen real es sobre la venta neta. Usa enteros:
+  un precio que ya es múltiplo exacto no sube otro tramo. Un costo neto con decimales tiene 2
+  centavos de tolerancia, por el redondeo al quitar el IVA.
+  Ejemplo: $1.000 neto, 35 % → $1.830,77 → $1.850; ganancia $554,62; margen 35,68 %.
+- **Es opcional**: margen, IVA y redondeo no se guardan ni tienen relación con el IVA de Cobrar. El
+  precio de venta cambia solo al escribirlo o con «Usar precio».
+- **Costo**: vacío guarda NULL; un 0 que ya existía se muestra vacío y se conserva en 0, para no
+  anotar un cambio falso en el historial. `840.34` se rechaza (`parsear_monto()` leería 84034).
+- **Precio de venta**: ahora debe ser mayor que cero (antes se aceptaba 0).
+- **Al volver con errores** se conserva todo, también proveedores, principal y disponibilidad.
+- **Lector de códigos**: su Enter pasa al campo siguiente; nunca guarda.
+- **Salir sin guardar**: X, Cancelar, menú, Atrás y Cerrar sesión preguntan con la ventana propia;
+  recargar o cerrar, con la del navegador. Se compara contra lo guardado (`foto()`): deshacer un
+  cambio a mano también cuenta, y las opciones de la calculadora no. Para detectar Atrás se agrega
+  un paso al historial con el primer cambio. Al decidir salir se apaga `window.AVISO_SALIDA`, para que
+  el aviso de «caja abierta» no pregunte otra vez.
+- **Guarda sin recargar** (`X-Requested-With: fetch` → JSON): sin internet, con la sesión cerrada o con
+  un dato rechazado, lo escrito sigue en la pantalla y protegido. Con la sesión renovada en otra
+  pestaña recibe el token vigente y reintenta una vez. Sin JavaScript usa el envío normal.
+- `productos_proveedor_buscar.php` sin texto devuelve los primeros 50 proveedores (antes, ninguno).
+- **Pruebas**: `php scripts/prueba_producto_form.php` (42; copia y base propias, el cálculo usa Node).
+
+## Ventana Cobrar (2026-12-30)
+
+Rediseño aprobado por el dueño sobre la maqueta de `docs/propuestas/ventana-cobrar/`.
+**Reemplaza todo lo que las secciones de Mercado Pago dicen sobre la pantalla de Cobrar**
+(los ids `#bloque…`, `.cobrar-…`, `.pnt-…`, `.mp-verif-…` e `.iva-btn` ya no existen). Las
+reglas del servidor descritas ahí siguen vigentes salvo lo que se indica acá.
+- **Archivos**: `assets/pos-cobrar.js` va incrustado con `readfile()` dentro del script de
+  `app/views/pos/index.php` (usa sus funciones y abre sin internet); `assets/pos-cobrar.css`
+  tiene el estilo (prefijo `cob-`, sobre las piezas `rp-` de `reportes.css`). Ambos CSS están
+  en la caché de `sw.js` (`pos-v5`).
+- **Un estado y un dibujo**: todo vive en `cob` y se pinta en `cobPintar()`. El botón
+  principal es siempre `.cob-ok`; **F2 presiona ese botón**, sin camino propio. Tecla
+  mantenida y doble clic no repiten nada.
+- **Con máquina disponible**, Tarjeta y Mixto se envían a ella; registrar sin enviar exige
+  «Cobrar manualmente», y «Volver a usar la máquina» deshace esa elección.
+- **Solo la X cierra**; Escape y el clic afuera la iluminan. Se bloquea únicamente mientras
+  se registra. Con un cobro en la máquina pide confirmación.
+- **La venta viaja completa con el cobro**: `punto_enviar_cobro` la guarda en
+  `mp_point_orden.venta_uuid` y `venta_datos` antes de llamar a Mercado Pago. Lo que se
+  registra al aprobarse es esa venta, no lo que haya después en el carrito. Lo agregado
+  después del pago queda en el carrito como venta nueva.
+- **Estado `envio_incierto`**: Mercado Pago no respondió o dio un error 5xx. **No es un
+  fallo**: bloquea otro cobro hasta aclararlo, y nadie puede liberarlo a mano (`punto_descartar`
+  ya no existe). Un `creando` de más de 40 s pasa a este estado.
+- **«Consultar estado del pago»**: Point no permite buscar una orden por referencia, así que se
+  consulta repitiendo el mismo envío con la misma clave de idempotencia (`reenviar: true`):
+  Mercado Pago devuelve la orden original, o crea esa única si nunca le había llegado. Luego
+  `MpPointOrden::refrescar()` lee su estado actual. La clave dura 24 h: desde las 23 h ya no se
+  repite, y esa caja no puede cobrar mientras siga abierto el turno. Al consultar,
+  solo 400 y 422 cuentan como «no se creó». La primera consulta es automática a los 3 s; al
+  recuperar un cobro tras recargar no, porque el cliente pudo haberse ido.
+- **`cobrar` consulta antes**: si esa venta tiene un cobro con tarjeta aprobado, pendiente o
+  incierto que no viene incluido, responde 409 (`MpPointOrden::tarjetaSinResolver()`).
+- **Pago aprobado sin venta**: antes de llamar a `cobrar`, la venta queda en la cola del
+  equipo. Si falla se muestra «Pago aprobado · Registro pendiente», y «Reintentar registro»
+  pregunta primero con `venta_estado`. Mientras exista ese pago el servidor no manda otra
+  orden por esa venta (`ya_pagado`) y `cobrar` rechaza registrarla con otro medio (409).
+- **Recuperación**: el cobro en curso se anota en IndexedDB (`meta.cobro_en_curso`) antes de
+  enviarlo. Al abrir el POS y al presionar Cobrar se consulta `punto_pendiente`. Sin internet
+  vale lo anotado, y la vendedora confirma lo que muestra la máquina.
+- **Unión posterior**: si la venta se registró antes de que Mercado Pago confirmara, el pago
+  se une a ella por su uuid. Si esa venta se cobró con otro medio, se une igual y queda
+  `posible_cobro_repetido` en Auditoría.
+- **Dos envíos a la vez**: candado `GET_LOCK` por turno de caja. Si la venta ya está pagada
+  se comprueba después de refrescar la orden anterior; hacerlo antes dejaba un hueco.
+- `punto_enviar_cobro` responde de inmediato: ya no espera 9 segundos.
+- **Pago aprobado con la caja cerrada**: `MpPointOrden::derivarDeCajasCerradas()` pasa la venta
+  guardada a `ventas_revision`. De ahí en adelante es el flujo existente: «Requiere atención»,
+  Auditoría → Ventas por revisar y `VentaFueraCierre`, que no toca el corte. Se llama al cerrar
+  una caja, en el Inicio del administrador, en Auditoría y en el webhook; repetirla no duplica
+  (uuid único). Con `true` pregunta además por hasta 3 cobros que seguían en la máquina al cerrar
+  (últimos 7 días). Nunca envía ni repite un cobro, y una falla suya no impide cerrar la caja.
+- **Límite conocido**: un `envio_incierto` cuya caja se cierra no se deriva, porque no hay
+  confirmación de pago ni número de orden que consultar.
+- **Webhook**: usa `refrescar()`. Antes no pasaba el medio de pago y un cobro con tarjeta aprobado
+  quedaba en `revisar_medio`.
+- **Al publicar**: ejecutar `migrar.php` junto con el código. Sin las dos columnas no se
+  puede enviar un cobro.
+- **Prueba**: `php scripts/prueba_cobrar.php` (81 comprobaciones; copia, base y Mercado Pago
+  simulado propios; `--servir` la deja abierta para el navegador).
+
+## Reportes y sugerencias (2026-12-30)
+
+Las vendedoras avisan un problema o proponen una mejora; el administrador los recibe en una
+bandeja. Sin chat, sin IA y sin servicios externos.
+
+- **Piezas**: `ReportesController`, `App\Models\Reporte` (SQL propio), `views/reportes/`,
+  `assets/reportes.js` y `reportes.css` (prefijo `rp-`). `_panel.php` es el mismo formulario en
+  `reportes.php` y en la ventana del POS, que lo pide a `reportes_api.php?accion=ventana`.
+- **Tablas**: `reportes` (el `id` es el número visible, #004), `reporte_imagenes`,
+  `reporte_historial`. Los nombres de persona y negocio se copian, porque los usuarios se borran.
+- **Entradas**: vendedora, Herramientas y POS → Opciones; administrador, menú lateral con contador
+  de pendientes (`Reporte::contarPendientes()`, nunca lanza: sin migrar, el menú sigue abriendo).
+- **Datos automáticos**: negocio y caja (sesión de caja abierta; si no, el único negocio), página,
+  equipo, sistema, navegador, resolución y versión. De la página se guarda solo el nombre del
+  archivo, nunca parámetros. Desde el menú la página queda vacía si no se sabe de dónde venía.
+- **Imágenes**: hasta 5 JPG o PNG. El navegador las reduce (4 megapíxeles) y el servidor las
+  comprueba y redibuja con `imagen_factura_a_jpeg()`, la misma función de Facturas. Van a
+  `documentos/reportes/{id}/` y se sirven solo por `reporte_imagen.php`, que responde 404 si el
+  reporte es de otra persona.
+- **Duplicados**: `solicitud` (UNIQUE) la crea el navegador por formulario y se conserva en los
+  reintentos; repetir un envío devuelve el mismo número.
+- **POS**: ventana `<dialog>` aparte. No recarga, no usa el carrito y sus teclas no llegan a la
+  caja. Cerrarla conserva lo escrito hasta recargar la página. El botón del menú aparece solo si
+  `reportes.js` cargó. Necesita internet: no hay cola sin conexión.
+- **Estados**: pendiente, revision, desarrollo, solucionado, descartado (cualquiera a cualquiera).
+  **Prioridad** 1 crítica a 4 baja; nace en 3. La vendedora ve estado y respuesta; no ve prioridad
+  ni anotaciones privadas. El historial anota que la nota cambió, sin copiarla.
+- **«Copiar para Claude»** (`Reporte::textoParaClaude()`): plantilla fija, sin IA. No incluye el
+  nombre de la persona, la respuesta ni las anotaciones.
+- **Inicio del administrador**: `InicioAdmin::avisos()` agrupa por negocio los problemas sin
+  resolver y las sugerencias pendientes. Son los únicos avisos con `directo`: enlazan a la bandeja
+  filtrada en vez de abrir una ventana.
+- **Pruebas**: `php scripts/prueba_reportes.php` (`--servir` la deja abierta con datos ficticios).
+- **Al publicar**: ejecutar `migrar.php` junto con el código.
+
 ## Convenciones importantes
 
 - **Sesión de 30 días**: la caja de un almacén no puede pedir contraseña cada
@@ -4874,6 +6291,39 @@ subir a producción.**
 - **El usuario no es desarrollador**: explicá decisiones en términos prácticos.
   Cuando un cambio requiera tocar la BD del servidor o subir archivos, dale pasos
   concretos de cPanel, no jerga.
+
+## Publicar una versión
+
+1. Subir `VERSION_WEB` y su fecha (`lib/version.php`) y registrar la versión en `docs/CAMBIOS.md`.
+2. Correr las pruebas de `scripts/` y `smoke.php`.
+3. `php scripts/empaquetar.php CARPETA` arma `Minimark_vX.Y.Z.zip` desde una **lista blanca**: un
+   archivo de un tipo nuevo detiene el armado en vez de colarse. No lleva `config.php`,
+   `instalar.php`, pruebas ni documentación.
+4. `php scripts/prueba_actualizacion.php ZIP v1.1.0` lo prueba con el Apache y MySQL de XAMPP, en
+   carpeta y base propias que borra al terminar: datos ficticios de Fiados, extracción, ingreso
+   antes de migrar, `migrar.php` dos veces, comparación fila por fila, permisos, archivos
+   bloqueados y vuelta al código antiguo. Un tercer argumento permite usar un respaldo `.sql`.
+5. Commit, etiqueta `vX.Y.Z` y push, con autorización del dueño. **El repositorio es público**:
+   antes de subir, buscar claves, correos, RUT y capturas con datos. Las capturas de
+   `docs/propuestas/` y las maquetas del Inicio (v2 y v3) no se versionan: están solo en el PC del dueño.
+
+Correrlas de a una: varias usan los mismos puertos y, a la vez, fallan sin que haya un error.
+Las pruebas `prueba_ventas_pendientes.php` y `prueba_fuera_de_cierre.php` necesitan una copia
+servida en 127.0.0.1, con una base cuyo nombre contenga «prueba»; las demás se arman solas.
+
+## Pendientes conocidos (2026-12-30)
+
+Ninguno impide la marcha blanca. No resolverlos sin que el dueño lo pida.
+- **Probar con equipos reales**: ventana Cobrar rediseñada con la máquina Point, cámara de facturas
+  en Android y iPhone, y la caja sin internet en el Chrome del negocio.
+- **Lectura de facturas con IA**: Haiku 5.5 no se ha probado contra la API real ni medido con
+  facturas reales (tiene costo; ver «Facturas: lectura con IA en tres estados»).
+- **Costos y ganancia**: los cinco puntos de «Costos, IVA y ganancia».
+- **Ingresos** suma por cierre y el Inicio por fecha de cada venta: falta unificar el criterio.
+- **Un cobro `envio_incierto`** cuya caja se cierra no pasa solo a revisión (ver «Ventana Cobrar»).
+- **Respaldos**: `uploads/precios_fv/`, `documentos/reportes/` y `config.php` no entran en ningún
+  respaldo automático (`docs/DESPLIEGUE.md`, 7.5).
+- **Pedidos a proveedores**: diseñado, sin construir. **Boleta del SII**: fuera de alcance.
 
 ## Qué NO hacer aquí
 

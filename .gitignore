@@ -24,6 +24,9 @@ web/documentos/facturas/*
 web/documentos/respaldos/*
 !web/documentos/respaldos/.gitkeep
 
+# Servidor web: imágenes de Reportes y sugerencias
+web/documentos/reportes/
+
 # Servidor web: fotos subidas por los usuarios (Frutas y Verduras, etc.)
 web/uploads/precios_fv/*
 !web/uploads/precios_fv/.gitkeep
@@ -42,3 +45,12 @@ _respaldos_web/
 web/_privado/*
 !web/_privado/.htaccess
 !web/_privado/.gitkeep
+
+# Propuestas de diseño: las capturas pueden mostrar datos reales (este repositorio es público)
+web/docs/propuestas/**/capturas/
+web/docs/propuestas/inicio-administrador-v2/maqueta.html
+web/docs/propuestas/inicio-administrador-v3/maqueta.html
+web/docs/propuestas/inicio-administrador-v3/referencia-Minimark-A-Locales.html
+
+# Claves y tokens de Mercado Pago
+token.local.php

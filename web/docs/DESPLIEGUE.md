@@ -2,126 +2,79 @@
 
 No hay CI/CD: todo se sube a mano por el Administrador de archivos de cPanel.
 
-> **Dos instalaciones en transición (actualizado 2026-12-26)**: hoy conviven
-> dos subdominios con el mismo código en el mismo cPanel, pero con roles ya
-> invertidos respecto a como arrancó la migración:
-> - **`app.minimark.cl`** es el destino real de las actualizaciones de código
->   de ahora en adelante. Hoy tiene **v1.0.2** instalada; de los módulos del
->   sistema, **solo Fiados está en uso real** (clientes/fiados/abonos con
->   datos reales) — la "marcha blanca" completa (resto de los módulos,
->   negocios y usuarios operando a diario) todavía **no comenzó**. Usá la
->   sección "Actualizar el servidor" de abajo para subir cada versión nueva
->   ahí — **nunca se parte de cero**, porque ya tiene datos reales de Fiados
->   que no se pueden perder (ver la nota de respaldo de esa sección).
-> - **`admin.minimark.cl`** es la instalación anterior, **fuera del alcance
->   de las actualizaciones de código**: no se toca, no se actualiza, no se
->   apaga, hasta que el dueño decida qué hacer con ella. No sigas ninguna
->   sección de este documento contra ese dominio salvo que se indique
->   explícitamente lo contrario.
-> - La sección "Instalación desde cero" de abajo ya no aplica a ninguno de
->   los dos (ambos arrancaron de cero hace tiempo) — queda solo como
->   referencia para una instalación nueva futura (otro negocio, otro
->   ambiente de prueba).
-> Los ejemplos de ruta de abajo usan el docroot real de cada subdominio tal
-> como lo mostró cPanel al crearlos: `/home/migue492/admin.minimark.cl` y
-> `/home1/migue492/app.minimark.cl` (**el prefijo cambia, "home" vs
-> "home1" — no es un error de tipeo**, cPanel les asignó discos distintos).
-> Para ver el de tu cuenta: cPanel → *Dominios* → la fila del subdominio
-> muestra su "Document Root" real.
+> - **`app.minimark.cl`** (`/home1/migue492/app.minimark.cl`) es el único destino. Tiene datos
+>   reales de Fiados: **siempre se actualiza, nunca se instala de cero**.
+> - **`admin.minimark.cl`** queda fuera de todo: no subir ni ejecutar nada ahí.
+> - Confirmar la carpeta en cPanel → *Dominios* → «Document Root» antes de extraer.
 
 ---
 
 # Actualizar el servidor (caso normal)
 
-Esto es lo que se hace cada vez que hay cambios en `web/` para subir —
-incluidos los que están pendientes ahora mismo: el Router de punto único de
-entrada (ya no hay archivos puente como `pos.php`/`usuarios.php`/etc., todo
-pasa por `index.php` + `.htaccess`) y la carpeta `documentos/` (reemplazó a
-`almacen_pdf/`/`respaldos_pdf/`). Ver `web/docs/bitacora-migracion.md`,
-Fases 19-21, para el detalle de esos dos cambios.
+El ZIP se arma y se prueba según `web/CLAUDE.md`, «Publicar una versión». Hacerlo con las cajas
+cerradas y sin ventas pendientes de subir.
 
-## 1. Antes de subir (red de seguridad)
+## 1. Antes de subir
 
-1. cPanel → **Copia de seguridad** → *Descargar una copia de seguridad completa
-   de la cuenta* (o al menos un respaldo de la base por phpMyAdmin:
-   **Exportar**, formato SQL).
-2. Confirma que `lib/version.php::VERSION_WEB` ya quedó con el número
-   correspondiente (SemVer — ver `web/CLAUDE.md` → «Versionado») antes de
-   etiquetar: la versión que ve "Configuración → Información del sistema"
-   tiene que coincidir con el tag.
-3. En el repo, etiqueta la versión que vas a publicar:
-   `git tag vX.Y.Z && git push --tags` (reemplaza el antiguo
-   `go-live-AAAA-MM-DD`/`respaldo-AAAA-MM-DD` — ver «Versionado» en
-   `web/CLAUDE.md`).
+1. Anotar la versión actual: Configuración → Información del sistema.
+2. phpMyAdmin → la base de app.minimark.cl → **Exportar** → SQL → descargar. Abrirlo
+   con el Bloc de notas: debe contener «INSERT INTO `fiados`» y terminar con «COMMIT;» y unas
+   líneas más. Si está cortado, no seguir.
+3. Administrador de archivos → comprimir la carpeta de `app.minimark.cl` completa y descargarla:
+   trae el código anterior, `config.php`, `documentos/` y `uploads/`. Guardarla en privado y
+   **borrar ese comprimido del servidor**.
+4. Guardar el resultado de estas dos consultas (phpMyAdmin → SQL). Solo leen:
 
-## 2. Qué subir
+```sql
+SELECT
+  (SELECT COUNT(*) FROM clientes) AS clientes,
+  (SELECT COUNT(*) FROM fiados)   AS n_fiados,
+  (SELECT COUNT(*) FROM abonos)   AS n_abonos,
+  (SELECT COALESCE(SUM(monto),0) FROM fiados) AS total_fiado,
+  (SELECT COALESCE(SUM(monto),0) FROM abonos) AS total_abonado,
+  (SELECT COALESCE(SUM(monto),0) FROM fiados)
+    - (SELECT COALESCE(SUM(monto),0) FROM abonos) AS saldo_total;
+```
 
-Todo el contenido de la carpeta `web/` del repo **tal cual está**, con dos
-excepciones: **nunca subas `config.php`** (tiene las claves reales del
-servidor; cada ambiente tiene el suyo y no viaja por git ni por FTP) y
-**no subas `scripts/prueba_avisos.php`** (script de prueba manual, de uso
-exclusivo en tu PC — ya se autolimita a `localhost` por diseño, pero no
-tiene sentido llevarlo a un servidor real). Todo lo demás — incluidos
-`index.php`, `app/` completo, `.htaccess`, `documentos/` (con su
-`.htaccess` adentro), `logs/` (con el suyo) — se sube igual, son parte del
-código.
+```sql
+SELECT c.id, c.negocio_id, c.nombre, c.apellido,
+  (SELECT COALESCE(SUM(f.monto),0) FROM fiados f WHERE f.cliente_id = c.id)
+  - (SELECT COALESCE(SUM(a.monto),0) FROM abonos a WHERE a.cliente_id = c.id) AS saldo
+FROM clientes c ORDER BY c.id;
+```
 
-1. Comprime el **contenido** de `web/` en un `.zip` (excluyendo `config.php`
-   y la carpeta `.git`; los `.md` son inofensivos, el `.htaccess` ya los
-   bloquea por web).
-2. cPanel → **Administrador de archivos** → entra al docroot del subdominio
-   → sube el zip → **Extraer** ahí, **sobreescribiendo** lo que ya existe.
-   `index.php` debe quedar en `/home1/migue492/app.minimark.cl/index.php`.
-   La extracción solo agrega/sobreescribe archivos del zip — nunca borra lo
-   que ya está en el servidor y no viene en el zip, así que `config.php`,
-   los PDF de `documentos/facturas/`, las fotos de `uploads/precios_fv/` y
-   los logs quedan intactos (el zip de distribución ni siquiera los
-   incluye — solo trae las carpetas vacías con su `.htaccess`).
-3. Confirma que `config.php` del servidor sigue intacto (no lo tocó la
-   extracción — si tu zip no lo incluía, no hay riesgo).
+No unir `clientes`, `fiados` y `abonos` en un mismo `JOIN`: duplica montos.
 
-## 3. Correr las migraciones
+## 2. Subir y migrar
 
-Entrar a `https://app.minimark.cl/migrar.php` como administrador.
+1. Subir el ZIP a la raíz de `app.minimark.cl` y **Extraer** ahí, sobrescribiendo. No borra nada
+   que no venga en el ZIP. Después, borrar el ZIP del servidor.
+2. Entrar como administrador a `https://app.minimark.cl/migrar.php` → «Confirmar y ejecutar
+   migración». Debe terminar en «Listo. Migraciones aplicadas.». Repetirla no cambia nada.
+   Hasta ejecutarla, no usar la caja ni cargar facturas.
 
-Es **aditivo e idempotente**: crea las tablas/columnas que falten y
-reubica lo que corresponda (ej. la Fase 21 reordena los PDF existentes a
-`documentos/facturas/{slug}/{año}/{mes}/`) — **nunca borra datos**. Se puede
-correr tantas veces como haga falta; si no hay nada pendiente, no hace nada.
+`migrar.php` solo agrega tablas y columnas. Las eliminaciones que contiene son de datos ya
+retirados en versiones de 2026 (sincronización por tokens, columnas antiguas de productos) y no
+tocan Fiados. Se deja en el servidor: exige sesión de administrador.
 
-`migrar.php` **se deja en el servidor a propósito** (a diferencia de los
-utilitarios de un solo uso, que ya no existen — ver más abajo): se necesita
-de nuevo cada vez que el esquema cambia.
+## 3. Verificación
 
-## 4. Verificación post-despliegue
+1. Repetir las dos consultas: **los números deben ser idénticos**.
+2. Configuración → Información del sistema muestra la versión nueva.
+3. Deben responder *403*: `/config.php`, `/lib/esquema.sql`, `/logs/app.log`. Una dirección
+   inexistente responde 404.
+4. Entrar como vendedora: no ve Ingresos, Negocios, Usuarios ni Configuración.
+5. Abrir una factura con PDF y una foto de Frutas y Verduras.
+6. Antes de vender: abrir una caja, una venta de prueba en efectivo, anularla y cerrar.
+7. En cada caja abierta, cerrar y volver a abrir la ventana: el programa guardado se renueva solo.
 
-1. `http://app.minimark.cl` → redirige a **https** (301). El candado aparece.
-2. **Rutas protegidas** (deben dar *403 Forbidden*): `…/config.php`,
-   `…/lib/esquema.sql`, `…/CLAUDE.md`, `…/.git/config`, `…/logs/app.log`,
-   cualquier cosa dentro de `…/documentos/`.
-3. Una dirección que no exista (ej. `…/esto-no-existe.php`) → **404** limpio
-   de la aplicación (confirma que el Router está activo, no un 404 crudo de
-   Apache).
-4. **Login** con tu admin real. Entra con un usuario **Vendedor**: no debe
-   ver Ingresos/Negocios/Usuarios, y un negocio que no tiene asignado no
-   aparece ni escribiendo su URL directo.
-5. Abrir una factura con PDF real → **Ver PDF** descarga el archivo
-   (confirma `documentos/facturas/` y `VerPdfController`).
-6. **"Agregar factura"** (`panel_facturas.php`) sube un PDF de prueba y la IA
-   devuelve los datos de cabecera en el pop-up de verificación (confirma que
-   `config.php['anthropic']` o la clave guardada en Configuración están
-   bien, y que `documentos/facturas/_tmp/` es escribible). **Ojo**: el
-   endpoint viejo `api/facturas.php` (sincronización con la app de
-   escritorio) **ya no existe** — se retiró el 2026-12-10, no es parte de
-   esta verificación aunque alguna guía vieja lo mencione.
-7. Si tocaste algo del POS: abrir caja, una venta de prueba, cerrar caja —
-   el corte debe aparecer en Ingresos.
+## 4. Volver atrás
 
-## 5. Si algo sale mal (rollback)
-
-Restaura el respaldo de la base (paso 1) y vuelve a subir la versión anterior
-del código (el `git tag` del paso 1). Como nunca se borran datos en el camino
-de ida, en la práctica alcanza con resubir el código viejo.
+1. Extraer encima el comprimido de la versión anterior. La base ampliada sirve también para el
+   código antiguo (probado de 1.2.0 a 1.1.0, 1.0.1 y 1.0.0), así que **normalmente basta con esto
+   y no se pierde lo registrado después de actualizar**.
+2. Restaurar la base solo si los datos quedaron mal: borra todo lo anotado desde el respaldo.
+   Antes, exportar la base tal como está.
 
 ---
 
@@ -170,8 +123,8 @@ mano: el propio asistente crea todas las tablas.
 
 ## 3. Subir el código
 
-Igual que el paso 2 de "Actualizar el servidor" arriba: todo `web/` menos
-`config.php` (que en una instalación nueva ni siquiera existe todavía — lo
+El ZIP de actualización no sirve aquí, porque no trae `instalar.php`. Subir todo `web/`
+desde Git menos `docs/`, `scripts/prueba_*` y `config.php` (que en una instalación nueva ni siquiera existe todavía — lo
 crea el asistente solo, al terminar el paso 5 de abajo).
 
 ## 4. SSL / HTTPS
@@ -226,14 +179,16 @@ instalada.
 - **Administración → Negocios → + Crear negocio**: cualquier negocio
   adicional al que ya quedó creado en el paso 5 del asistente.
 - **Administración → Usuarios**: el resto de los usuarios, su rol
-  (Administrador / Vendedor / Trabajador) y los negocios asignados.
+  (Administrador / Vendedor) y los negocios asignados.
 - **Productos → Catálogo de productos → Cargar Excel**: sube el catálogo de
   cada negocio (acepta tanto el formato propio del sistema como un Excel
   viejo exportado de Eleventa — ver `docs/MIGRACION_POS.md`). Desde
   2026-12-02 la carga arma una vista previa para revisar antes de aplicar.
 - **Configuración → Inteligencia artificial**: activa la lectura de
   facturas con IA y guarda la clave de la API (se valida contra la API real
-  antes de cifrarla y guardarla — ver `docs/SEGURIDAD.md`).
+  antes de cifrarla y guardarla — ver `docs/SEGURIDAD.md`). El modelo
+  predeterminado viene en `lib/ia_modelos.php`; el de `config.php` ya no se lee.
+  Después de actualizar, presionar **Probar conexión** (costo ínfimo).
 - **Administración → Negocios → Editar negocio → Verificación de
   transferencias (Mercado Pago)** (opcional, desactivada por defecto): pega
   el Access Token del negocio, "Probar y guardar" (se valida contra la API
@@ -297,8 +252,8 @@ del paso b):
 
 ## 7.5 Respaldo y recuperación segura (checklist completo, 2026-12-20)
 
-Cuatro cosas distintas hay que poder recuperar; hoy solo las dos primeras
-tienen un mecanismo automático. **Ninguna de las 4 debe ir a Git, al ZIP de
+Cinco cosas distintas hay que poder recuperar; hoy solo las dos primeras
+tienen un mecanismo automático. **Ninguna de las 5 debe ir a Git, al ZIP de
 distribución ni a un respaldo público** — solo a una copia privada tuya,
 fuera del hosting (ver más abajo).
 
@@ -307,11 +262,12 @@ fuera del hosting (ver más abajo).
 | **Base de datos** | MySQL | Sí — Configuración → Respaldos (manual) y/o el cron 7b (diario) | Ya cubierto arriba |
 | **Facturas en PDF** | `documentos/facturas/` | Sí — `scripts/respaldo_pdfs.php` (cron 7a, retiene 14 copias) | Ya cubierto arriba |
 | **Fotos de Frutas y Verduras** | `uploads/precios_fv/*.webp` | **No, ningún mecanismo lo toca** | Copiar la carpeta completa de vez en cuando (son pocos archivos chicos) a tu copia privada — ej. agregando una línea al mismo `respaldo.sh` del cron: `tar czf "$DEST/precios_fv_$FECHA.tar.gz" -C /home/migue492/app.minimark.cl uploads/precios_fv` |
+| **Imágenes de Reportes y sugerencias** | `documentos/reportes/` | **No, ningún mecanismo lo toca** (los textos sí van en la base de datos) | Copiar la carpeta de vez en cuando, igual que las fotos de Frutas y Verduras |
 | **`config.php` (credenciales de BD + clave de cifrado de la API de IA)** | Solo en el servidor, nunca en Git | **No, ningún mecanismo lo toca** | **El más importante de respaldar**: si se pierde el servidor y solo se recupera el dump de la base de datos, la clave guardada de la IA queda **indescifrable para siempre** (no hay forma de recuperarla sin este archivo). Guarda una copia tuya, en un lugar privado y seguro (ej. un gestor de contraseñas, o un archivo cifrado aparte) — nunca en Git, nunca en el ZIP de distribución, nunca en una carpeta de respaldos que otros puedan leer. |
 
 **Para recuperar el sistema completo ante una pérdida total del servidor**,
 en este orden:
-1. Instalar el código desde Git (es público/privado tuyo, no se pierde).
+1. Instalar el código desde Git o desde el último ZIP.
 2. Subir tu copia privada de `config.php` (editando los datos de BD si el
    hosting nuevo los cambió) — **sin esto no sigas**, nada funcionará bien.
 3. Importar el dump de base de datos más reciente.
@@ -330,7 +286,7 @@ tabla de arriba) no es opcional.
 
 ## 8. Verificación
 
-Misma lista que la sección "Actualizar el servidor" más arriba, punto 4.
+Misma lista que la sección "Actualizar el servidor" más arriba, punto 3.
 
 ---
 

@@ -26,7 +26,7 @@ El **modo kiosco** las libera. Sin esto, hay que cobrar con el botón verde (el
 2. En "Escriba la ubicación del elemento", pegar **una sola línea**:
 
 ```
-"C:\Program Files\Google\Chrome\Application\chrome.exe" --kiosk --app=https://admin.minimark.cl/pos.php
+"C:\Program Files\Google\Chrome\Application\chrome.exe" --kiosk --app=https://app.minimark.cl/pos.php
 ```
 
 > Si Chrome está en otra ruta, ajustarla. Para probar en el PC de desarrollo,
@@ -79,16 +79,15 @@ del navegador**. Para liberarla hace falta el modo kiosco del Paso 1.
 | Tecla | Qué hace |
 |-------|----------|
 | *(escanear)* + `Enter` | Agregar el producto |
-| `Ctrl+P` | Producto común (pan, verduras, granel) |
+| `Ctrl+P` | Producto común (pan, verduras, granel): `Enter` (la descripción es opcional), escribir el precio y `Enter` |
 | `F10` | Buscar por nombre |
 | `F7` / `F8` | Entrada / salida de efectivo |
-| `F9` | Pago de cuenta (convenio: Mercado Pago u otro) |
 | `Supr` | Borrar la línea seleccionada (`↑` `↓` para moverse) |
 | `F6` | Dejar la venta en espera |
 | `+` / `-` *(principal o numérico)* | Sumar / restar 1 a la cantidad de la línea seleccionada (mínimo 1) |
 | `F12` | Cobrar |
-| `F2` *(en el cobro)* | Cobrar sin imprimir |
-| `Esc` | Cancelar |
+| `F2` *(en el cobro)* | Lo mismo que el botón principal: cobrar o enviar a la máquina |
+| `Esc` | Cerrar ventanas. La de Cobrar se cierra solo con la **X** |
 
 ---
 
@@ -97,7 +96,11 @@ del navegador**. Para liberarla hace falta el modo kiosco del Paso 1.
 - **La primera vez el PC necesita internet** para descargar la caja. Después
   puede abrir sin conexión.
 - **HTTPS es obligatorio** para que funcione sin internet y para usar la cámara
-  como lector. En `admin.minimark.cl` ya lo es. `localhost` también cuenta como
+  como lector. En `app.minimark.cl` ya lo es. `localhost` también cuenta como
   seguro, así que las pruebas locales funcionan igual.
-- Si la caja se ve rara después de una actualización, cerrarla y volver a
-  abrirla: toma la versión nueva sola.
+- **Después de una actualización**, cerrar la caja y volver a abrirla con
+  internet: toma la versión nueva sola. No borrar los datos del navegador.
+- **Si dice «ventas pendientes de sincronización»**: están guardadas en ese
+  equipo y suben solas. No volver a cobrarlas ni borrar los datos del navegador.
+- **Si dice «requiere revisión»**: avisar a un administrador (Configuración →
+  Auditoría → Ventas por revisar), ojalá antes de cerrar esa caja.

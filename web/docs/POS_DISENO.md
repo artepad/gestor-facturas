@@ -11,6 +11,11 @@ del diseño cambie, se actualiza acá primero.
 > **Ámbito:** vive **dentro de `web/`** (PHP 8.4 + MySQL, sin frameworks, sin
 > npm/Composer, despliegue manual por cPanel). No toca `src/` (la app de escritorio).
 
+> **Vigencia (v1.2.0, 2026-12-30):** donde el texto dice `admin.minimark.cl`, hoy es
+> `app.minimark.cl`. Los convenios de recaudación (7.7 y `F9`) se **retiraron** el 2026-11-14.
+> El cobro, la máquina de Mercado Pago, la protección de ventas sin conexión, las ventas fuera de
+> cierre y el cálculo de ganancia se describen en `web/CLAUDE.md` y mandan sobre este plano.
+>
 > **Vigencia (2026-11-09):** el POS está **en producción** desde el
 > 2026-11-08 (ver `docs/bitacora-migracion.md`). Este documento sigue siendo
 > la referencia de **diseño y decisiones de negocio** (por qué existe cada
@@ -173,22 +178,25 @@ Todo lo que sigue en esta sección 4 aplica **solo cuando `control_stock = 1`**.
   venta mil veces nunca la duplica ni descuenta el stock dos veces (el descuento de
   stock ocurre solo en la rama "es nueva", dentro de la transacción).
 
-**Frescura del catálogo (aviso de precios desactualizados)**
+**Frescura del catálogo** *(actualizado 2026-12-29)*
 
-Sin internet la caja vende con **la última copia del catálogo que alcanzó a bajar**. Si
-mientras tanto se cambió un precio desde otro dispositivo, esa caja seguirá cobrando el
-precio viejo — no es una falla, es que no tuvo cómo enterarse. Para que nadie cobre mal
-sin darse cuenta:
+Sin conexión la caja vende con la última copia válida y lo dice en un solo lugar:
+`Sin conexión · Precios de las 14:30`. Con conexión comprueba cada minuto. Si el
+precio cambió entre medio, vale lo que pagó el cliente y la diferencia queda en
+Auditoría. Detalle en `web/CLAUDE.md`, «Protección de las ventas pendientes».
 
-- Se guarda la marca de tiempo de la última sincronización del catálogo
-  (`catalogo_actualizado_en` en el almacén local).
-- Estando offline (o si la copia quedó vieja), la pantalla muestra una **franja de aviso
-  permanente y visible**, por ejemplo:
-  `⚠️ Sin conexión — lista de precios del lunes 9 de agosto`.
-- El aviso escala con la antigüedad (mismo criterio que `estado_actualizacion()` del
-  catálogo: informativo → naranja → rojo), para que "un rato sin internet" no se vea
-  igual que "cinco días desactualizado".
-- Al reconectar, el catálogo se refresca solo y el aviso desaparece.
+**Descargas parciales (NO implementado: el dueño las dejó para el futuro, 2026-12-30)**
+
+Hoy, si cambia un solo producto, se baja la lista completa: 549 KB (unas 8 veces
+menos comprimida), con cerca de 4.000 productos. Bajar solo lo cambiado exigiría
+fecha de modificación confiable en cada tabla que influye, registrar los
+eliminados y una comprobación final contra la firma.
+
+- *Beneficio*: menos datos en celulares si los precios cambian muchas veces al día.
+- *Riesgo*: una copia «casi igual» con un precio viejo que nadie nota, que es
+  justo lo que se acaba de corregir.
+- *Recomendación*: no hacerlo por ahora. Reconsiderar con más de 15.000 productos
+  o si el consumo de datos se vuelve un problema real.
 
 **Avisos de seguridad (UX)**
 - Cerrar la pestaña con una venta a medias o con la cola sin vaciar → aviso
@@ -855,7 +863,7 @@ si obliga a usar el mouse, será más lento que Eleventa y fracasará.
 | Tecla | Función | Dónde vive en nuestro POS |
 |-------|---------|---------------------------|
 | *(escanear)* + `ENTER` | Agregar producto por código | Input siempre enfocado en `pos.php` |
-| `Ctrl+P` | **Producto Común** (nombre + precio libres) | Modal rápido; línea sin `producto_id` |
+| `Ctrl+P` | **Producto Común** (precio libre, nombre opcional) | Modal rápido; línea sin `producto_id` |
 | `F10` | Buscar producto por nombre | Modal de búsqueda |
 | `F7` | **Entrada** de efectivo a la caja | En la pantalla de venta (no escondido) |
 | `F8` | **Salida** de efectivo ("sacar efectivo de la caja") | Ídem |

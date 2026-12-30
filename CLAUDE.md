@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-> **Dos proyectos en un repo.** Este `CLAUDE.md` cubre la **app de escritorio de Python** (`src/`). El **dashboard web** (`web/`, PHP + MySQL en admin.minimark.cl) se desarrolla en su propio chat y tiene su propia documentación en `web/CLAUDE.md`. Los dos lados están unidos por la **sincronización de facturas**, cuyo formato exacto vive en `web/docs/CONTRATO.md`: cualquier cambio en los campos de la factura, el endpoint o el `uuid_local` debe coordinarse en ambos lados según ese documento. Trabajando en `src/`, no toques `web/` salvo para respetar el contrato; trabajando en `web/`, no toques `src/`.
+> **Dos proyectos en un repo.** Este `CLAUDE.md` cubre la **app de escritorio de Python** (`src/`). El **dashboard web** (`web/`, PHP + MySQL en admin.minimark.cl) se desarrolla en su propio chat y tiene su propia documentación en `web/CLAUDE.md`. La **sincronización de facturas** que los unía se **retiró en la web el 2026-12-10**: `sync.py` sigue en `src/`, pero el servidor ya no la recibe y `web/docs/CONTRATO.md` es solo histórico. Trabajando en `src/`, no toques `web/`; trabajando en `web/`, no toques `src/`. **Este repositorio es público**: no subir claves, respaldos ni datos de personas.
 
 ## Contexto
 

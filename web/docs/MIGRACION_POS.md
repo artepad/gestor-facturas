@@ -20,16 +20,14 @@ nunca depende de algo sin probar.
 - Promociones automáticas ("4 por $1.000")
 - Anular ventas del turno
 - Caja: abrir, entradas/salidas, cerrar con arqueo y diferencia
-- Pago de cuentas (convenios — hoy "Mercado Pago" por defecto, pero es
-  genérico para cualquier proveedor) con saldo, recargas y comisiones
+- Máquina de Mercado Pago Point y verificación de transferencias (opcionales)
 - Al cerrar caja se genera el **corte**, que alimenta Ingresos
 - Catálogo compartido entre los dos negocios, con historial de cambios
 - Vender sin internet, con la venta subiendo sola al reconectar
 - Inventario **opcional** (nace apagado), con compras que suman stock
 
 **Deliberadamente fuera**: boleta electrónica del SII, impresora térmica y
-cajón de dinero, balanza integrada, y devoluciones de un producto suelto
-(hoy se anula la venta completa). Ver la sección 13 de `POS_DISENO.md`.
+cajón de dinero, balanza integrada y pago de cuentas de terceros (se retiró). Ver la sección 13 de `POS_DISENO.md`.
 
 ---
 
@@ -148,7 +146,7 @@ Ingresos y ahí siguen, junto a los nuevos.
 | Problema | Qué hacer |
 |----------|-----------|
 | Una pantalla del POS falla para ESTE negocio | Desactivar a sus vendedoras del rol o quitarles el negocio asignado en Usuarios: siguen pudiendo usar Eleventa mientras se revisa |
-| El arqueo no cuadra | Revisar si hay pagos de cuentas sin registrar (F9) o entradas/salidas sin anotar |
+| El arqueo no cuadra | Revisar si hay entradas o salidas sin anotar |
 | Una venta quedó mal | Anularla desde "Ventas del día" (solo si la caja sigue abierta) |
 | La caja no sube las ventas | Mirar el contador naranja; se reintenta solo cada 45 s y al volver internet |
 | Hay que volver todo atrás | Restaurar el respaldo de la base (ver "Rollback" en `DESPLIEGUE.md`) |
