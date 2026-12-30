@@ -30,6 +30,7 @@ $rutas = [
     'home.php', 'panel_facturas.php', 'fiados.php', 'ingresos.php', 'gastos.php',
     'gasto_form.php', 'productos.php',
     'herramientas.php', 'negocios.php', 'usuarios.php', 'avisos.php', 'aviso_form.php',
+    'reportes.php',
     'configuracion.php', 'configuracion_info.php', 'configuracion_ia.php',
     'configuracion_respaldos.php', 'configuracion_auditoria.php', 'configuracion_dispositivos.php',
     'trabajadores.php', 'trabajador_form.php', 'trabajador.php', 'asistencia_planilla.php', 'mi_asistencia.php',
